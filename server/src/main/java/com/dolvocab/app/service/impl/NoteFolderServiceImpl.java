@@ -1,6 +1,8 @@
 package com.dolvocab.app.service.impl;
 
+import com.dolvocab.app.dto.request.FolderDeleteMode;
 import com.dolvocab.app.dto.request.NoteFolderRequest;
+import com.dolvocab.app.dto.response.DeleteResultResponse;
 import com.dolvocab.app.dto.response.NoteFolderResponse;
 import com.dolvocab.app.dto.response.NoteListResponse;
 import com.dolvocab.app.entity.NoteFolder;
@@ -37,6 +39,7 @@ public class NoteFolderServiceImpl implements NoteFolderService {
     private final VocabularyRepository vocabularyRepository;
     private final SecurityUtils securityUtils;
     private final MongoTemplate mongoTemplate;
+    private final NoteListDeletionHelper noteListDeletionHelper;
 
     private NoteFolderResponse toResponse(NoteFolder folder, List<NoteList> lists, Map<String, Long> vocabCountMap) {
         List<NoteListResponse> listResponses = new ArrayList<>();
@@ -174,18 +177,32 @@ public class NoteFolderServiceImpl implements NoteFolderService {
 
     @Override
     @Transactional
-    public void deleteFolder(String id) {
+    public DeleteResultResponse deleteFolder(String id, FolderDeleteMode mode) {
         ObjectIdValidator.validate(id, "thư mục");
         User currentUser = securityUtils.getCurrentUser();
         NoteFolder folder = noteFolderRepository.findByIdAndUserId(id, currentUser.getId())
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy thư mục với ID: " + id));
 
-        // M4-05: Tách các note_list con ra khỏi folder (folderId = null)
         Query listQuery = Query.query(Criteria.where("userId").is(new ObjectId(currentUser.getId()))
                 .and("folderId").is(new ObjectId(id)));
-        mongoTemplate.updateMulti(listQuery, new Update().unset("folderId"), NoteList.class);
+
+        DeleteResultResponse result;
+        if (mode == null || mode == FolderDeleteMode.FOLDER_ONLY) {
+            // Tách các danh sách con ra khỏi thư mục (thành danh sách riêng lẻ)
+            long released = mongoTemplate.updateMulti(listQuery, new Update().unset("folderId"), NoteList.class)
+                    .getModifiedCount();
+            result = DeleteResultResponse.builder().releasedListCount(released).build();
+        } else {
+            listQuery.fields().include("_id");
+            List<String> listIds = mongoTemplate.find(listQuery, NoteList.class).stream()
+                    .map(NoteList::getId)
+                    .toList();
+            result = noteListDeletionHelper.deleteLists(
+                    currentUser.getId(), listIds, mode == FolderDeleteMode.ALL);
+        }
 
         noteFolderRepository.delete(folder);
+        return result;
     }
 
     @Override

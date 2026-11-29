@@ -21,8 +21,9 @@ export const noteListApi = {
     return res.data;
   },
 
-  delete: async (id) => {
-    const res = await api.delete(`/note-lists/${id}`);
+  // mode: 'LIST_ONLY' | 'WITH_VOCAB'
+  delete: async (id, mode = 'LIST_ONLY') => {
+    const res = await api.delete(`/note-lists/${id}?mode=${encodeURIComponent(mode)}`);
     return res.data;
   },
 

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import UserProfileCard from '../components/UserProfileCard';
 import CompetencyRadarChart from '../components/CompetencyRadarChart';
 import VocabActivityHeatmap from '../components/VocabActivityHeatmap';
@@ -32,18 +32,8 @@ export default function ProfilePage({
 
   // Quick statistics
   const totalWords = vocabList?.length || 0;
-  const totalVocab = totalWords;
   const totalReadingLists = readingLists?.length || 0;
   const totalCategories = categories?.length || 0;
-
-  const totalPatterns = vocabList.reduce(
-    (acc, w) => acc + (w.forms?.filter((f) => f.type === 'pattern' || (f.pattern && !f.collocation)).length || 0),
-    0
-  );
-  const totalCollocations = vocabList.reduce(
-    (acc, w) => acc + (w.forms?.filter((f) => f.type === 'collocation' || (f.collocation && !f.pattern)).length || 0),
-    0
-  );
 
   if (!currentUser) {
     return (
@@ -280,10 +270,11 @@ export default function ProfilePage({
       <CompetencyDetailModal
         isOpen={isDetailModalOpen}
         onClose={() => setIsDetailModalOpen(false)}
-        onOpenAssessment={() => {
-          setIsDetailModalOpen(false);
-          setIsAssessmentModalOpen(true);
-        }}
+        vocabList={vocabList}
+        readingLists={readingLists}
+        categories={categories}
+        wordFamilies={wordFamilies}
+        onOpenAddModal={onOpenAddModal}
       />
 
       {/* Modal Làm bài đánh giá năng lực đầu vào */}

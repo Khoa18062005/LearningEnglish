@@ -14,6 +14,7 @@ import AddReadingListModal from './features/reading-lists/components/AddReadingL
 import AddNoteFolderModal from './features/reading-lists/components/AddNoteFolderModal';
 import CategoryModal from './components/CategoryModal';
 import NotificationModal from './components/NotificationModal';
+import DeleteOptionsModal from './components/DeleteOptionsModal';
 import Toast from './components/Toast';
 import HomePage from './features/home/pages/HomePage';
 import LoginPage from './features/auth/pages/LoginPage';
@@ -33,6 +34,22 @@ import {
   initialReadingLists,
   initialCategories,
 } from './data/mockData';
+
+// Lấy danh sách ID reading list mà một từ vựng đang thuộc về
+const getVocabListIds = (vocab) => {
+  if (Array.isArray(vocab?.noteLists) && vocab.noteLists.length > 0) {
+    return vocab.noteLists.map((l) => String(l?.id ?? l)).filter(Boolean);
+  }
+  return vocab?.readingListId ? [String(vocab.readingListId)] : [];
+};
+
+// Từ vựng bị ảnh hưởng khi xóa các danh sách: `exclusive` là những từ không còn thuộc danh sách nào khác
+const getVocabImpact = (vocabs, listIds) => {
+  const idSet = new Set(listIds.map(String));
+  const linked = (vocabs || []).filter((v) => getVocabListIds(v).some((id) => idSet.has(id)));
+  const exclusive = linked.filter((v) => getVocabListIds(v).every((id) => idSet.has(id)));
+  return { linked, exclusive };
+};
 
 const applySavedReadingListOrder = (lists) => {
   if (!Array.isArray(lists) || lists.length === 0) return lists;
@@ -999,72 +1016,195 @@ export default function App() {
     return localFolder;
   };
 
+  // Hộp thoại xóa thư mục / danh sách có nhiều lựa chọn
+  const [deleteDialog, setDeleteDialog] = useState(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+
   const handleDeleteFolder = (folderId) => {
-    showNotification({
-      title: 'Xóa thư mục',
-      message: 'Bạn có chắc chắn muốn xóa thư mục này? Các bài đọc bên trong sẽ được giữ lại dưới dạng danh sách riêng lẻ.',
-      type: 'danger',
-      confirmText: 'Xóa thư mục',
-      onConfirm: async () => {
-        try {
-          if (isBackendConnected) {
-            await noteFolderApi.delete(folderId);
-          }
-        } catch (err) {
-          console.error('Lỗi khi xóa thư mục trên Backend:', err);
-        }
-        setNoteFolders((prev) => {
-          const next = prev.filter((f) => f.id !== folderId);
-          try {
-            localStorage.setItem('note_folder_custom_order', JSON.stringify(next.map((f) => f.id)));
-          } catch {}
-          return next;
-        });
-        setReadingLists((prev) =>
-          prev.map((l) =>
-            l.folderId === folderId
-              ? { ...l, folderId: null, folderCode: null, folderName: null }
-              : l
-          )
-        );
-        if (currentView === 'folder' && String(selectedFolderId) === String(folderId)) {
-          setCurrentView('list-vocabulary');
-          setSelectedFolderId(null);
-        }
-        showToast('Đã xóa thư mục thành công!');
-      },
+    const folder = noteFolders.find((f) => String(f.id) === String(folderId));
+    const listsInFolder = readingLists.filter((l) => String(l.folderId) === String(folderId));
+    const { linked, exclusive } = getVocabImpact(vocabList, listsInFolder.map((l) => l.id));
+    const keptCount = linked.length - exclusive.length;
+
+    setDeleteDialog({
+      key: Date.now(),
+      kind: 'folder',
+      targetId: folderId,
+      title: folder?.name ? `Xóa thư mục "${folder.name}"` : 'Xóa thư mục',
+      summary: `Thư mục có ${listsInFolder.length} danh sách và ${linked.length} từ vựng. Chọn cách xóa:`,
+      defaultValue: 'FOLDER_ONLY',
+      options: [
+        {
+          value: 'FOLDER_ONLY',
+          label: 'Chỉ xóa thư mục',
+          description: 'Các danh sách bên trong được giữ lại dưới dạng danh sách riêng lẻ.',
+          confirmText: 'Xóa thư mục',
+        },
+        {
+          value: 'LISTS',
+          label: 'Xóa thư mục và các danh sách',
+          description: `Xóa ${listsInFolder.length} danh sách. Từ vựng vẫn được giữ trong kho từ vựng.`,
+          confirmText: 'Xóa thư mục và danh sách',
+          danger: true,
+        },
+        {
+          value: 'ALL',
+          label: 'Xóa tất cả',
+          description:
+            `Xóa thư mục, ${listsInFolder.length} danh sách và ${exclusive.length} từ vựng bên trong.` +
+            (keptCount > 0 ? ` ${keptCount} từ còn nằm trong danh sách khác sẽ được giữ lại.` : ''),
+          confirmText: 'Xóa tất cả',
+          danger: true,
+        },
+      ],
     });
   };
 
-  // Delete Reading List
   const handleDeleteReadingList = (id) => {
-    showNotification({
-      title: 'Xóa danh sách bài đọc',
-      message: 'Bạn có chắc chắn muốn xóa danh sách bài đọc này? Các từ vựng vẫn được lưu an toàn trong kho từ vựng chính.',
-      type: 'danger',
-      confirmText: 'Xóa danh sách',
-      onConfirm: async () => {
-        try {
-          if (isBackendConnected) {
-            await noteListApi.delete(id);
-          }
-        } catch (err) {
-          console.error('Lỗi khi xóa Reading List trên Backend:', err);
-        }
-        setReadingLists((prev) => prev.filter((r) => r.id !== id));
-        try {
-          const saved = localStorage.getItem('reading_list_custom_order');
-          if (saved) {
-            const orderIds = JSON.parse(saved).filter((item) => String(item) !== String(id));
-            localStorage.setItem('reading_list_custom_order', JSON.stringify(orderIds));
-          }
-        } catch {}
-        if (selectedReadingListId === id) {
-          setSelectedReadingListId(null);
-          setCurrentView('master');
-        }
-      },
+    const list = readingLists.find((l) => String(l.id) === String(id));
+    const { linked, exclusive } = getVocabImpact(vocabList, [id]);
+    const keptCount = linked.length - exclusive.length;
+    const listName = list?.shortTitle || list?.code || list?.title;
+
+    setDeleteDialog({
+      key: Date.now(),
+      kind: 'list',
+      targetId: id,
+      title: listName ? `Xóa danh sách "${listName}"` : 'Xóa danh sách',
+      summary: `Danh sách có ${linked.length} từ vựng. Chọn cách xóa:`,
+      defaultValue: 'LIST_ONLY',
+      options: [
+        {
+          value: 'LIST_ONLY',
+          label: 'Chỉ xóa danh sách',
+          description: 'Từ vựng vẫn được giữ trong kho từ vựng.',
+          confirmText: 'Xóa danh sách',
+        },
+        {
+          value: 'WITH_VOCAB',
+          label: 'Xóa danh sách và từ vựng bên trong',
+          description:
+            `Xóa ${exclusive.length} từ vựng chỉ thuộc danh sách này.` +
+            (keptCount > 0 ? ` ${keptCount} từ còn nằm trong danh sách khác sẽ được giữ lại.` : ''),
+          confirmText: 'Xóa danh sách và từ vựng',
+          danger: true,
+        },
+      ],
     });
+  };
+
+  // Gỡ các danh sách khỏi state; deleteVocab = true thì gỡ luôn từ vựng chỉ thuộc các danh sách đó
+  const removeReadingListsLocally = (listIds, deleteVocab) => {
+    const idSet = new Set(listIds.map(String));
+    if (idSet.size === 0) return;
+    setReadingLists((prev) => prev.filter((l) => !idSet.has(String(l.id))));
+    try {
+      const saved = localStorage.getItem('reading_list_custom_order');
+      if (saved) {
+        const orderIds = JSON.parse(saved).filter((item) => !idSet.has(String(item)));
+        localStorage.setItem('reading_list_custom_order', JSON.stringify(orderIds));
+      }
+    } catch (err) {
+      console.warn('Không cập nhật được thứ tự danh sách đã lưu:', err);
+    }
+    if (deleteVocab) {
+      setVocabList((prev) =>
+        prev.filter((v) => {
+          const ids = getVocabListIds(v);
+          return !(ids.length > 0 && ids.every((listId) => idSet.has(listId)));
+        })
+      );
+    }
+    if (selectedReadingListId && idSet.has(String(selectedReadingListId))) {
+      setSelectedReadingListId(null);
+      setCurrentView('master');
+    }
+  };
+
+  const deleteFolderWithMode = async (folderId, mode) => {
+    const listIds = readingLists
+      .filter((l) => String(l.folderId) === String(folderId))
+      .map((l) => l.id);
+    const { exclusive } = getVocabImpact(vocabList, listIds);
+
+    const result = isBackendConnected ? await noteFolderApi.delete(folderId, mode) : null;
+
+    setNoteFolders((prev) => {
+      const next = prev.filter((f) => String(f.id) !== String(folderId));
+      try {
+        localStorage.setItem('note_folder_custom_order', JSON.stringify(next.map((f) => f.id)));
+      } catch (err) {
+        console.warn('Không cập nhật được thứ tự thư mục đã lưu:', err);
+      }
+      return next;
+    });
+    if (currentView === 'folder' && String(selectedFolderId) === String(folderId)) {
+      setCurrentView('list-vocabulary');
+      setSelectedFolderId(null);
+    }
+
+    if (mode === 'FOLDER_ONLY') {
+      setReadingLists((prev) =>
+        prev.map((l) =>
+          String(l.folderId) === String(folderId)
+            ? { ...l, folderId: null, folderCode: null, folderName: null }
+            : l
+        )
+      );
+      showToast('Đã xóa thư mục. Các danh sách bên trong được giữ lại.');
+      return;
+    }
+
+    removeReadingListsLocally(listIds, mode === 'ALL');
+    if (isBackendConnected) loadBackendData();
+
+    const listCount = result?.deletedListCount ?? listIds.length;
+    const vocabCount = result?.deletedVocabCount ?? exclusive.length;
+    showToast(
+      mode === 'ALL'
+        ? `Đã xóa thư mục, ${listCount} danh sách và ${vocabCount} từ vựng.`
+        : `Đã xóa thư mục và ${listCount} danh sách.`
+    );
+  };
+
+  const deleteReadingListWithMode = async (id, mode) => {
+    const { exclusive } = getVocabImpact(vocabList, [id]);
+    const result = isBackendConnected ? await noteListApi.delete(id, mode) : null;
+
+    removeReadingListsLocally([id], mode === 'WITH_VOCAB');
+    if (isBackendConnected) loadBackendData();
+
+    const vocabCount = result?.deletedVocabCount ?? exclusive.length;
+    showToast(
+      mode === 'WITH_VOCAB'
+        ? `Đã xóa danh sách và ${vocabCount} từ vựng.`
+        : 'Đã xóa danh sách. Từ vựng vẫn được giữ lại.'
+    );
+  };
+
+  const handleConfirmDelete = async (mode) => {
+    if (!deleteDialog || isDeleting) return;
+    const { kind, targetId } = deleteDialog;
+    setIsDeleting(true);
+    try {
+      if (kind === 'folder') {
+        await deleteFolderWithMode(targetId, mode);
+      } else {
+        await deleteReadingListWithMode(targetId, mode);
+      }
+      setDeleteDialog(null);
+    } catch (err) {
+      console.error('Lỗi khi xóa:', err);
+      setDeleteDialog(null);
+      showNotification({
+        title: 'Xóa không thành công',
+        message: err?.message || 'Đã xảy ra lỗi khi xóa. Vui lòng thử lại.',
+        type: 'danger',
+        isAlertOnly: true,
+      });
+    } finally {
+      setIsDeleting(false);
+    }
   };
 
   // Reorder Reading Lists (Drag and drop)
@@ -2117,6 +2257,21 @@ export default function App() {
         cancelText={notification.cancelText}
         isAlertOnly={notification.isAlertOnly}
       />
+
+      {/* Hộp thoại xóa thư mục / danh sách có lựa chọn */}
+      {deleteDialog && (
+        <DeleteOptionsModal
+          key={deleteDialog.key}
+          isOpen
+          title={deleteDialog.title}
+          summary={deleteDialog.summary}
+          options={deleteDialog.options}
+          defaultValue={deleteDialog.defaultValue}
+          isLoading={isDeleting}
+          onConfirm={handleConfirmDelete}
+          onClose={() => !isDeleting && setDeleteDialog(null)}
+        />
+      )}
 
       {/* Toast Notification (Góc trên cùng bên phải) */}
       <Toast toast={toast} onClose={() => setToast(null)} />

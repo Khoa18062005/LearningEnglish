@@ -1,8 +1,10 @@
 package com.dolvocab.app.controller;
 
+import com.dolvocab.app.dto.request.FolderDeleteMode;
 import com.dolvocab.app.dto.request.NoteFolderRequest;
 import com.dolvocab.app.dto.request.ReorderRequest;
 import com.dolvocab.app.dto.response.ApiResponse;
+import com.dolvocab.app.dto.response.DeleteResultResponse;
 import com.dolvocab.app.dto.response.NoteFolderResponse;
 import com.dolvocab.app.service.NoteFolderService;
 import jakarta.validation.Valid;
@@ -58,9 +60,11 @@ public class NoteFolderController {
     }
 
     @DeleteMapping("/{id}")
-    public ResponseEntity<ApiResponse<Void>> deleteFolder(@PathVariable String id) {
-        noteFolderService.deleteFolder(id);
-        return ResponseEntity.ok(ApiResponse.success("Xóa thư mục danh sách thành công", null));
+    public ResponseEntity<ApiResponse<DeleteResultResponse>> deleteFolder(
+            @PathVariable String id,
+            @RequestParam(required = false) String mode) {
+        DeleteResultResponse result = noteFolderService.deleteFolder(id, FolderDeleteMode.from(mode));
+        return ResponseEntity.ok(ApiResponse.success("Xóa thư mục danh sách thành công", result));
     }
 
     private List<String> parseIds(Object body) {

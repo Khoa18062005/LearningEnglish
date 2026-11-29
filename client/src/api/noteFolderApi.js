@@ -21,8 +21,9 @@ export const noteFolderApi = {
     return res.data;
   },
 
-  delete: async (id) => {
-    const res = await api.delete(`/note-folders/${id}`);
+  // mode: 'FOLDER_ONLY' | 'LISTS' | 'ALL'
+  delete: async (id, mode = 'FOLDER_ONLY') => {
+    const res = await api.delete(`/note-folders/${id}?mode=${encodeURIComponent(mode)}`);
     return res.data;
   },
 

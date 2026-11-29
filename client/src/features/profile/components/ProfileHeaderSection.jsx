@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import UserProfileCard from './UserProfileCard';
 import CompetencyRadarChart from './CompetencyRadarChart';
 import CompetencyDetailModal from './CompetencyDetailModal';
@@ -17,6 +17,11 @@ import EditProfileModal from './EditProfileModal';
 export default function ProfileHeaderSection({
   currentUser,
   onUpdateUser,
+  vocabList = [],
+  readingLists = [],
+  categories = [],
+  wordFamilies = [],
+  onOpenAddModal,
 }) {
   const [isDetailModalOpen, setIsDetailModalOpen] = useState(false);
   const [isAssessmentModalOpen, setIsAssessmentModalOpen] = useState(false);
@@ -65,7 +70,10 @@ export default function ProfileHeaderSection({
           {/* CỘT BÊN PHẢI: BẢNG SƠ ĐỒ NĂNG LỰC (Hình 2 nhưng thiết kế hiện đại & đẹp mắt hơn) */}
           <div className="lg:col-span-8 xl:col-span-8 flex flex-col">
             <CompetencyRadarChart
-              onOpenAssessmentModal={() => setIsAssessmentModalOpen(true)}
+              vocabList={vocabList}
+              readingLists={readingLists}
+              categories={categories}
+              wordFamilies={wordFamilies}
               onOpenDetailModal={() => setIsDetailModalOpen(true)}
             />
           </div>
@@ -76,10 +84,11 @@ export default function ProfileHeaderSection({
       <CompetencyDetailModal
         isOpen={isDetailModalOpen}
         onClose={() => setIsDetailModalOpen(false)}
-        onOpenAssessment={() => {
-          setIsDetailModalOpen(false);
-          setIsAssessmentModalOpen(true);
-        }}
+        vocabList={vocabList}
+        readingLists={readingLists}
+        categories={categories}
+        wordFamilies={wordFamilies}
+        onOpenAddModal={onOpenAddModal}
       />
 
       {/* Modal Làm bài đánh giá năng lực đầu vào */}

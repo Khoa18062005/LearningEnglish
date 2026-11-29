@@ -1,6 +1,8 @@
 package com.dolvocab.app.service.impl;
 
 import com.dolvocab.app.dto.request.NoteListCreateRequest;
+import com.dolvocab.app.dto.request.NoteListDeleteMode;
+import com.dolvocab.app.dto.response.DeleteResultResponse;
 import com.dolvocab.app.dto.request.ReadingPassageRequest;
 import com.dolvocab.app.dto.response.NoteListResponse;
 import com.dolvocab.app.dto.response.ReadingPassageResponse;
@@ -8,7 +10,6 @@ import com.dolvocab.app.entity.NoteFolder;
 import com.dolvocab.app.entity.NoteList;
 import com.dolvocab.app.entity.ReadingPassage;
 import com.dolvocab.app.entity.User;
-import com.dolvocab.app.entity.Vocabulary;
 import com.dolvocab.app.exception.ConflictException;
 import com.dolvocab.app.exception.ResourceNotFoundException;
 import com.dolvocab.app.repository.NoteFolderRepository;
@@ -39,6 +40,7 @@ public class NoteListServiceImpl implements NoteListService {
     private final VocabularyRepository vocabularyRepository;
     private final SecurityUtils securityUtils;
     private final MongoTemplate mongoTemplate;
+    private final NoteListDeletionHelper noteListDeletionHelper;
 
     private int countWords(String text) {
         if (text == null || text.isBlank()) return 0;
@@ -294,19 +296,14 @@ public class NoteListServiceImpl implements NoteListService {
 
     @Override
     @Transactional
-    public void deleteNoteList(String id) {
+    public DeleteResultResponse deleteNoteList(String id, NoteListDeleteMode mode) {
         ObjectIdValidator.validate(id, "Reading List");
         User currentUser = securityUtils.getCurrentUser();
         NoteList list = noteListRepository.findByIdAndUserId(id, currentUser.getId())
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy Reading List với ID: " + id));
 
-        // M4-05: Cascade pull noteListId from vocabularies
-        Query pullQuery = Query.query(Criteria.where("userId").is(new ObjectId(currentUser.getId())));
-        Update pullUpdate = new Update()
-                .pull("noteListIds", new ObjectId(id));
-        mongoTemplate.updateMulti(pullQuery, pullUpdate, Vocabulary.class);
-
-        noteListRepository.delete(list);
+        return noteListDeletionHelper.deleteLists(
+                currentUser.getId(), List.of(list.getId()), mode == NoteListDeleteMode.WITH_VOCAB);
     }
 
     @Override
