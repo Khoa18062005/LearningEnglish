@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
+import { submitFormSoon } from '../utils/submitShortcut';
 
 const PRESET_COLORS = [
   { label: 'DOL Crimson', value: '#E31E24' },
@@ -81,6 +82,8 @@ export default function CategoryModal({
     }
   };
 
+  const formRef = useRef(null);
+
   useEffect(() => {
     if (!isOpen) return;
 
@@ -88,7 +91,8 @@ export default function CategoryModal({
       if (e.key === 'Escape') {
         onClose();
       } else if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
-        handleSubmit(e);
+        e.preventDefault();
+        submitFormSoon(formRef.current);
       }
     };
 
@@ -147,7 +151,7 @@ export default function CategoryModal({
         </div>
 
         {/* Scrollable Form Body */}
-        <form onSubmit={handleSubmit} className="px-6 sm:px-8 py-5 overflow-y-auto flex flex-col gap-4 bg-slate-50/70">
+        <form ref={formRef} onSubmit={handleSubmit} className="px-6 sm:px-8 py-5 overflow-y-auto flex flex-col gap-4 bg-slate-50/70">
           {errorMessage && (
             <div className="p-3.5 rounded-xl bg-red-50 border border-red-200/80 text-xs font-semibold text-crimson-dark flex items-center gap-2 animate-in fade-in">
               <span className="material-symbols-outlined text-[18px] text-crimson-primary shrink-0">error</span>

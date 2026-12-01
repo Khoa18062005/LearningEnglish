@@ -1,9 +1,17 @@
 import React, { useMemo, useState, useEffect } from 'react';
-import astronautImg from '../../../assets/Chibi_PhiHanhGia.png';
+import { scanUnassignedWordFamilyClusters } from '../../../utils/wordFamilyMatcher';
+import { toDisplayImageUrl } from '../../../utils/imageUrl';
 
 // Local storage key for persisting custom representative root word and member ordering
 const STORAGE_KEY = 'lexiconvocab_family_config';
 const LEGACY_STORAGE_KEY = 'linearvocab_family_config';
+
+const SORT_OPTIONS = [
+  { id: 'newest', label: 'Ngày tạo gần nhất', shortLabel: 'Gần nhất', icon: 'schedule' },
+  { id: 'oldest', label: 'Ngày tạo xa nhất', shortLabel: 'Xa nhất', icon: 'history' },
+  { id: 'az', label: 'A–Z', shortLabel: 'A–Z', icon: null, title: 'Sắp xếp theo thứ tự A → Z' },
+  { id: 'za', label: 'Z–A', shortLabel: 'Z–A', icon: null, title: 'Sắp xếp theo thứ tự Z → A' },
+];
 
 const loadSavedConfig = () => {
   try {
@@ -22,18 +30,79 @@ const saveConfigToStorage = (config) => {
   }
 };
 
+// Trích xuất timestamp từ ISO date hoặc 8 ký tự đầu của MongoDB ObjectId
+const parseTimestamp = (dateVal, idVal) => {
+  if (dateVal) {
+    const parsed = new Date(dateVal).getTime();
+    if (!Number.isNaN(parsed) && parsed > 0) return parsed;
+  }
+  if (typeof idVal === 'string' && /^[a-f\d]{24}$/i.test(idVal)) {
+    const seconds = parseInt(idVal.slice(0, 8), 16);
+    if (!Number.isNaN(seconds) && seconds > 0) return seconds * 1000;
+  }
+  return 0;
+};
+
+const getPosBadgeStyle = (pos) => {
+  const normalized = (pos || '').toLowerCase();
+  if (normalized === 'n') return 'bg-pos-noun-bg text-pos-noun-text';
+  if (normalized === 'v') return 'bg-pos-verb-bg text-pos-verb-text';
+  if (normalized === 'adj') return 'bg-pos-adj-bg text-pos-adj-text';
+  if (normalized === 'adv') return 'bg-pos-adv-bg text-pos-adv-text';
+  if (normalized === 'phrasal_verb') return 'bg-teal-50 text-teal-700';
+  if (normalized === 'idiom') return 'bg-amber-50 text-amber-800';
+  if (normalized === 'collocation') return 'bg-indigo-50 text-indigo-700';
+  return 'bg-slate-100 text-slate-600';
+};
+
 export default function WordFamiliesPage({
   vocabList = [],
   wordFamilies = [],
   onPronounce,
   onOpenAddModal,
+  onSelectVocab,
   onEditVocab,
+  onGroupWordFamily,
   onUpdateWordFamily,
   onDeleteWordFamily,
 }) {
   const [searchTerm, setSearchTerm] = useState('');
+  const [sortBy, setSortBy] = useState('newest');
   const [savedConfig, setSavedConfig] = useState(loadSavedConfig);
   const [toastMessage, setToastMessage] = useState('');
+  const [dismissedSuggestions, setDismissedSuggestions] = useState({});
+  const [customRootInputs, setCustomRootInputs] = useState({});
+  const [groupingKey, setGroupingKey] = useState(null);
+
+  // Tự động quét kho từ vựng tìm các cụm từ cùng họ chưa được gom vào Word Family
+  const autoSuggestions = useMemo(
+    () => scanUnassignedWordFamilyClusters(vocabList, wordFamilies),
+    [vocabList, wordFamilies]
+  );
+
+  const visibleSuggestions = useMemo(
+    () => autoSuggestions.filter((s) => !dismissedSuggestions[s.key]),
+    [autoSuggestions, dismissedSuggestions]
+  );
+
+  const handleConfirmSuggestion = async (suggestion) => {
+    if (!onGroupWordFamily || !suggestion) return;
+    const chosenRoot =
+      suggestion.type === 'attach'
+        ? suggestion.suggestedRootWord
+        : (customRootInputs[suggestion.key] ?? suggestion.suggestedRootWord).trim();
+    if (!chosenRoot) return;
+
+    setGroupingKey(suggestion.key);
+    try {
+      await onGroupWordFamily({
+        rootWord: chosenRoot,
+        vocabIds: suggestion.vocabs.map((v) => v.id).filter(Boolean),
+      });
+    } finally {
+      setGroupingKey(null);
+    }
+  };
 
   const showToast = (msg) => {
     setToastMessage(msg);
@@ -42,30 +111,26 @@ export default function WordFamiliesPage({
 
   const handleDeleteFamily = (family) => {
     if (!family) return;
-    const newConfig = { ...savedConfig };
-    if (family.id) delete newConfig[family.id];
-    if (family.rootWord) delete newConfig[family.rootWord.toLowerCase()];
-    setSavedConfig(newConfig);
-    saveConfigToStorage(newConfig);
-
     if (onDeleteWordFamily) {
       onDeleteWordFamily(family);
     }
   };
 
-  // Group and compute unified family cards
-  const familiesToDisplay = useMemo(() => {
+  // Gom dữ liệu tất cả các cụm Word Family (chưa lọc tìm kiếm)
+  const allFamilies = useMemo(() => {
     const familyMap = new Map();
 
-    // 1. Seed from wordFamilies if provided by backend
+    // 1. Seed từ danh sách wordFamilies trả về từ backend
     if (Array.isArray(wordFamilies)) {
-      wordFamilies.forEach((wf) => {
+      wordFamilies.forEach((wf, idx) => {
         if (!wf || !wf.rootWord) return;
         const key = wf.id ? `id_${wf.id}` : wf.rootWord.toLowerCase();
         familyMap.set(key, {
           id: wf.id,
           rootWord: wf.rootWord,
           description: wf.description || '',
+          createdAt: wf.createdAt || null,
+          seedIndex: idx,
           members: [],
           rawWords: wf.words || [],
           memberVocabs: wf.memberVocabs || [],
@@ -74,7 +139,7 @@ export default function WordFamiliesPage({
       });
     }
 
-    // 2. Add vocabs from vocabList to their respective family
+    // 2. Ghép từ vựng từ vocabList vào đúng cụm
     if (Array.isArray(vocabList)) {
       vocabList.forEach((v) => {
         if (!v) return;
@@ -109,6 +174,8 @@ export default function WordFamiliesPage({
               id: v.wordFamilyId || null,
               rootWord: rootWordToUse || mapKey,
               description: '',
+              createdAt: v.createdAt || null,
+              seedIndex: familyMap.size,
               members: [],
               rawWords: [],
               memberVocabs: [],
@@ -123,66 +190,118 @@ export default function WordFamiliesPage({
       });
     }
 
-    // Convert map to array and apply custom config (representative root word & ordering)
-    const list = Array.from(familyMap.values()).map((fam) => {
-      const configKey = fam.id ? String(fam.id) : fam.rootWord.toLowerCase();
-      const custom = savedConfig[configKey] || savedConfig[fam.rootWord.toLowerCase()] || {};
+    return Array.from(familyMap.values())
+      .map((fam) => {
+        const configKey = fam.id ? String(fam.id) : fam.rootWord.toLowerCase();
+        const custom = savedConfig[configKey] || savedConfig[fam.rootWord.toLowerCase()] || {};
+        const currentRootWord = custom.rootWord || fam.rootWord;
 
-      const currentRootWord = custom.rootWord || fam.rootWord;
+        const allWords = new Set();
+        fam.members.forEach((m) => allWords.add(m.word.toLowerCase()));
 
-      const allWords = new Set();
-      fam.members.forEach((m) => allWords.add(m.word.toLowerCase()));
+        const extraWords = [];
+        if (fam.rawWords) {
+          fam.rawWords.forEach((rw) => {
+            if (rw && !allWords.has(rw.toLowerCase())) {
+              allWords.add(rw.toLowerCase());
+              extraWords.push({ word: rw, isPlaceholder: true });
+            }
+          });
+        }
 
-      const extraWords = [];
-      if (fam.rawWords) {
-        fam.rawWords.forEach((rw) => {
-          if (rw && !allWords.has(rw.toLowerCase())) {
-            allWords.add(rw.toLowerCase());
-            extraWords.push({ word: rw, isPlaceholder: true });
-          }
-        });
-      }
+        const allItems = [...fam.members, ...extraWords];
 
-      // Combine members and extra words
-      let allItems = [...fam.members, ...extraWords];
+        // Sắp xếp thứ tự thành viên theo cấu hình đã lưu
+        const orderList = custom.memberOrder || (fam.memberOrder ? fam.memberOrder.split(',').filter(Boolean) : null);
+        if (Array.isArray(orderList) && orderList.length > 0) {
+          allItems.sort((a, b) => {
+            const idA = a.id ? String(a.id) : '';
+            const idB = b.id ? String(b.id) : '';
+            const wordA = a.word?.toLowerCase();
+            const wordB = b.word?.toLowerCase();
+            const idxA = orderList.findIndex(
+              (token) => (idA && String(token) === idA) || String(token).toLowerCase() === wordA
+            );
+            const idxB = orderList.findIndex(
+              (token) => (idB && String(token) === idB) || String(token).toLowerCase() === wordB
+            );
+            if (idxA === -1 && idxB === -1) return 0;
+            if (idxA === -1) return 1;
+            if (idxB === -1) return -1;
+            return idxA - idxB;
+          });
+        }
 
-      // Sort items by custom order if saved
-      const orderList = custom.memberOrder || (fam.memberOrder ? fam.memberOrder.split(',') : null);
-      if (Array.isArray(orderList) && orderList.length > 0) {
-        allItems.sort((a, b) => {
-          const wordA = a.word?.toLowerCase();
-          const wordB = b.word?.toLowerCase();
-          const idxA = orderList.findIndex((w) => w.toLowerCase() === wordA);
-          const idxB = orderList.findIndex((w) => w.toLowerCase() === wordB);
-          if (idxA === -1 && idxB === -1) return 0;
-          if (idxA === -1) return 1;
-          if (idxB === -1) return -1;
-          return idxA - idxB;
-        });
-      }
+        // Xác định thời điểm tạo cụm (ưu tiên createdAt -> MongoDB ObjectId -> member mới nhất)
+        let createdTime = parseTimestamp(fam.createdAt, fam.id);
+        if (!createdTime && fam.members.length > 0) {
+          createdTime = fam.members.reduce(
+            (maxTs, m) => Math.max(maxTs, parseTimestamp(m.createdAt, m.id)),
+            0
+          );
+        }
 
-      return {
-        ...fam,
-        rootWord: currentRootWord,
-        items: allItems,
-        totalCount: allItems.length,
-      };
-    }).filter((fam) => fam.totalCount > 0);
+        return {
+          ...fam,
+          rootWord: currentRootWord,
+          items: allItems,
+          totalCount: allItems.length,
+          createdTime,
+        };
+      })
+      .filter((fam) => fam.totalCount > 0);
+  }, [wordFamilies, vocabList, savedConfig]);
 
-    // Filter by search term if user types
+  // Lọc theo từ khóa + sắp xếp theo tiêu chí đã chọn
+  const familiesToDisplay = useMemo(() => {
+    let list = allFamilies;
+
     if (searchTerm.trim()) {
       const q = searchTerm.trim().toLowerCase();
-      return list.filter(
+      list = list.filter(
         (f) =>
           f.rootWord.toLowerCase().includes(q) ||
-          f.items.some((item) => item.word.toLowerCase().includes(q) || item.meaning?.toLowerCase().includes(q))
+          f.items.some(
+            (item) =>
+              item.word?.toLowerCase().includes(q) ||
+              item.meaning?.toLowerCase().includes(q)
+          )
       );
     }
 
-    return list;
-  }, [wordFamilies, vocabList, searchTerm, savedConfig]);
+    const sorted = [...list];
+    switch (sortBy) {
+      case 'az':
+        sorted.sort((a, b) =>
+          (a.rootWord || '').localeCompare(b.rootWord || '', undefined, { sensitivity: 'base' })
+        );
+        break;
+      case 'za':
+        sorted.sort((a, b) =>
+          (b.rootWord || '').localeCompare(a.rootWord || '', undefined, { sensitivity: 'base' })
+        );
+        break;
+      case 'oldest':
+        sorted.sort((a, b) => {
+          const diff = (a.createdTime || 0) - (b.createdTime || 0);
+          if (diff !== 0) return diff;
+          return (a.rootWord || '').localeCompare(b.rootWord || '', undefined, { sensitivity: 'base' });
+        });
+        break;
+      case 'newest':
+      default:
+        sorted.sort((a, b) => {
+          const diff = (b.createdTime || 0) - (a.createdTime || 0);
+          if (diff !== 0) return diff;
+          return (a.rootWord || '').localeCompare(b.rootWord || '', undefined, { sensitivity: 'base' });
+        });
+        break;
+    }
 
-  // Handle saving changes to a family card
+    return sorted;
+  }, [allFamilies, searchTerm, sortBy]);
+
+  // Lưu thay đổi tên đại diện / thứ tự thành viên của một cụm
   const handleSaveFamilyChanges = ({ id, rootWord, oldRootWord, memberOrder }) => {
     const configKey = id ? String(id) : (oldRootWord || rootWord).toLowerCase();
 
@@ -192,7 +311,6 @@ export default function WordFamiliesPage({
         rootWord,
         memberOrder,
       },
-      // also key by root word for fallback lookup
       [rootWord.toLowerCase()]: {
         rootWord,
         memberOrder,
@@ -206,143 +324,284 @@ export default function WordFamiliesPage({
       onUpdateWordFamily({ id, rootWord, oldRootWord, memberOrder });
     }
 
-    showToast(`Đã lưu thay đổi cho gia đình từ "${rootWord}" thành công!`);
+    showToast(`Đã lưu thay đổi cho gia đình từ "${rootWord}"`);
   };
 
   return (
     <div className="flex flex-col w-full pb-16 relative">
       {/* Toast Notification */}
       {toastMessage && (
-        <div className="fixed top-20 right-6 z-50 flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-semibold shadow-xl border border-emerald-500 animate-bounce">
-          <span className="material-symbols-outlined text-[18px]">check_circle</span>
+        <div className="fixed top-20 right-6 z-50 flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-semibold shadow-xl border border-slate-800 animate-in fade-in slide-in-from-top-2 duration-200">
+          <span className="material-symbols-outlined text-[18px] text-emerald-400">check_circle</span>
           <span>{toastMessage}</span>
         </div>
       )}
 
       {/* ======================================================== */}
-      {/* TOP RED HERO CARD (Learning by word family + Cute Astronaut) */}
+      {/* BALANCED SEARCH & SORT TOOLBAR (Đồng bộ h-11, thẳng lưới) */}
       {/* ======================================================== */}
-      <section className="px-6 lg:px-8 pt-5 pb-1">
-        <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-[#c41b26] via-[#d3212c] to-[#c61e27] shadow-lg border border-red-500/25 px-6 py-4 sm:px-8 sm:py-5 text-white transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          {/* Decorative glowing halos in background */}
-          <div className="absolute -left-12 -top-12 w-80 h-80 bg-white/15 rounded-full blur-2xl pointer-events-none" />
-          <div className="absolute -right-12 -bottom-12 w-72 h-72 bg-white/10 rounded-full blur-2xl pointer-events-none" />
-          <div className="absolute left-1/4 -top-12 w-64 h-64 bg-white/10 rounded-full blur-xl pointer-events-none" />
+      <section className="px-6 lg:px-8 pt-5 pb-5">
+        <div className="flex flex-col md:flex-row items-stretch md:items-center gap-3">
+          {/* Thanh tìm kiếm cân đối chiếm không gian linh hoạt */}
+          <div className="relative flex-1 min-w-0 h-11 flex items-center">
+            <span className="material-symbols-outlined absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-[19px] pointer-events-none">
+              search
+            </span>
+            <input
+              type="text"
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              placeholder="Tìm theo gốc từ, từ thành viên hoặc nghĩa tiếng Việt..."
+              className="w-full h-full pl-10 pr-24 bg-white border border-slate-200/90 rounded-xl text-[13px] outline-none focus:border-crimson-primary focus:ring-2 focus:ring-crimson-primary/10 transition-all text-slate-900 placeholder:text-slate-400 shadow-2xs"
+            />
+            {searchTerm && (
+              <div className="absolute right-2.5 top-1/2 -translate-y-1/2 flex items-center gap-1.5">
+                <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[11px] font-semibold tabular-nums">
+                  {familiesToDisplay.length} cụm
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setSearchTerm('')}
+                  className="w-6 h-6 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100 flex items-center justify-center transition-colors cursor-pointer"
+                  title="Xóa từ khóa"
+                >
+                  <span className="material-symbols-outlined text-[16px]">close</span>
+                </button>
+              </div>
+            )}
+          </div>
 
-          {/* Decorative concentric ripples */}
-          <svg
-            className="absolute -left-12 -top-12 w-96 h-96 opacity-15 pointer-events-none text-white"
-            viewBox="0 0 200 200"
+          {/* Bộ lọc sắp xếp: Ngày tạo gần nhất, Ngày tạo xa nhất, A–Z, Z–A */}
+          <div
+            role="group"
+            aria-label="Sắp xếp gia đình từ"
+            className="flex items-center gap-1 p-1 h-11 bg-slate-100/95 rounded-xl border border-slate-200/80 shadow-2xs shrink-0 overflow-x-auto custom-scrollbar"
           >
-            <circle cx="100" cy="100" r="25" fill="none" stroke="currentColor" strokeWidth="1" />
-            <circle cx="100" cy="100" r="50" fill="none" stroke="currentColor" strokeWidth="1" />
-            <circle cx="100" cy="100" r="75" fill="none" stroke="currentColor" strokeWidth="1" />
-            <circle cx="100" cy="100" r="100" fill="none" stroke="currentColor" strokeWidth="1" />
-          </svg>
+            {SORT_OPTIONS.map((opt) => {
+              const isActive = sortBy === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setSortBy(opt.id)}
+                  title={opt.title || opt.label}
+                  className={`h-full px-3 rounded-lg text-xs inline-flex items-center justify-center gap-1.5 whitespace-nowrap border transition-all duration-150 cursor-pointer shrink-0 ${
+                    isActive
+                      ? 'bg-white text-crimson-primary font-bold border-slate-200/90 shadow-xs'
+                      : 'border-transparent text-slate-600 font-medium hover:text-slate-900 hover:bg-white/60'
+                  }`}
+                >
+                  {opt.icon && (
+                    <span
+                      className={`material-symbols-outlined text-[15px] ${
+                        isActive ? 'text-crimson-primary' : 'text-slate-400'
+                      }`}
+                    >
+                      {opt.icon}
+                    </span>
+                  )}
+                  <span className="hidden xl:inline">{opt.label}</span>
+                  <span className="xl:hidden">{opt.shortLabel}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </section>
 
-          {/* Left Column: Title & Description */}
-          <div className="flex flex-col gap-1.5 relative z-10 max-w-xl">
-            <div className="flex items-center gap-2">
-              <span className="px-2 py-0.5 rounded-md bg-yellow-400/30 text-yellow-200 text-[10px] font-black uppercase tracking-wider border border-yellow-300/60 backdrop-blur-xs select-none shadow-[0_0_12px_rgba(250,204,21,0.25)]">
-                WORD FAMILIES
+      {/* Smart Auto-Detected Word Family Suggestions */}
+      {visibleSuggestions.length > 0 && (
+        <section className="px-6 lg:px-8 pb-5 flex flex-col gap-3">
+          <div className="flex items-center justify-between gap-3 flex-wrap">
+            <div className="flex items-center gap-2.5">
+              <span className="inline-flex items-center gap-1.5 text-sm font-headline font-extrabold text-slate-900">
+                <span className="material-symbols-outlined text-[18px] text-crimson-primary">
+                  auto_awesome
+                </span>
+                <span>Gợi ý gom từ cùng họ</span>
               </span>
-              <span className="text-white/80 text-xs font-semibold">
-                Phương pháp Lexicon
+              <span className="px-2 py-0.5 rounded-full bg-slate-200/75 text-slate-700 text-[11px] font-bold tabular-nums">
+                {visibleSuggestions.length} cụm
+              </span>
+              <span className="hidden sm:inline text-xs text-slate-500">
+                Phát hiện tự động từ kho từ vựng chưa xếp nhóm
               </span>
             </div>
+          </div>
 
-            <h1 className="font-headline text-xl sm:text-2xl lg:text-3xl font-black text-white tracking-tight drop-shadow-xs leading-tight">
-              Learning by word family
-            </h1>
+          <div className="flex flex-col gap-2.5">
+            {visibleSuggestions.map((sug) => {
+              const isAttach = sug.type === 'attach';
+              const currentRoot = isAttach
+                ? sug.suggestedRootWord
+                : customRootInputs[sug.key] ?? sug.suggestedRootWord;
+              const isBusy = groupingKey === sug.key;
 
-            <p className="text-xs text-white/90 leading-relaxed font-normal">
-              Học từ vựng theo cụm gốc từ (Root &amp; Affixes) theo phương pháp Lexicon giúp bạn mở rộng vốn từ gấp 4 lần.
+              return (
+                <div
+                  key={sug.key}
+                  className="rounded-2xl bg-white border border-slate-200/90 hover:border-slate-300 shadow-[0_4px_20px_-4px_rgba(15,23,42,0.05)] hover:shadow-[0_8px_24px_-6px_rgba(15,23,42,0.08)] transition-all px-5 py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+                >
+                  {/* Trái: Nút gốc đại diện */}
+                  <div className="flex items-center gap-3 shrink-0 lg:min-w-[230px]">
+                    <div className="w-10 h-10 rounded-xl bg-surface-crimson-subtle text-crimson-primary border border-border-crimson-tint/70 flex items-center justify-center shrink-0">
+                      <span className="material-symbols-outlined text-[20px]">account_tree</span>
+                    </div>
+                    <div className="flex flex-col min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        {isAttach ? (
+                          <span className="font-headline font-extrabold text-base text-slate-900 truncate">
+                            {currentRoot}
+                          </span>
+                        ) : (
+                          <div className="inline-flex items-center gap-1 group/root">
+                            <input
+                              type="text"
+                              value={currentRoot}
+                              onChange={(e) =>
+                                setCustomRootInputs((prev) => ({
+                                  ...prev,
+                                  [sug.key]: e.target.value,
+                                }))
+                              }
+                              aria-label="Từ gốc đại diện"
+                              style={{ width: `${Math.max(8, (currentRoot || '').length + 1)}ch` }}
+                              className="font-headline font-extrabold text-base text-slate-900 bg-transparent border-b border-dashed border-slate-300 focus:border-crimson-primary focus:text-crimson-primary outline-none transition-colors max-w-[160px]"
+                              title="Bấm để sửa tên gốc đại diện"
+                            />
+                            <span className="material-symbols-outlined text-[14px] text-slate-400 group-hover/root:text-crimson-primary transition-colors pointer-events-none">
+                              edit
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                      <span className="text-[11px] font-medium text-slate-500 mt-0.5 tabular-nums">
+                        {isAttach
+                          ? `Gắn thêm ${sug.vocabs.length} từ vào cụm có sẵn`
+                          : `Gốc đại diện đề xuất · ${sug.vocabs.length} từ`}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Giữa: Nhánh từ thành viên */}
+                  <div className="flex items-center gap-2 flex-wrap flex-1 min-w-0 lg:border-l lg:border-slate-100 lg:pl-4">
+                    {sug.vocabs.map((v) => (
+                      <div
+                        key={v.id || v.word}
+                        className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-50/90 border border-slate-200/80 text-xs"
+                      >
+                        <span className="font-bold text-slate-900">{v.word}</span>
+                        {v.pos && (
+                          <span
+                            className={`px-1.5 py-0.5 rounded text-[10px] font-bold uppercase ${getPosBadgeStyle(
+                              v.pos
+                            )}`}
+                          >
+                            {v.pos}
+                          </span>
+                        )}
+                        {v.meaning && (
+                          <span className="text-[11px] text-slate-500 max-w-[140px] truncate hidden sm:inline">
+                            {v.meaning}
+                          </span>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Phải: Nút hành động */}
+                  <div className="flex items-center gap-2 shrink-0 justify-end">
+                    <button
+                      type="button"
+                      disabled={isBusy || !currentRoot.trim()}
+                      onClick={() => handleConfirmSuggestion(sug)}
+                      className="h-9 px-4 rounded-xl bg-slate-900 hover:bg-crimson-primary text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 shadow-xs transition-all cursor-pointer active:scale-95 disabled:opacity-45"
+                    >
+                      <span
+                        className={`material-symbols-outlined text-[16px] ${
+                          isBusy ? 'animate-spin' : ''
+                        }`}
+                      >
+                        {isBusy ? 'progress_activity' : 'group_add'}
+                      </span>
+                      <span>
+                        {isBusy
+                          ? 'Đang gom...'
+                          : isAttach
+                          ? 'Gắn vào cụm'
+                          : 'Tạo & gom ngay'}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setDismissedSuggestions((prev) => ({ ...prev, [sug.key]: true }))
+                      }
+                      className="w-9 h-9 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 border border-transparent hover:border-slate-200/80 flex items-center justify-center transition-colors cursor-pointer shrink-0"
+                      title="Bỏ qua gợi ý này"
+                    >
+                      <span className="material-symbols-outlined text-[18px]">close</span>
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {/* ======================================================== */}
+      {/* GRID OF WORD FAMILY CARDS                                */}
+      {/* ======================================================== */}
+      <section className="px-6 lg:px-8 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 items-stretch">
+        {familiesToDisplay.length === 0 ? (
+          <div
+            className={`col-span-full ${
+              visibleSuggestions.length > 0 ? 'py-12' : 'py-20'
+            } flex flex-col items-center justify-center text-center bg-white rounded-2xl border border-slate-200/80 shadow-2xs px-6`}
+          >
+            <div className="w-12 h-12 rounded-2xl bg-surface-crimson-subtle border border-border-crimson-tint/70 flex items-center justify-center text-crimson-primary mb-3">
+              <span className="material-symbols-outlined text-[26px]">
+                {searchTerm.trim() ? 'search_off' : 'account_tree'}
+              </span>
+            </div>
+            <p className="font-headline font-bold text-base text-slate-900">
+              {searchTerm.trim()
+                ? `Không tìm thấy gia đình từ nào khớp "${searchTerm.trim()}"`
+                : 'Chưa có cây gia đình từ nào'}
             </p>
-
-            <div className="flex items-center gap-2.5 mt-2 flex-wrap">
+            <p className="text-xs text-slate-500 max-w-md mt-1 mb-5 leading-relaxed">
+              {searchTerm.trim()
+                ? 'Thử tìm bằng gốc từ khác hoặc xóa từ khóa để xem toàn bộ danh sách.'
+                : 'Cây gia đình từ sẽ tự động xuất hiện khi bạn thêm từ vựng mới kèm chỉ định Word Family đại diện.'}
+            </p>
+            {searchTerm.trim() ? (
+              <button
+                type="button"
+                onClick={() => setSearchTerm('')}
+                className="h-9 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-[16px]">close</span>
+                <span>Xóa từ khóa tìm kiếm</span>
+              </button>
+            ) : (
               <button
                 type="button"
                 onClick={onOpenAddModal}
-                className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-white text-crimson-primary font-bold text-xs shadow-md hover:bg-red-50 hover:shadow-lg active:scale-95 transition-all cursor-pointer"
+                className="h-9 px-4 rounded-xl bg-crimson-primary text-white text-xs font-bold hover:bg-crimson-dark inline-flex items-center gap-1.5 shadow-xs transition-all cursor-pointer active:scale-95"
               >
                 <span className="material-symbols-outlined text-[16px]">add</span>
-                <span>Thêm Từ Mới</span>
+                <span>Thêm từ đầu tiên</span>
               </button>
-
-              <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/15 text-white text-xs font-semibold backdrop-blur-xs border border-white/20">
-                <span className="material-symbols-outlined text-[15px] text-yellow-300">account_tree</span>
-                <span>{familiesToDisplay.length} cụm gia đình từ</span>
-              </div>
-            </div>
-          </div>
-
-          {/* Right Column: Cute Astronaut */}
-          <div className="relative z-10 shrink-0 flex items-center justify-center self-center sm:self-auto group/mascot">
-            <div className="absolute inset-0 bg-white/20 rounded-full blur-xl scale-75 animate-pulse group-hover/mascot:scale-110 transition-transform duration-300" />
-            <img
-              src={astronautImg}
-              alt="Chibi Astronaut Mascot"
-              className="relative z-10 w-36 sm:w-40 lg:w-44 max-h-40 sm:max-h-44 object-contain select-none cursor-pointer drop-shadow-xl transition-all duration-300 ease-out hover:scale-120 hover:-translate-y-1.5 hover:rotate-2 hover:drop-shadow-[0_15px_30px_rgba(0,0,0,0.4)]"
-            />
-          </div>
-        </div>
-      </section>
-
-      {/* Search Toolbar */}
-      <section className="px-6 lg:px-8 pt-1.5 pb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="relative flex-1 max-w-md">
-          <span className="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-[18px]">
-            search
-          </span>
-          <input
-            type="text"
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            placeholder="Tìm theo gốc từ hoặc từ con (e.g. account, able)..."
-            className="w-full pl-9 pr-8 py-2 bg-white border border-slate-200/90 rounded-xl text-xs outline-none focus:border-crimson-primary focus:ring-2 focus:ring-crimson-primary/10 transition-all text-text-high-contrast placeholder:text-slate-400 shadow-xs"
-          />
-          {searchTerm && (
-            <button
-              type="button"
-              onClick={() => setSearchTerm('')}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
-            >
-              <span className="material-symbols-outlined text-[16px]">close</span>
-            </button>
-          )}
-        </div>
-
-        <div className="text-xs text-text-muted">
-          Tìm thấy <b>{familiesToDisplay.length}</b> cụm từ
-        </div>
-      </section>
-
-      {/* Grid of Word Family Cards */}
-      <section className="p-6 lg:p-8 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-        {familiesToDisplay.length === 0 ? (
-          <div className="col-span-full py-20 flex flex-col items-center justify-center text-center">
-            <div className="w-14 h-14 rounded-2xl bg-surface-crimson-subtle flex items-center justify-center text-crimson-primary mb-3">
-              <span className="material-symbols-outlined text-[32px]">account_tree</span>
-            </div>
-            <p className="font-bold text-base text-text-high-contrast">Chưa có cây gia đình từ nào</p>
-            <p className="text-xs text-text-muted max-w-md mt-1 mb-4 leading-relaxed">
-              Cây gia đình từ sẽ tự động xuất hiện khi bạn thêm các từ vựng mới kèm chỉ định Word Family đại diện.
-            </p>
-            <button
-              type="button"
-              onClick={onOpenAddModal}
-              className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-crimson-primary text-white text-xs font-bold hover:bg-crimson-dark shadow-xs cursor-pointer"
-            >
-              <span className="material-symbols-outlined text-[16px]">add</span>
-              <span>Thêm Từ Đầu Tiên</span>
-            </button>
+            )}
           </div>
         ) : (
           familiesToDisplay.map((family) => (
             <WordFamilyCard
               key={family.id || family.rootWord}
               family={family}
-              onPronounce={onPronounce}
+              onSelectVocab={onSelectVocab}
               onEditVocab={onEditVocab}
               onSaveFamily={handleSaveFamilyChanges}
               onDeleteFamily={handleDeleteFamily}
@@ -356,19 +615,14 @@ export default function WordFamiliesPage({
 
 /**
  * Individual Word Family Card Component
- * Supports:
- * - Green pen button to toggle edit mode
- * - Selecting any member word as the representative word (rootWord)
- * - Reordering words inside the family via Up/Down buttons or Drag & Drop
- * - Removal of bottom footer ("1 cấu trúc & collocation và ETM reading...")
  */
-function WordFamilyCard({ family, onPronounce, onEditVocab, onSaveFamily, onDeleteFamily }) {
+function WordFamilyCard({ family, onSelectVocab, onEditVocab, onSaveFamily, onDeleteFamily }) {
   const [isEditing, setIsEditing] = useState(false);
   const [currentRootWord, setCurrentRootWord] = useState(family.rootWord);
   const [items, setItems] = useState(family.items);
   const [draggedIndex, setDraggedIndex] = useState(null);
+  const [failedImageUrls, setFailedImageUrls] = useState({});
 
-  // Sync state whenever family prop updates and not currently in edit mode
   useEffect(() => {
     if (!isEditing) {
       setCurrentRootWord(family.rootWord);
@@ -376,21 +630,18 @@ function WordFamilyCard({ family, onPronounce, onEditVocab, onSaveFamily, onDele
     }
   }, [family, isEditing]);
 
-  // Start edit mode
   const handleStartEdit = () => {
     setCurrentRootWord(family.rootWord);
     setItems([...family.items]);
     setIsEditing(true);
   };
 
-  // Cancel editing
   const handleCancelEdit = () => {
     setCurrentRootWord(family.rootWord);
     setItems([...family.items]);
     setIsEditing(false);
   };
 
-  // Save changes
   const handleSave = () => {
     setIsEditing(false);
     if (onSaveFamily) {
@@ -398,12 +649,11 @@ function WordFamilyCard({ family, onPronounce, onEditVocab, onSaveFamily, onDele
         id: family.id,
         rootWord: currentRootWord,
         oldRootWord: family.rootWord,
-        memberOrder: items.map((it) => it.word),
+        memberOrder: items.map((it) => it.id || it.word),
       });
     }
   };
 
-  // Move item by direction (-1 for up, +1 for down)
   const handleMove = (index, direction) => {
     const targetIndex = index + direction;
     if (targetIndex < 0 || targetIndex >= items.length) return;
@@ -413,7 +663,6 @@ function WordFamilyCard({ family, onPronounce, onEditVocab, onSaveFamily, onDele
     setItems(updated);
   };
 
-  // Drag and Drop handlers
   const handleDragStart = (e, index) => {
     if (!isEditing) return;
     setDraggedIndex(index);
@@ -442,56 +691,60 @@ function WordFamilyCard({ family, onPronounce, onEditVocab, onSaveFamily, onDele
 
   return (
     <div
-      className={`p-5 rounded-xl bg-white border transition-all flex flex-col gap-3.5 group relative ${
+      className={`p-5 rounded-2xl bg-white border transition-all flex flex-col gap-3.5 group relative ${
         isEditing
-          ? 'ring-2 ring-emerald-500/40 border-emerald-400 shadow-md bg-emerald-50/10'
-          : 'border-slate-line/80 shadow-xs hover:shadow-md'
+          ? 'ring-2 ring-emerald-500/35 border-emerald-400 shadow-md bg-emerald-50/10'
+          : 'border-slate-200/90 shadow-[0_2px_12px_-4px_rgba(15,23,42,0.05)] hover:shadow-[0_10px_28px_-8px_rgba(15,23,42,0.1)] hover:border-slate-300/90'
       }`}
     >
-      {/* Header: Root Word & Action (Green Pen / Save & Cancel) */}
-      <div className="flex items-center justify-between pb-2.5 border-b border-slate-100">
-        <div className="flex items-center gap-2 overflow-hidden flex-1 min-w-0">
-          <span className="material-symbols-outlined text-[20px] text-crimson-primary shrink-0">
-            account_tree
-          </span>
-          <span
-            className={`font-headline font-extrabold text-lg tracking-tight truncate ${
-              isEditing ? 'text-emerald-700' : 'text-crimson-primary'
+      {/* Header: Root Word & Quiet Actions */}
+      <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-100">
+        <div className="flex items-center gap-2.5 overflow-hidden flex-1 min-w-0">
+          <div
+            className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 border ${
+              isEditing
+                ? 'bg-emerald-50 text-emerald-600 border-emerald-200/80'
+                : 'bg-surface-crimson-subtle text-crimson-primary border-border-crimson-tint/60'
             }`}
-            title={currentRootWord}
           >
-            {currentRootWord}
-          </span>
-          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-text-muted shrink-0">
-            {items.length} từ
-          </span>
-          {isEditing && (
-            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300 shrink-0">
-              Đang chỉnh sửa
+            <span className="material-symbols-outlined text-[18px]">account_tree</span>
+          </div>
+
+          <div className="flex items-center gap-2 min-w-0">
+            <span
+              className={`font-headline font-extrabold text-[17px] tracking-tight truncate transition-colors ${
+                isEditing
+                  ? 'text-emerald-700'
+                  : 'text-slate-900 group-hover:text-crimson-primary'
+              }`}
+              title={currentRootWord}
+            >
+              {currentRootWord}
             </span>
-          )}
+            <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 tabular-nums shrink-0">
+              {items.length} từ
+            </span>
+          </div>
         </div>
 
-        {/* Action button: Green Pen (normal) or Save/Cancel (editing) */}
-        <div className="flex items-center gap-1.5 shrink-0 ml-2">
+        {/* Actions */}
+        <div className="flex items-center gap-1 shrink-0">
           {isEditing ? (
             <>
-              {/* Cancel button */}
               <button
                 type="button"
                 onClick={handleCancelEdit}
                 title="Hủy bỏ chỉnh sửa"
-                className="w-7 h-7 rounded-full bg-slate-100 text-slate-500 hover:bg-slate-200 hover:text-slate-700 flex items-center justify-center transition-colors cursor-pointer"
+                className="w-8 h-8 rounded-lg bg-slate-100 text-slate-500 hover:bg-slate-200 hover:text-slate-700 flex items-center justify-center transition-colors cursor-pointer"
               >
                 <span className="material-symbols-outlined text-[16px]">close</span>
               </button>
 
-              {/* Save button with green style */}
               <button
                 type="button"
                 onClick={handleSave}
                 title="Lưu thay đổi (Từ đại diện & Thứ tự)"
-                className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-xs transition-all cursor-pointer active:scale-95"
+                className="h-8 flex items-center gap-1 px-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-xs transition-all cursor-pointer active:scale-95"
               >
                 <span className="material-symbols-outlined text-[15px]">check</span>
                 <span>Lưu</span>
@@ -499,17 +752,15 @@ function WordFamilyCard({ family, onPronounce, onEditVocab, onSaveFamily, onDele
             </>
           ) : (
             <>
-              {/* Green Pen Button */}
               <button
                 type="button"
                 onClick={handleStartEdit}
                 title="Chỉnh sửa gia đình từ (Chọn từ đại diện, sắp xếp thứ tự)"
-                className="w-7 h-7 rounded-full bg-emerald-50 text-emerald-600 border border-emerald-200/80 hover:bg-emerald-100 hover:border-emerald-300 flex items-center justify-center transition-all cursor-pointer shadow-2xs hover:scale-105 active:scale-95"
+                className="w-8 h-8 rounded-lg text-slate-400 hover:text-slate-800 hover:bg-slate-100 flex items-center justify-center transition-colors cursor-pointer"
               >
-                <span className="material-symbols-outlined text-[15px]">edit</span>
+                <span className="material-symbols-outlined text-[17px]">edit</span>
               </button>
 
-              {/* Delete Word Family Button */}
               {onDeleteFamily && (
                 <button
                   type="button"
@@ -518,9 +769,9 @@ function WordFamilyCard({ family, onPronounce, onEditVocab, onSaveFamily, onDele
                     onDeleteFamily(family);
                   }}
                   title={`Xóa gia đình từ "${currentRootWord}"`}
-                  className="w-7 h-7 rounded-full bg-red-50 text-crimson-primary border border-red-200/80 hover:bg-red-100 hover:border-red-300 flex items-center justify-center transition-all cursor-pointer shadow-2xs hover:scale-105 active:scale-95"
+                  className="w-8 h-8 rounded-lg text-slate-400 hover:text-crimson-primary hover:bg-rose-50 flex items-center justify-center transition-colors cursor-pointer"
                 >
-                  <span className="material-symbols-outlined text-[15px]">delete</span>
+                  <span className="material-symbols-outlined text-[17px]">delete</span>
                 </button>
               )}
             </>
@@ -530,23 +781,20 @@ function WordFamilyCard({ family, onPronounce, onEditVocab, onSaveFamily, onDele
 
       {/* Editing Guide Hint */}
       {isEditing && (
-        <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200/80 text-emerald-800 text-[11px] font-medium animate-fadeIn">
+        <div className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200/80 text-emerald-800 text-[11px] font-medium">
           <span className="material-symbols-outlined text-[15px] text-emerald-600 shrink-0">touch_app</span>
-          <span>Chọn từ đại diện và bấm mũi tên ▲ ▼ hoặc kéo thả để đổi thứ tự</span>
+          <span>Chọn từ đại diện và bấm ▲ ▼ hoặc kéo thả để đổi thứ tự</span>
         </div>
       )}
 
-      {/* Subtitle / Label */}
-      <span className="text-[10px] font-bold uppercase tracking-wider text-text-muted">
-        CÁC TỪ TRONG GIA ĐÌNH:
-      </span>
-
       {/* List of Member Words */}
-      <div className="flex flex-col gap-2">
+      <div className="flex flex-col gap-2 flex-1">
         {items.map((item, index) => {
           const isSelectedAsRoot =
             item.word?.toLowerCase() === currentRootWord?.toLowerCase();
           const isBeingDragged = draggedIndex === index;
+          const rawImageUrl = toDisplayImageUrl(item?.imageUrl);
+          const itemImageUrl = rawImageUrl && !failedImageUrls[rawImageUrl] ? rawImageUrl : '';
 
           return (
             <div
@@ -557,24 +805,43 @@ function WordFamilyCard({ family, onPronounce, onEditVocab, onSaveFamily, onDele
               onDrop={(e) => handleDrop(e, index)}
               onDragEnd={handleDragEnd}
               onClick={() => {
-                if (!isEditing && !item.isPlaceholder && onEditVocab) {
-                  onEditVocab(item);
+                if (!isEditing && !item.isPlaceholder) {
+                  if (onSelectVocab) {
+                    onSelectVocab(item);
+                  } else if (onEditVocab) {
+                    onEditVocab(item);
+                  }
                 }
               }}
-              className={`p-2.5 rounded-lg transition-all flex flex-col gap-1 ${
+              className={`relative overflow-hidden isolate px-3 py-2.5 rounded-xl transition-all flex flex-col gap-1 ${
                 isEditing
                   ? `border ${
                       isSelectedAsRoot
                         ? 'bg-emerald-50/70 border-emerald-300 ring-1 ring-emerald-300/60'
                         : 'bg-white border-slate-200 hover:border-emerald-200'
                     } ${isBeingDragged ? 'opacity-40 scale-98 border-dashed border-emerald-400' : ''}`
-                  : 'bg-slate-50/80 hover:bg-surface-crimson-subtle/50 border border-slate-200/80 hover:border-red-200 cursor-pointer group/item'
+                  : 'bg-slate-50/80 hover:bg-rose-50/40 border border-slate-200/75 hover:border-rose-200/80 cursor-pointer group/item'
               }`}
             >
-              <div className="flex items-center justify-between gap-2">
-                {/* Left Area: Representative selector (in edit mode) or word name */}
+              {/* Ảnh minh họa mờ dần ở mép phải từng từ (đồng bộ phong cách VocabCard) */}
+              {itemImageUrl && (
+                <img
+                  src={itemImageUrl}
+                  alt=""
+                  aria-hidden="true"
+                  referrerPolicy="no-referrer"
+                  loading="lazy"
+                  onError={() =>
+                    setFailedImageUrls((prev) => ({ ...prev, [rawImageUrl]: true }))
+                  }
+                  className={`pointer-events-none select-none absolute inset-y-0 right-0 w-[48%] h-full object-cover transition-opacity duration-300 -z-10 [mask-image:linear-gradient(to_left,black_18%,transparent_96%)] [-webkit-mask-image:linear-gradient(to_left,black_18%,transparent_96%)] ${
+                    isEditing ? 'opacity-25' : 'opacity-80 group-hover/item:opacity-95'
+                  }`}
+                />
+              )}
+
+              <div className="relative z-10 flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 overflow-hidden flex-1 min-w-0">
-                  {/* Edit mode: Drag Handle & Representative selector */}
                   {isEditing && (
                     <div className="flex items-center gap-1 shrink-0">
                       <span
@@ -584,7 +851,6 @@ function WordFamilyCard({ family, onPronounce, onEditVocab, onSaveFamily, onDele
                         drag_indicator
                       </span>
 
-                      {/* Representative Word Radio / Badge */}
                       {isSelectedAsRoot ? (
                         <button
                           type="button"
@@ -609,18 +875,17 @@ function WordFamilyCard({ family, onPronounce, onEditVocab, onSaveFamily, onDele
                           <span className="material-symbols-outlined text-[13px] text-slate-400">
                             radio_button_unchecked
                           </span>
-                          <span>Đặt làm đại diện</span>
+                          <span>Đặt đại diện</span>
                         </button>
                       )}
                     </div>
                   )}
 
-                  {/* Word title & Part of speech badge */}
                   <span
-                    className={`font-bold text-xs truncate transition-colors ${
-                      isSelectedAsRoot
+                    className={`font-bold text-[13px] truncate transition-colors ${
+                      isSelectedAsRoot && isEditing
                         ? 'text-emerald-900 font-extrabold'
-                        : 'text-text-high-contrast group-hover/item:text-crimson-primary'
+                        : 'text-slate-900 group-hover/item:text-crimson-primary'
                     }`}
                   >
                     {item.word}
@@ -628,15 +893,9 @@ function WordFamilyCard({ family, onPronounce, onEditVocab, onSaveFamily, onDele
 
                   {item.pos && (
                     <span
-                      className={`text-[10px] px-1.5 py-0.2 rounded font-bold uppercase shrink-0 ${
-                        item.pos === 'v'
-                          ? 'bg-red-50 text-red-600'
-                          : item.pos === 'n'
-                          ? 'bg-blue-50 text-blue-600'
-                          : item.pos === 'adj'
-                          ? 'bg-emerald-50 text-emerald-600'
-                          : 'bg-purple-50 text-purple-600'
-                      }`}
+                      className={`text-[10px] px-1.5 py-0.5 rounded font-bold uppercase shrink-0 ${getPosBadgeStyle(
+                        item.pos
+                      )}`}
                     >
                       {item.posLabel || item.pos}
                     </span>
@@ -649,10 +908,9 @@ function WordFamilyCard({ family, onPronounce, onEditVocab, onSaveFamily, onDele
                   )}
                 </div>
 
-                {/* Right Area: Controls */}
-                <div className="flex items-center gap-1 shrink-0">
-                  {isEditing ? (
-                    /* Up / Down Arrow Reorder Buttons */
+                {/* Right Controls (chỉ hiện nút sắp xếp khi đang chỉnh sửa) */}
+                {isEditing && (
+                  <div className="flex items-center gap-1 shrink-0">
                     <div className="flex items-center gap-0.5 bg-white border border-slate-200 rounded-md p-0.5 shadow-2xs">
                       <button
                         type="button"
@@ -688,34 +946,16 @@ function WordFamilyCard({ family, onPronounce, onEditVocab, onSaveFamily, onDele
                         <span className="material-symbols-outlined text-[16px]">keyboard_arrow_down</span>
                       </button>
                     </div>
-                  ) : (
-                    /* Normal mode: Pronounce & Edit icon */
-                    <>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onPronounce(item.word, item.audioUrl);
-                        }}
-                        className="w-5 h-5 rounded flex items-center justify-center text-slate-400 hover:text-crimson-primary cursor-pointer"
-                        title={`Phát âm từ "${item.word}"`}
-                      >
-                        <span className="material-symbols-outlined text-[14px]">volume_up</span>
-                      </button>
-
-                      {!item.isPlaceholder && (
-                        <span className="material-symbols-outlined text-[14px] text-slate-400 opacity-0 group-hover/item:opacity-100 transition-opacity">
-                          edit
-                        </span>
-                      )}
-                    </>
-                  )}
-                </div>
+                  </div>
+                )}
               </div>
 
-              {/* Meaning preview */}
               {item.meaning && (
-                <p className="text-[11px] text-text-muted line-clamp-1 pl-0.5">
+                <p
+                  className={`relative z-10 text-xs text-slate-500 line-clamp-1 ${
+                    itemImageUrl ? 'pr-16' : ''
+                  }`}
+                >
                   {item.meaning}
                 </p>
               )}
@@ -723,9 +963,6 @@ function WordFamilyCard({ family, onPronounce, onEditVocab, onSaveFamily, onDele
           );
         })}
       </div>
-
-      {/* NOTE: Requirement 1 fulfilled - The bottom footer showing
-          "1 cấu trúc & collocation" and reading list name has been completely removed. */}
     </div>
   );
 }

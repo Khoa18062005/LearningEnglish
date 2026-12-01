@@ -670,13 +670,7 @@ export default function RegisterPage({
             className="w-full h-full"
             title="LexiconVocab LMS"
             onNavigateHome={onNavigateHome}
-            description={
-              <>
-                Tham gia chương trình học từ vựng tư duy để học hỏi từ các chuyên gia,
-                <br />
-                rèn luyện kỹ năng thực tế và chuẩn bị vững vàng cho tương lai.
-              </>
-            }
+            description={null}
           />
         </div>
 

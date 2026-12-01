@@ -25,6 +25,16 @@ export const wordFamilyApi = {
     return res.data;
   },
 
+  // Tạo/chọn word family và tự động gom hàng loạt từ vựng vào cùng cụm
+  groupVocabs: async ({ rootWord, description = '', vocabIds = [] }) => {
+    const res = await api.post('/word-families/group', {
+      rootWord,
+      description,
+      vocabIds,
+    });
+    return res.data;
+  },
+
   // Cập nhật word family (từ đại diện rootWord, thứ tự thành viên)
   update: async (id, payload) => {
     const res = await api.put(`/word-families/${id}`, payload);

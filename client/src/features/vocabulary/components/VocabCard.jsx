@@ -478,6 +478,58 @@ export default function VocabCard({
     (m) => m.exampleList?.length > 0 || m.noteList?.length > 0
   );
 
+  // Thẻ có nội dung mở rộng/thu gọn hay không (nhiều nghĩa, ví dụ, ghi chú, đồng/gần nghĩa, pattern, collocation, phrasal verb, word family...)
+  const hasCollapsibleContent =
+    displayParsedMeanings.length > 1 ||
+    hasItemLevelExampleOrNote ||
+    hasItemLevelDetails ||
+    globalSynonyms.length > 0 ||
+    globalCloseMeanings.length > 0 ||
+    (isCollocation && allCollocationRootWords.length > 0) ||
+    patterns.length > 0 ||
+    collocations.length > 0 ||
+    relatedCollocationVocabs.length > 0 ||
+    phrasalVerbs.length > 0 ||
+    baseSenses.some((b) => b.example || b.note) ||
+    Boolean(vocab.wordFamily && vocab.wordFamily.length > 1);
+
+  const visibleMeanings = isExpanded ? displayParsedMeanings : displayParsedMeanings.slice(0, 1);
+
+  // Xác định các vùng nội dung đang hiển thị để chỉ kẻ đúng 1 đường ngăn (không bị trùng 2 vạch)
+  const hasVisiblePhrasalVerbs =
+    isExpanded &&
+    phrasalVerbs.some((pv) => {
+      const phraseText = pv.phrase || pv.collocation || pv.pattern || vocab.word;
+      const pvMeaning = pv.meaning || generalMeaning;
+      const isDuplicateHeader =
+        isPhrasal &&
+        (phraseText || '').trim().toLowerCase() === (vocab.word || '').trim().toLowerCase() &&
+        (pvMeaning || '').trim().toLowerCase() === (generalMeaning || '').trim().toLowerCase();
+      return !isDuplicateHeader || Boolean(pv.example || pv.note);
+    });
+
+  const hasVisibleBaseSenses =
+    isExpanded &&
+    patterns.length === 0 &&
+    collocations.length === 0 &&
+    phrasalVerbs.length === 0 &&
+    !hasItemLevelExampleOrNote &&
+    baseSenses.some((b) => Boolean(b.example || b.note));
+
+  const hasVisibleMiddleContent =
+    isExpanded &&
+    (
+      (isCollocation && allCollocationRootWords.length > 0) ||
+      patterns.length > 0 ||
+      collocations.length > 0 ||
+      relatedCollocationVocabs.length > 0 ||
+      hasVisiblePhrasalVerbs ||
+      hasVisibleBaseSenses
+    );
+
+  const hasVisibleWordFamily =
+    isExpanded && Array.isArray(vocab.wordFamily) && vocab.wordFamily.length > 1;
+
   // POS badge styling
   const getPosBadge = () => {
     const pos = (vocab.pos || vocab.forms?.[0]?.pos || 'v').toLowerCase();
@@ -583,7 +635,7 @@ export default function VocabCard({
       {/* ======================================================== */}
       {/* CỘT TRÁI: TỪ VỰNG, PHÁT ÂM, PHIÊN ÂM, TỪ LOẠI, TAGS      */}
       {/* ======================================================== */}
-      <div className="w-full md:w-[270px] lg:w-[355px] shrink-0 flex flex-col justify-between md:border-r md:border-slate-100 md:pr-6 gap-4">
+      <div className="w-full md:w-[270px] lg:w-[340px] shrink-0 flex flex-col justify-between md:border-r md:border-slate-100 md:pr-6 gap-4">
         
         {/* Top: Word & Speaker button */}
         <div className="flex flex-col gap-1.5">
@@ -627,9 +679,15 @@ export default function VocabCard({
       <div className="flex-1 flex flex-col gap-4 justify-between">
         
         {/* HÀNG 1: NGHĨA TIẾNG VIỆT CHUNG VỚI ICON [VI] & ACTIONS */}
-        <div className="flex items-start justify-between gap-4 pb-3 border-b border-slate-100">
+        <div
+          className={`flex items-start justify-between gap-4 ${
+            hasVisibleMiddleContent || hasVisibleWordFamily
+              ? 'pb-3 border-b border-slate-100'
+              : ''
+          }`}
+        >
           <div className="flex flex-col gap-3 flex-1">
-            {displayParsedMeanings.map((mItem, mIdx) => (
+            {visibleMeanings.map((mItem, mIdx) => (
               <div key={mIdx} className="flex flex-col gap-2">
                 <div className="flex items-start gap-2.5">
                   <span className="inline-flex items-center justify-center px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-xs font-bold border border-slate-300/80 shrink-0 mt-0.5 font-mono shadow-2xs">
@@ -659,7 +717,7 @@ export default function VocabCard({
                 )}
 
                 {/* Từ đồng nghĩa riêng của từng nét nghĩa */}
-                {mItem.synonyms.length > 0 && (
+                {isExpanded && mItem.synonyms.length > 0 && (
                   <div className="flex flex-wrap items-center gap-1.5 text-xs">
                     <button
                       type="button"
@@ -678,9 +736,6 @@ export default function VocabCard({
                         sync_alt
                       </span>
                       <span>Đồng nghĩa</span>
-                      <span className="material-symbols-outlined text-[12px] text-teal-500 opacity-70 group-hover/lbl:opacity-100 transition-opacity">
-                        open_in_new
-                      </span>
                     </button>
                     {mItem.synonyms.map((word, wIdx) => (
                       <button
@@ -692,20 +747,17 @@ export default function VocabCard({
                             onSelectRelatedWord(word, vocab.word);
                           }
                         }}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg text-xs font-semibold bg-white text-slate-800 border border-teal-300 hover:bg-teal-50/60 hover:border-teal-400 hover:text-teal-900 shadow-2xs active:scale-95 transition-all cursor-pointer group/word"
+                        className="inline-flex items-center px-2.5 py-0.5 rounded-lg text-xs font-semibold bg-white text-slate-800 border border-teal-300 hover:bg-teal-50/60 hover:border-teal-400 hover:text-teal-900 shadow-2xs active:scale-95 transition-all cursor-pointer"
                         title={`Bấm để mở nhanh thẻ từ vựng: "${word}"`}
                       >
                         <span>{word}</span>
-                        <span className="material-symbols-outlined text-[13px] text-teal-600 opacity-70 group-hover/word:opacity-100 group-hover/word:text-teal-800 group-hover/word:translate-x-0.5 transition-all">
-                          open_in_new
-                        </span>
                       </button>
                     ))}
                   </div>
                 )}
 
                 {/* Nghĩa tương đương riêng của từng nét nghĩa */}
-                {mItem.closeMeanings.length > 0 && (
+                {isExpanded && mItem.closeMeanings.length > 0 && (
                   <div className="flex flex-wrap items-center gap-1.5 text-xs">
                     <button
                       type="button"
@@ -722,9 +774,6 @@ export default function VocabCard({
                     >
                       <span className="text-[16px] text-amber-600 group-hover/lbl:scale-110 transition-transform leading-none font-bold" aria-hidden="true">≈</span>
                       <span>Nghĩa tương đương</span>
-                      <span className="material-symbols-outlined text-[12px] text-amber-500 opacity-70 group-hover/lbl:opacity-100 transition-opacity">
-                        open_in_new
-                      </span>
                     </button>
                     {mItem.closeMeanings.map((word, wIdx) => (
                       <button
@@ -736,13 +785,10 @@ export default function VocabCard({
                             onSelectRelatedWord(word, vocab.word);
                           }
                         }}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg text-xs font-semibold bg-white text-slate-800 border border-amber-300 hover:bg-amber-50/60 hover:border-amber-400 hover:text-amber-900 shadow-2xs active:scale-95 transition-all cursor-pointer group/word"
+                        className="inline-flex items-center px-2.5 py-0.5 rounded-lg text-xs font-semibold bg-white text-slate-800 border border-amber-300 hover:bg-amber-50/60 hover:border-amber-400 hover:text-amber-900 shadow-2xs active:scale-95 transition-all cursor-pointer"
                         title={`Bấm để mở nhanh thẻ từ vựng: "${word}"`}
                       >
                         <span>{word}</span>
-                        <span className="material-symbols-outlined text-[13px] text-amber-500 opacity-70 group-hover/word:opacity-100 group-hover/word:text-amber-700 group-hover/word:translate-x-0.5 transition-all">
-                          open_in_new
-                        </span>
                       </button>
                     ))}
                   </div>
@@ -751,7 +797,7 @@ export default function VocabCard({
             ))}
 
             {/* Hiển thị Từ đồng nghĩa chung nếu chưa hiển thị ở từng nét nghĩa */}
-            {!hasItemLevelDetails && globalSynonyms.length > 0 && (
+            {isExpanded && !hasItemLevelDetails && globalSynonyms.length > 0 && (
               <div className="flex flex-wrap items-center gap-1.5 text-xs">
                 <button
                   type="button"
@@ -770,9 +816,6 @@ export default function VocabCard({
                     sync_alt
                   </span>
                   <span>Đồng nghĩa</span>
-                  <span className="material-symbols-outlined text-[12px] text-teal-500 opacity-70 group-hover/lbl:opacity-100 transition-opacity">
-                    open_in_new
-                  </span>
                 </button>
                 {globalSynonyms.map((word, wIdx) => (
                   <button
@@ -784,20 +827,17 @@ export default function VocabCard({
                         onSelectRelatedWord(word, vocab.word);
                       }
                     }}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg text-xs font-semibold bg-white text-slate-800 border border-teal-300 hover:bg-teal-50/60 hover:border-teal-400 hover:text-teal-900 shadow-2xs active:scale-95 transition-all cursor-pointer group/word"
+                    className="inline-flex items-center px-2.5 py-0.5 rounded-lg text-xs font-semibold bg-white text-slate-800 border border-teal-300 hover:bg-teal-50/60 hover:border-teal-400 hover:text-teal-900 shadow-2xs active:scale-95 transition-all cursor-pointer"
                     title={`Bấm để mở nhanh thẻ từ vựng: "${word}"`}
                   >
                     <span>{word}</span>
-                    <span className="material-symbols-outlined text-[13px] text-teal-600 opacity-70 group-hover/word:opacity-100 group-hover/word:text-teal-800 group-hover/word:translate-x-0.5 transition-all">
-                      open_in_new
-                    </span>
                   </button>
                 ))}
               </div>
             )}
 
             {/* Hiển thị Nghĩa tương đương chung nếu chưa hiển thị ở từng nét nghĩa */}
-            {!hasItemLevelDetails && globalCloseMeanings.length > 0 && (
+            {isExpanded && !hasItemLevelDetails && globalCloseMeanings.length > 0 && (
               <div className="flex flex-wrap items-center gap-1.5 text-xs">
                 <button
                   type="button"
@@ -814,9 +854,6 @@ export default function VocabCard({
                 >
                   <span className="text-[16px] text-amber-600 group-hover/lbl:scale-110 transition-transform leading-none font-bold" aria-hidden="true">≈</span>
                   <span>Nghĩa tương đương</span>
-                  <span className="material-symbols-outlined text-[12px] text-amber-500 opacity-70 group-hover/lbl:opacity-100 transition-opacity">
-                    open_in_new
-                  </span>
                 </button>
                 {globalCloseMeanings.map((word, wIdx) => (
                   <button
@@ -828,13 +865,10 @@ export default function VocabCard({
                         onSelectRelatedWord(word, vocab.word);
                       }
                     }}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg text-xs font-semibold bg-white text-slate-800 border border-amber-300 hover:bg-amber-50/60 hover:border-amber-400 hover:text-amber-900 shadow-2xs active:scale-95 transition-all cursor-pointer group/word"
+                    className="inline-flex items-center px-2.5 py-0.5 rounded-lg text-xs font-semibold bg-white text-slate-800 border border-amber-300 hover:bg-amber-50/60 hover:border-amber-400 hover:text-amber-900 shadow-2xs active:scale-95 transition-all cursor-pointer"
                     title={`Bấm để mở nhanh thẻ từ vựng: "${word}"`}
                   >
                     <span>{word}</span>
-                    <span className="material-symbols-outlined text-[13px] text-amber-500 opacity-70 group-hover/word:opacity-100 group-hover/word:text-amber-700 group-hover/word:translate-x-0.5 transition-all">
-                      open_in_new
-                    </span>
                   </button>
                 ))}
               </div>
@@ -943,7 +977,7 @@ export default function VocabCard({
         </div>
 
         {/* HÀNG 1.5: TỪ GỐC LIÊN KẾT CỦA COLLOCATION (BÊN DƯỚI ĐƯỜNG KẺ BORDER-B) */}
-        {isCollocation && allCollocationRootWords.length > 0 && (
+        {isExpanded && isCollocation && allCollocationRootWords.length > 0 && (
           <div className="flex flex-wrap items-center gap-1.5 text-xs">
             <span className="px-2.5 py-0.5 rounded-md font-bold text-[11px] bg-indigo-50 text-indigo-800 border border-indigo-200/90 flex items-center gap-1 shadow-2xs shrink-0">
               <span className="material-symbols-outlined text-[13px] text-indigo-600">
@@ -973,108 +1007,125 @@ export default function VocabCard({
           </div>
         )}
 
-        {/* HÀNG 2: MẪU PATTERN CẤU TRÚC (Pattern thẳng hàng Nghĩa, bên dưới là Ví dụ / Ghi chú) */}
-        {patterns.length > 0 && (
-          <div className="flex flex-col gap-2.5">
-            {patterns.map((pat, pIdx) => (
-              <div
-                key={`p-${pIdx}`}
-                className="p-3.5 rounded-2xl bg-slate-50/80 border border-slate-200/70 flex flex-col gap-2 hover:border-slate-300 transition-colors"
-              >
-                {/* Pattern thẳng hàng với Nghĩa */}
-                <div className="flex items-center gap-2.5 flex-wrap">
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider bg-surface-crimson-subtle text-crimson-primary border border-border-crimson-tint/80 shrink-0">
-                    <span className="material-symbols-outlined text-[12px]">account_tree</span>
-                    Pattern
-                  </span>
-                  <span className="font-mono text-xs sm:text-sm font-bold text-crimson-primary bg-white px-2.5 py-0.5 rounded-lg border border-red-200/70 shadow-2xs">
-                    {pat.pattern}
-                  </span>
-                  <span className="text-slate-300 font-bold">—</span>
-                  <span className="text-xs sm:text-sm font-semibold text-slate-800">
-                    {pat.meaning || generalMeaning}
-                  </span>
-                </div>
-
-                {/* Bên dưới: Ví dụ hoặc Ghi chú */}
-                {isExpanded && (pat.example || pat.note) && (
-                  <div className="flex flex-col gap-1.5 pt-1.5 border-t border-slate-200/60 text-xs">
-                    {pat.example && (
-                      <div className="flex items-start gap-2 text-slate-700 pl-2.5 border-l-2 border-slate-700">
-                        <span className="font-semibold text-slate-700 text-[11px] not-italic shrink-0">Ví dụ:</span>
-                        <span className="italic leading-relaxed text-slate-700">&ldquo;{pat.example}&rdquo;</span>
-                      </div>
-                    )}
-                    {pat.note && (
-                      <div className="flex items-start gap-2 text-slate-700 pl-2.5 border-l-2 border-slate-700">
-                        <span className="font-semibold text-slate-700 text-[11px] shrink-0">Ghi chú:</span>
-                        <span className="leading-relaxed text-slate-700">{pat.note.replace(/^Ghi chú:\s*/i, '')}</span>
-                      </div>
-                    )}
+        {/* HÀNG 2: MẪU PATTERN CẤU TRÚC (1 tiêu đề nhóm phía trên, không lặp badge PATTERN) */}
+        {isExpanded && patterns.length > 0 && (
+          <div className="flex flex-col gap-2">
+            <div className="flex items-center gap-1.5">
+              <span className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                <span className="material-symbols-outlined text-[14px] text-crimson-primary">account_tree</span>
+                <span>Pattern</span>
+              </span>
+              {patterns.length > 1 && (
+                <span className="text-[11px] font-semibold text-slate-400 tabular-nums">
+                  ({patterns.length})
+                </span>
+              )}
+            </div>
+            <div className="flex flex-col gap-2.5">
+              {patterns.map((pat, pIdx) => (
+                <div
+                  key={`p-${pIdx}`}
+                  className="p-3.5 rounded-2xl bg-slate-50/80 border border-slate-200/70 flex flex-col gap-2 hover:border-slate-300 transition-colors"
+                >
+                  {/* Pattern thẳng hàng với Nghĩa */}
+                  <div className="flex items-center gap-2.5 flex-wrap">
+                    <span className="font-mono text-xs sm:text-sm font-bold text-crimson-primary bg-white px-2.5 py-0.5 rounded-lg border border-red-200/70 shadow-2xs">
+                      {pat.pattern}
+                    </span>
+                    <span className="text-slate-300 font-bold">—</span>
+                    <span className="text-xs sm:text-sm font-semibold text-slate-800">
+                      {pat.meaning || generalMeaning}
+                    </span>
                   </div>
-                )}
-              </div>
-            ))}
+
+                  {/* Bên dưới: Ví dụ hoặc Ghi chú */}
+                  {isExpanded && (pat.example || pat.note) && (
+                    <div className="flex flex-col gap-1.5 pt-1.5 border-t border-slate-200/60 text-xs">
+                      {pat.example && (
+                        <div className="flex items-start gap-2 text-slate-700 pl-2.5 border-l-2 border-slate-700">
+                          <span className="font-semibold text-slate-700 text-[11px] not-italic shrink-0">Ví dụ:</span>
+                          <span className="italic leading-relaxed text-slate-700">&ldquo;{pat.example}&rdquo;</span>
+                        </div>
+                      )}
+                      {pat.note && (
+                        <div className="flex items-start gap-2 text-slate-700 pl-2.5 border-l-2 border-slate-700">
+                          <span className="font-semibold text-slate-700 text-[11px] shrink-0">Ghi chú:</span>
+                          <span className="leading-relaxed text-slate-700">{pat.note.replace(/^Ghi chú:\s*/i, '')}</span>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
           </div>
         )}
 
-        {/* HÀNG 3: COLLOCATIONS (Collocation thẳng hàng Nghĩa, bên dưới là Ví dụ / Ghi chú) */}
-        {collocations.length > 0 && (
-          <div className="flex flex-col gap-2.5">
-            {collocations.map((col, cIdx) => (
-              <div
-                key={`c-${cIdx}`}
-                className="p-3.5 rounded-2xl bg-indigo-50/40 border border-indigo-100/90 flex flex-col gap-2 hover:border-indigo-200 transition-colors"
-              >
-                {/* Collocation thẳng hàng với Nghĩa */}
-                <div className="flex items-center gap-2.5 flex-wrap">
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider bg-indigo-50 text-collocation-indigo border border-indigo-200/80 shrink-0">
-                    <span className="material-symbols-outlined text-[12px]">link</span>
-                    Collocation
-                  </span>
-                  <span className="text-xs sm:text-sm font-bold text-collocation-indigo bg-white px-2.5 py-0.5 rounded-lg border border-indigo-200/70 shadow-2xs">
-                    {col.collocation}
-                  </span>
-                  <span className="text-slate-300 font-bold">—</span>
-                  <span className="text-xs sm:text-sm font-semibold text-slate-800">
-                    {col.meaning || generalMeaning}
-                  </span>
-                </div>
-
-                {/* Bên dưới: Ví dụ hoặc Ghi chú */}
-                {isExpanded && (col.example || col.note) && (
-                  <div className="flex flex-col gap-1.5 pt-1.5 border-t border-indigo-100/70 text-xs">
-                    {col.example && (
-                      <div className="flex items-start gap-2 text-slate-700 pl-2.5 border-l-2 border-slate-700">
-                        <span className="font-semibold text-slate-700 text-[11px] not-italic shrink-0">Ví dụ:</span>
-                        <span className="italic leading-relaxed text-slate-700">&ldquo;{col.example}&rdquo;</span>
-                      </div>
-                    )}
-                    {col.note && (
-                      <div className="flex items-start gap-2 text-slate-700 pl-2.5 border-l-2 border-slate-700">
-                        <span className="font-semibold text-slate-700 text-[11px] shrink-0">Ghi chú:</span>
-                        <span className="leading-relaxed text-slate-700">{col.note.replace(/^Ghi chú:\s*/i, '')}</span>
-                      </div>
-                    )}
+        {/* HÀNG 3: COLLOCATIONS (1 tiêu đề nhóm phía trên, không lặp badge COLLOCATION) */}
+        {isExpanded && collocations.length > 0 && (
+          <div className="flex flex-col gap-2">
+            <div className="flex items-center gap-1.5">
+              <span className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                <span className="material-symbols-outlined text-[14px] text-indigo-600">link</span>
+                <span>Collocation</span>
+              </span>
+              {collocations.length > 1 && (
+                <span className="text-[11px] font-semibold text-slate-400 tabular-nums">
+                  ({collocations.length})
+                </span>
+              )}
+            </div>
+            <div className="flex flex-col gap-2.5">
+              {collocations.map((col, cIdx) => (
+                <div
+                  key={`c-${cIdx}`}
+                  className="p-3.5 rounded-2xl bg-indigo-50/40 border border-indigo-100/90 flex flex-col gap-2 hover:border-indigo-200 transition-colors"
+                >
+                  {/* Collocation thẳng hàng với Nghĩa */}
+                  <div className="flex items-center gap-2.5 flex-wrap">
+                    <span className="text-xs sm:text-sm font-bold text-collocation-indigo bg-white px-2.5 py-0.5 rounded-lg border border-indigo-200/70 shadow-2xs">
+                      {col.collocation}
+                    </span>
+                    <span className="text-slate-300 font-bold">—</span>
+                    <span className="text-xs sm:text-sm font-semibold text-slate-800">
+                      {col.meaning || generalMeaning}
+                    </span>
                   </div>
-                )}
-              </div>
-            ))}
+
+                  {/* Bên dưới: Ví dụ hoặc Ghi chú */}
+                  {isExpanded && (col.example || col.note) && (
+                    <div className="flex flex-col gap-1.5 pt-1.5 border-t border-indigo-100/70 text-xs">
+                      {col.example && (
+                        <div className="flex items-start gap-2 text-slate-700 pl-2.5 border-l-2 border-slate-700">
+                          <span className="font-semibold text-slate-700 text-[11px] not-italic shrink-0">Ví dụ:</span>
+                          <span className="italic leading-relaxed text-slate-700">&ldquo;{col.example}&rdquo;</span>
+                        </div>
+                      )}
+                      {col.note && (
+                        <div className="flex items-start gap-2 text-slate-700 pl-2.5 border-l-2 border-slate-700">
+                          <span className="font-semibold text-slate-700 text-[11px] shrink-0">Ghi chú:</span>
+                          <span className="leading-relaxed text-slate-700">{col.note.replace(/^Ghi chú:\s*/i, '')}</span>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
           </div>
         )}
 
         {/* HÀNG 3.2: CỤM COLLOCATION ĐỘC LẬP TỪ KHO LIÊN KẾT TỚI TỪ NÀY */}
-        {relatedCollocationVocabs.length > 0 && (
+        {isExpanded && relatedCollocationVocabs.length > 0 && (
           <div className="flex flex-col gap-2">
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider flex items-center gap-1.5">
                 <span className="material-symbols-outlined text-[15px] text-indigo-600">link</span>
-                <span>Cụm Collocation liên kết trong kho ({relatedCollocationVocabs.length}):</span>
+                <span>Cụm Collocation liên kết trong kho ({relatedCollocationVocabs.length})</span>
               </span>
             </div>
             <div className="flex flex-col gap-2">
               {relatedCollocationVocabs.map((rc) => {
-                const rcPattern = rc.forms?.[0]?.pattern;
                 const rcMeaning = rc.meaning || rc.meanings?.[0] || rc.forms?.[0]?.meaning || '';
                 return (
                   <div
@@ -1084,9 +1135,6 @@ export default function VocabCard({
                     title={`Bấm để mở thẻ Collocation: "${rc.word}"`}
                   >
                     <div className="flex items-center gap-2 flex-wrap min-w-0">
-                      <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-indigo-100 text-indigo-800 text-[10px] font-bold uppercase tracking-wider border border-indigo-200">
-                        Collocation
-                      </span>
                       <span className="text-xs sm:text-sm font-bold text-slate-900 group-hover/rc:text-indigo-900 transition-colors">
                         {rc.word}
                       </span>
@@ -1107,92 +1155,113 @@ export default function VocabCard({
           </div>
         )}
 
-        {/* HÀNG 3.5: NHÓM PHRASAL VERBS (Cụm động từ) */}
-        {phrasalVerbs.length > 0 && (
-          <div className="flex flex-col gap-2.5 empty:hidden">
-            {phrasalVerbs.map((pv, pvIdx) => {
-              const phraseText = pv.phrase || pv.collocation || pv.pattern || vocab.word;
-              const pvMeaning = pv.meaning || generalMeaning;
-              // Khi chính thẻ là Phrasal Verb, dòng "PHRASAL VERB · cụm từ — nghĩa" chỉ lặp lại
-              // tiêu đề và nghĩa [VI] phía trên, nên ẩn đi (giống thẻ Collocation)
-              const isDuplicateHeader =
-                isPhrasal &&
-                (phraseText || '').trim().toLowerCase() === (vocab.word || '').trim().toLowerCase() &&
-                (pvMeaning || '').trim().toLowerCase() === (generalMeaning || '').trim().toLowerCase();
-              const hasDetails = isExpanded && (pv.example || pv.note);
+        {/* HÀNG 3.5: NHÓM PHRASAL VERBS (1 tiêu đề nhóm phía trên, không lặp badge PHRASAL VERB) */}
+        {isExpanded && hasVisiblePhrasalVerbs && (() => {
+          const nonDupCount = phrasalVerbs.filter((pv) => {
+            const phraseText = pv.phrase || pv.collocation || pv.pattern || vocab.word;
+            const pvMeaning = pv.meaning || generalMeaning;
+            return !(
+              isPhrasal &&
+              (phraseText || '').trim().toLowerCase() === (vocab.word || '').trim().toLowerCase() &&
+              (pvMeaning || '').trim().toLowerCase() === (generalMeaning || '').trim().toLowerCase()
+            );
+          }).length;
 
-              if (isDuplicateHeader && !hasDetails) return null;
+          return (
+            <div className="flex flex-col gap-2">
+              {nonDupCount > 0 && (
+                <div className="flex items-center gap-1.5">
+                  <span className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    <span className="material-symbols-outlined text-[14px] text-teal-600">extension</span>
+                    <span>Phrasal Verb</span>
+                  </span>
+                  {nonDupCount > 1 && (
+                    <span className="text-[11px] font-semibold text-slate-400 tabular-nums">
+                      ({nonDupCount})
+                    </span>
+                  )}
+                </div>
+              )}
+              <div className="flex flex-col gap-2.5 empty:hidden">
+                {phrasalVerbs.map((pv, pvIdx) => {
+                  const phraseText = pv.phrase || pv.collocation || pv.pattern || vocab.word;
+                  const pvMeaning = pv.meaning || generalMeaning;
+                  const isDuplicateHeader =
+                    isPhrasal &&
+                    (phraseText || '').trim().toLowerCase() === (vocab.word || '').trim().toLowerCase() &&
+                    (pvMeaning || '').trim().toLowerCase() === (generalMeaning || '').trim().toLowerCase();
+                  const hasDetails = isExpanded && (pv.example || pv.note);
 
-              if (isDuplicateHeader) {
-                return (
-                  <div
-                    key={`pv-${pvIdx}`}
-                    className="p-3.5 rounded-2xl bg-slate-50/70 border border-slate-200/60 flex flex-col gap-1.5 text-xs"
-                  >
-                    {pv.example && (
-                      <div className="flex items-start gap-2 text-slate-700 pl-2.5 border-l-2 border-slate-700">
-                        <span className="font-semibold text-slate-700 text-[11px] not-italic shrink-0">Ví dụ:</span>
-                        <span className="italic leading-relaxed text-slate-700">&ldquo;{pv.example}&rdquo;</span>
+                  if (isDuplicateHeader && !hasDetails) return null;
+
+                  if (isDuplicateHeader) {
+                    return (
+                      <div
+                        key={`pv-${pvIdx}`}
+                        className="p-3.5 rounded-2xl bg-slate-50/70 border border-slate-200/60 flex flex-col gap-1.5 text-xs"
+                      >
+                        {pv.example && (
+                          <div className="flex items-start gap-2 text-slate-700 pl-2.5 border-l-2 border-slate-700">
+                            <span className="font-semibold text-slate-700 text-[11px] not-italic shrink-0">Ví dụ:</span>
+                            <span className="italic leading-relaxed text-slate-700">&ldquo;{pv.example}&rdquo;</span>
+                          </div>
+                        )}
+                        {pv.note && (
+                          <div className="flex items-start gap-2 text-slate-700 pl-2.5 border-l-2 border-slate-700">
+                            <span className="font-semibold text-slate-700 text-[11px] shrink-0">Ghi chú:</span>
+                            <span className="leading-relaxed text-slate-700">{pv.note.replace(/^Ghi chú:\s*/i, '')}</span>
+                          </div>
+                        )}
                       </div>
-                    )}
-                    {pv.note && (
-                      <div className="flex items-start gap-2 text-slate-700 pl-2.5 border-l-2 border-slate-700">
-                        <span className="font-semibold text-slate-700 text-[11px] shrink-0">Ghi chú:</span>
-                        <span className="leading-relaxed text-slate-700">{pv.note.replace(/^Ghi chú:\s*/i, '')}</span>
+                    );
+                  }
+
+                  return (
+                    <div
+                      key={`pv-${pvIdx}`}
+                      className="p-3.5 rounded-2xl bg-teal-50/40 border border-teal-100/90 flex flex-col gap-2 hover:border-teal-200 transition-colors"
+                    >
+                      {/* Phrasal Verb thẳng hàng với Nghĩa */}
+                      <div className="flex items-center gap-2.5 flex-wrap">
+                        <span className="text-xs sm:text-sm font-bold font-mono text-teal-900 bg-white px-2.5 py-0.5 rounded-lg border border-teal-200/70 shadow-2xs">
+                          {phraseText}
+                        </span>
+                        <span className="text-slate-300 font-bold">—</span>
+                        <span className="text-xs sm:text-sm font-semibold text-slate-800">
+                          {pvMeaning}
+                        </span>
                       </div>
-                    )}
-                  </div>
-                );
-              }
 
-              return (
-                <div
-                  key={`pv-${pvIdx}`}
-                  className="p-3.5 rounded-2xl bg-teal-50/40 border border-teal-100/90 flex flex-col gap-2 hover:border-teal-200 transition-colors"
-                >
-                  {/* Phrasal Verb thẳng hàng với Nghĩa */}
-                  <div className="flex items-center gap-2.5 flex-wrap">
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider bg-teal-50 text-teal-700 border border-teal-200/80 shrink-0">
-                      <span className="material-symbols-outlined text-[12px]">extension</span>
-                      Phrasal Verb
-                    </span>
-                    <span className="text-xs sm:text-sm font-bold font-mono text-teal-900 bg-white px-2.5 py-0.5 rounded-lg border border-teal-200/70 shadow-2xs">
-                      {phraseText}
-                    </span>
-                    <span className="text-slate-300 font-bold">—</span>
-                    <span className="text-xs sm:text-sm font-semibold text-slate-800">
-                      {pvMeaning}
-                    </span>
-                  </div>
-
-                  {/* Bên dưới: Ví dụ hoặc Ghi chú */}
-                  {isExpanded && (pv.example || pv.note) && (
-                    <div className="flex flex-col gap-1.5 pt-1.5 border-t border-teal-100/70 text-xs">
-                      {pv.example && (
-                        <div className="flex items-start gap-2 text-slate-700 pl-2.5 border-l-2 border-slate-700">
-                          <span className="font-semibold text-slate-700 text-[11px] not-italic shrink-0">Ví dụ:</span>
-                          <span className="italic leading-relaxed text-slate-700">&ldquo;{pv.example}&rdquo;</span>
-                        </div>
-                      )}
-                      {pv.note && (
-                        <div className="flex items-start gap-2 text-slate-700 pl-2.5 border-l-2 border-slate-700">
-                          <span className="font-semibold text-slate-700 text-[11px] shrink-0">Ghi chú:</span>
-                          <span className="leading-relaxed text-slate-700">{pv.note.replace(/^Ghi chú:\s*/i, '')}</span>
+                      {/* Bên dưới: Ví dụ hoặc Ghi chú */}
+                      {isExpanded && (pv.example || pv.note) && (
+                        <div className="flex flex-col gap-1.5 pt-1.5 border-t border-teal-100/70 text-xs">
+                          {pv.example && (
+                            <div className="flex items-start gap-2 text-slate-700 pl-2.5 border-l-2 border-slate-700">
+                              <span className="font-semibold text-slate-700 text-[11px] not-italic shrink-0">Ví dụ:</span>
+                              <span className="italic leading-relaxed text-slate-700">&ldquo;{pv.example}&rdquo;</span>
+                            </div>
+                          )}
+                          {pv.note && (
+                            <div className="flex items-start gap-2 text-slate-700 pl-2.5 border-l-2 border-slate-700">
+                              <span className="font-semibold text-slate-700 text-[11px] shrink-0">Ghi chú:</span>
+                              <span className="leading-relaxed text-slate-700">{pv.note.replace(/^Ghi chú:\s*/i, '')}</span>
+                            </div>
+                          )}
                         </div>
                       )}
                     </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        )}
+                  );
+                })}
+              </div>
+            </div>
+          );
+        })()}
 
         {/* HÀNG 4: NẾU LÀ BASE HOẶC IDIOM KHÔNG CÓ PATTERN/COLLOCATION */}
-        {patterns.length === 0 && collocations.length === 0 && phrasalVerbs.length === 0 && !hasItemLevelExampleOrNote && baseSenses.length > 0 && (
+        {isExpanded && patterns.length === 0 && collocations.length === 0 && phrasalVerbs.length === 0 && !hasItemLevelExampleOrNote && baseSenses.length > 0 && (
           <div className="flex flex-col gap-2">
             {baseSenses.map((base, bIdx) => (
-              isExpanded && (base.example || base.note) && (
+              (base.example || base.note) && (
                 <div key={`b-${bIdx}`} className="p-3.5 rounded-2xl bg-slate-50/70 border border-slate-200/60 flex flex-col gap-1.5 text-xs">
                   {base.example && (
                     <div className="flex items-start gap-2 text-slate-700 pl-2.5 border-l-2 border-slate-700">
@@ -1212,50 +1281,59 @@ export default function VocabCard({
           </div>
         )}
 
-        {/* NÚT XEM THÊM / THU GỌN (Giống hình 2 mẫu của người dùng) */}
-        {(patterns.some((p) => p.example || p.note) ||
-          collocations.some((c) => c.example || c.note) ||
-          phrasalVerbs.some((pv) => pv.example || pv.note) ||
-          hasItemLevelExampleOrNote ||
-          baseSenses.some((b) => b.example || b.note)) && (
-          <div className="pt-1">
-            <button
-              type="button"
-              onClick={() => setIsExpanded(!isExpanded)}
-              className="inline-flex items-center gap-1 text-xs font-semibold text-slate-500 hover:text-crimson-primary transition-colors cursor-pointer select-none"
-            >
-              <span>{isExpanded ? 'Thu gọn' : 'Xem thêm'}</span>
-              <span className="material-symbols-outlined text-[16px]">
-                {isExpanded ? 'expand_less' : 'expand_more'}
-              </span>
-            </button>
+        {/* FOOTER CỦA CARD: WORD FAMILY (KHI MỞ RỘNG) + NÚT THU GỌN/XEM THÊM & NÚT DANH SÁCH (GÓC DƯỚI PHẢI) */}
+        {hasVisibleWordFamily && (
+          <div
+            className={`flex items-center gap-1.5 flex-wrap text-xs ${
+              hasVisibleMiddleContent ? 'pt-2.5 border-t border-slate-100' : ''
+            }`}
+          >
+            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1 mr-0.5 shrink-0">
+              <span className="material-symbols-outlined text-[13px]">hub</span>
+              Word Family:
+            </span>
+            {vocab.wordFamily.map((wf, wIdx) => {
+              const isCurrentWord =
+                (wf || '').trim().toLowerCase() === (vocab.word || '').trim().toLowerCase();
+              return (
+                <button
+                  key={wIdx}
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (onSelectRelatedWord) {
+                      onSelectRelatedWord(wf, vocab.word);
+                    }
+                  }}
+                  title={`Bấm để mở nhanh thẻ từ vựng: "${wf}"`}
+                  className={`inline-flex items-center px-2.5 py-0.5 rounded-lg text-[11px] border shadow-2xs transition-all cursor-pointer active:scale-95 ${
+                    isCurrentWord
+                      ? 'bg-slate-100 text-slate-900 border-slate-300 font-bold hover:bg-slate-200/80'
+                      : 'bg-white/95 text-slate-700 border-slate-200/90 font-medium hover:bg-slate-100 hover:border-slate-300 hover:text-slate-900'
+                  }`}
+                >
+                  <span>{wf}</span>
+                </button>
+              );
+            })}
           </div>
         )}
 
-        {/* FOOTER CỦA CARD: WORD FAMILY & NÚT CHUYỂN TỚI DANH SÁCH TỪ VỰNG (GÓC DƯỚI PHẢI) */}
-        {((vocab.wordFamily && vocab.wordFamily.length > 1) || (showReadingList && readingListItems.length > 0)) && (
-          <div
-            className={`flex items-center gap-2 flex-wrap text-xs mt-auto ${
-              vocab.wordFamily && vocab.wordFamily.length > 1
-                ? 'pt-2 border-t border-slate-100 justify-between'
-                : 'justify-end'
-            }`}
-          >
-            {vocab.wordFamily && vocab.wordFamily.length > 1 && (
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1">
-                  <span className="material-symbols-outlined text-[13px]">hub</span>
-                  Word Family:
+        {(hasCollapsibleContent || (showReadingList && readingListItems.length > 0)) && (
+          <div className="flex items-center justify-between gap-2 flex-wrap mt-auto pt-1">
+            {hasCollapsibleContent ? (
+              <button
+                type="button"
+                onClick={() => setIsExpanded(!isExpanded)}
+                className="inline-flex items-center gap-1 text-xs font-semibold text-slate-500 hover:text-crimson-primary transition-colors cursor-pointer select-none"
+              >
+                <span>{isExpanded ? 'Thu gọn' : 'Xem thêm'}</span>
+                <span className="material-symbols-outlined text-[16px]">
+                  {isExpanded ? 'expand_less' : 'expand_more'}
                 </span>
-                {vocab.wordFamily.map((wf, wIdx) => (
-                  <span
-                    key={wIdx}
-                    className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-[11px] font-medium border border-slate-200/60"
-                  >
-                    {wf}
-                  </span>
-                ))}
-              </div>
+              </button>
+            ) : (
+              <span />
             )}
 
             {showReadingList && readingListItems.length > 0 && (

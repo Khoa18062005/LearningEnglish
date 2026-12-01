@@ -41,4 +41,10 @@ public interface VocabularyService {
 
     /** Gỡ từ vựng khỏi một danh sách (thẻ vẫn còn trong All Vocabulary) */
     VocabDetailResponse unlinkFromNoteList(String id, String noteListId);
+
+    /** Gắn từ vựng có sẵn vào một chủ đề (Topic) */
+    VocabDetailResponse linkToCategory(String id, String categoryId);
+
+    /** Gỡ từ vựng khỏi một chủ đề (thẻ vẫn còn trong All Vocabulary) */
+    VocabDetailResponse unlinkFromCategory(String id, String categoryId);
 }

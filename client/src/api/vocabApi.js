@@ -63,6 +63,17 @@ export const vocabApi = {
     return res.data;
   },
 
+  // Gắn / gỡ thẻ có sẵn với một chủ đề (Topic); thẻ trong All Vocabulary giữ nguyên
+  linkToCategory: async (id, categoryId) => {
+    const res = await api.put(`/vocabularies/${id}/categories/${categoryId}`);
+    return res.data;
+  },
+
+  unlinkFromCategory: async (id, categoryId) => {
+    const res = await api.delete(`/vocabularies/${id}/categories/${categoryId}`);
+    return res.data;
+  },
+
   // Xóa từ vựng
   delete: async (id) => {
     const res = await api.delete(`/vocabularies/${id}`);

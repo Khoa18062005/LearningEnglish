@@ -365,9 +365,14 @@ export default function App() {
   const handleSelectRelatedWord = (wordStr, fromWord = null) => {
     if (!wordStr) return;
     const cleanWord = wordStr.trim().toLowerCase();
-    const found = (vocabList || []).find(
-      (v) => (v.word || '').trim().toLowerCase() === cleanWord
-    );
+    const strippedPosWord = cleanWord.replace(/\s*\([^)]*\)\s*$/, '').trim();
+    const found =
+      (vocabList || []).find(
+        (v) => (v.word || '').trim().toLowerCase() === cleanWord
+      ) ||
+      (vocabList || []).find(
+        (v) => (v.word || '').trim().toLowerCase() === strippedPosWord
+      );
 
     if (found) {
       setSelectedDetailVocab(found);
@@ -950,14 +955,30 @@ export default function App() {
 
   // Add or update vocabulary (syncs to Spring Boot if available)
   const handleSaveVocab = async (vocabData, editId) => {
+    const { companionVocabIdsToGroup = [], ...cleanVocabData } = vocabData || {};
 
     // Một từ chỉ có một thẻ: thêm mới không bao giờ ghi đè thẻ có sẵn (modal đã chặn từ trùng)
     const targetId = editId || editingVocab?.id;
 
     try {
       if (targetId && isBackendConnected) {
-        const updated = await vocabApi.update(targetId, vocabData);
-        const mergedUpdated = safeMergeVocab(vocabData, updated);
+        const updated = await vocabApi.update(targetId, cleanVocabData);
+        const mergedUpdated = safeMergeVocab(cleanVocabData, updated);
+        if (companionVocabIdsToGroup.length > 0 && cleanVocabData.rootWord) {
+          try {
+            await wordFamilyApi.groupVocabs({
+              rootWord: cleanVocabData.rootWord,
+              vocabIds: [...companionVocabIdsToGroup, targetId],
+            });
+            showToast({
+              title: 'Đã gom gia đình từ',
+              message: `Đã gom ${companionVocabIdsToGroup.length + 1} từ vào cụm "${cleanVocabData.rootWord}".`,
+              type: 'success',
+            });
+          } catch (wfErr) {
+            console.warn('Gom các từ cùng họ vào Word Family thất bại:', wfErr);
+          }
+        }
         setLastMutation({ type: 'update', data: mergedUpdated, timestamp: Date.now() });
         setVocabList((prev) =>
           prev.map((v) => (v.id === targetId ? mergedUpdated : v))
@@ -974,13 +995,28 @@ export default function App() {
       }
 
       if (isBackendConnected) {
-        const created = await vocabApi.create(vocabData);
-        const mergedCreated = safeMergeVocab(vocabData, created);
+        const created = await vocabApi.create(cleanVocabData);
+        const mergedCreated = safeMergeVocab(cleanVocabData, created);
+        if (companionVocabIdsToGroup.length > 0 && cleanVocabData.rootWord) {
+          try {
+            await wordFamilyApi.groupVocabs({
+              rootWord: cleanVocabData.rootWord,
+              vocabIds: [...companionVocabIdsToGroup, created?.id].filter(Boolean),
+            });
+            showToast({
+              title: 'Đã gom gia đình từ',
+              message: `Đã gom ${companionVocabIdsToGroup.length + 1} từ vào cụm "${cleanVocabData.rootWord}".`,
+              type: 'success',
+            });
+          } catch (wfErr) {
+            console.warn('Gom các từ cùng họ vào Word Family thất bại:', wfErr);
+          }
+        }
         setLastMutation({ type: 'create', data: mergedCreated, timestamp: Date.now() });
         if (selectedPos !== 'all' && created.pos && created.pos !== selectedPos) {
           setSelectedPos('all');
         }
-        const assignedListId = created.readingListId || vocabData.readingListId;
+        const assignedListId = created.readingListId || cleanVocabData.readingListId;
         if (assignedListId) {
           setReadingLists((prev) =>
             prev.map((r) =>
@@ -1091,6 +1127,48 @@ export default function App() {
         ],
       });
       return;
+    }
+
+    // Đang xem một Topic: hỏi chỉ gỡ khỏi topic này hay xóa vĩnh viễn thẻ trong All Vocabulary
+    if (currentView === 'category' && selectedCategory && vocab && (vocab.categories || []).includes(selectedCategory)) {
+      const cat = categories.find((c) => c.name === selectedCategory);
+      if (cat?.id) {
+        const otherTopicCount = (vocab.categories || []).filter((n) => n !== selectedCategory).length;
+        const listCount = getVocabNoteListIds(vocab).length;
+        const elsewhere = [
+          otherTopicCount > 0 ? `${otherTopicCount} topic khác` : null,
+          listCount > 0 ? `${listCount} danh sách` : null,
+        ].filter(Boolean).join(' và ');
+        setDeleteDialog({
+          key: `vocab-${id}`,
+          kind: 'vocab',
+          targetId: id,
+          categoryId: cat.id,
+          title: `Xóa "${vocab.word}"`,
+          summary: 'Chọn cách xóa:',
+          defaultValue: 'TOPIC_ONLY',
+          options: [
+            {
+              value: 'TOPIC_ONLY',
+              label: `Chỉ xóa khỏi topic ${cat.name}`,
+              description: elsewhere
+                ? `Thẻ vẫn còn trong All Vocabulary, ${elsewhere}.`
+                : 'Thẻ vẫn còn trong All Vocabulary.',
+              confirmText: 'Xóa khỏi topic',
+            },
+            {
+              value: 'PERMANENT',
+              label: 'Xóa vĩnh viễn',
+              description: elsewhere
+                ? `Xóa thẻ khỏi All Vocabulary, mọi topic và danh sách đang chứa nó.`
+                : 'Xóa thẻ khỏi All Vocabulary.',
+              confirmText: 'Xóa vĩnh viễn',
+              danger: true,
+            },
+          ],
+        });
+        return;
+      }
     }
 
     showNotification({
@@ -1417,8 +1495,19 @@ export default function App() {
     );
   };
 
-  const deleteVocabWithMode = async (id, mode, listId) => {
-    if (mode === 'LIST_ONLY') {
+  const deleteVocabWithMode = async (id, mode, listId, categoryId) => {
+    if (mode === 'TOPIC_ONLY') {
+      const cat = categories.find((c) => String(c.id) === String(categoryId));
+      if (isBackendConnected) await vocabApi.unlinkFromCategory(id, categoryId);
+      setVocabList((prev) =>
+        prev.map((v) =>
+          String(v.id) === String(id)
+            ? { ...v, categories: (v.categories || []).filter((n) => n !== cat?.name) }
+            : v
+        )
+      );
+      showToast('Đã xóa từ khỏi topic. Thẻ vẫn còn trong All Vocabulary.');
+    } else if (mode === 'LIST_ONLY') {
       if (isBackendConnected) await vocabApi.unlinkFromList(id, listId);
       setVocabList((prev) =>
         prev.map((v) => {
@@ -1451,7 +1540,7 @@ export default function App() {
       if (kind === 'folder') {
         await deleteFolderWithMode(targetId, mode);
       } else if (kind === 'vocab') {
-        await deleteVocabWithMode(targetId, mode, deleteDialog.listId);
+        await deleteVocabWithMode(targetId, mode, deleteDialog.listId, deleteDialog.categoryId);
       } else {
         await deleteReadingListWithMode(targetId, mode);
       }
@@ -1754,6 +1843,46 @@ export default function App() {
     });
   };
 
+  // Gom nhóm các từ vựng cùng họ vào một Word Family (tạo mới hoặc gắn vào cụm có sẵn)
+  const handleGroupWordFamily = async ({ rootWord, description = '', vocabIds = [] }) => {
+    const trimmedRoot = (rootWord || '').trim();
+    if (!trimmedRoot) return;
+
+    const idSet = new Set((vocabIds || []).map(String));
+    try {
+      if (isBackendConnected) {
+        await wordFamilyApi.groupVocabs({
+          rootWord: trimmedRoot,
+          description,
+          vocabIds: Array.from(idSet),
+        });
+        await loadBackendData();
+        showToast({
+          title: 'Đã gom gia đình từ',
+          message: `Đã cập nhật gia đình từ "${trimmedRoot}" thành công!`,
+          type: 'success',
+        });
+        return;
+      }
+    } catch (err) {
+      console.warn('Gom Word Family trên Backend thất bại, cập nhật cục bộ:', err);
+    }
+
+    // Fallback cục bộ khi offline
+    setVocabList((prev) =>
+      prev.map((v) =>
+        idSet.has(String(v.id))
+          ? { ...v, rootWord: trimmedRoot, wordFamily: [trimmedRoot] }
+          : v
+      )
+    );
+    showToast({
+      title: 'Đã gom gia đình từ',
+      message: `Đã gom nhóm vào gia đình từ "${trimmedRoot}".`,
+      type: 'success',
+    });
+  };
+
   // Update Word Family (representative root word & member ordering)
   const handleUpdateWordFamily = async ({ id, rootWord, oldRootWord, memberOrder }) => {
     try {
@@ -1787,7 +1916,12 @@ export default function App() {
         const matchesFamily =
           (id && v.wordFamilyId === id) ||
           (oldRootWord && v.rootWord?.toLowerCase() === oldRootWord.toLowerCase()) ||
-          (memberOrder && memberOrder.some((w) => w?.toLowerCase() === v.word?.toLowerCase()));
+          (memberOrder &&
+            memberOrder.some(
+              (token) =>
+                String(token) === String(v.id) ||
+                String(token).toLowerCase() === v.word?.toLowerCase()
+            ));
 
         if (matchesFamily) {
           return {
@@ -1804,12 +1938,42 @@ export default function App() {
   // Delete Word Family
   const handleDeleteWordFamily = (family) => {
     if (!family) return;
-    const { id, rootWord } = family;
+    const { id, rootWord, items = [] } = family;
+    const memberWords = items.map((it) => it?.word).filter(Boolean);
+    const previewWords =
+      memberWords.length > 3
+        ? `${memberWords.slice(0, 3).join(', ')} và ${memberWords.length - 3} từ khác`
+        : memberWords.join(', ');
+
     showNotification({
-      title: 'Xóa gia đình từ (Word Family)',
-      message: `Bạn có chắc chắn muốn xóa gia đình từ "${rootWord}"? Các từ vựng thuộc cụm này sẽ được gỡ liên kết (vẫn được lưu an toàn trong kho từ vựng).`,
+      title: `Xóa gia đình từ "${rootWord}"?`,
+      message: (
+        <div className="flex flex-col gap-3">
+          <p>
+            Cụm gia đình từ{' '}
+            <span className="font-bold text-slate-900">"{rootWord}"</span>
+            {memberWords.length > 0 ? ` (${memberWords.length} từ)` : ''} sẽ bị gỡ khỏi danh sách.
+          </p>
+          <div className="flex items-start gap-2 px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-200/80 text-xs text-slate-600">
+            <span className="material-symbols-outlined text-[16px] text-emerald-600 shrink-0 mt-0.5">
+              verified_user
+            </span>
+            <span>
+              Các từ vựng bên trong
+              {previewWords ? (
+                <>
+                  {' '}
+                  (<span className="font-semibold text-slate-800">{previewWords}</span>)
+                </>
+              ) : null}{' '}
+              vẫn được giữ nguyên an toàn trong kho từ vựng của bạn.
+            </span>
+          </div>
+        </div>
+      ),
       type: 'danger',
-      confirmText: 'Xóa gia đình từ',
+      confirmText: 'Xóa cụm từ',
+      cancelText: 'Hủy bỏ',
       onConfirm: async () => {
         try {
           if (id && isBackendConnected) {
@@ -2376,7 +2540,12 @@ export default function App() {
               wordFamilies={wordFamilies}
               onPronounce={handlePronounce}
               onOpenAddModal={() => setIsAddModalOpen(true)}
+              onSelectVocab={(vocabItem) => {
+                setDetailSourceWord(null);
+                setSelectedDetailVocab(vocabItem);
+              }}
               onEditVocab={handleEditVocab}
+              onGroupWordFamily={handleGroupWordFamily}
               onUpdateWordFamily={handleUpdateWordFamily}
               onDeleteWordFamily={handleDeleteWordFamily}
             />
@@ -2485,18 +2654,29 @@ export default function App() {
           setEditingVocab(null);
           setSelectedDetailVocab(vocab);
         }}
-        onLinkExistingToLists={async (vocab, listIds) => {
+        onLinkExisting={async (vocab, { listIds = [], categoryIds = [] }) => {
           try {
             for (const listId of listIds) {
               await vocabApi.linkToList(vocab.id, listId);
             }
+            for (const categoryId of categoryIds) {
+              await vocabApi.linkToCategory(vocab.id, categoryId);
+            }
             setIsAddModalOpen(false);
             setEditingVocab(null);
-            showToast(`Đã gắn "${vocab.word}" vào ${listIds.length} danh sách.`);
+            const parts = [];
+            if (listIds.length > 0) parts.push(`${listIds.length} danh sách`);
+            if (categoryIds.length > 0) {
+              const names = categoryIds
+                .map((cid) => categories.find((c) => String(c.id) === String(cid))?.name)
+                .filter(Boolean);
+              parts.push(categoryIds.length === 1 && names[0] ? `topic ${names[0]}` : `${categoryIds.length} topic`);
+            }
+            showToast(`Đã gắn "${vocab.word}" vào ${parts.join(' và ')}.`);
             loadBackendData();
           } catch (err) {
             showNotification({
-              title: 'Không gắn được vào danh sách',
+              title: 'Không gắn được thẻ có sẵn',
               message: err?.message || 'Vui lòng thử lại.',
               type: 'danger',
               isAlertOnly: true,

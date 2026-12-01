@@ -299,21 +299,46 @@ public class VocabularyServiceImpl implements VocabularyService {
         return updateNoteListLink(id, noteListId, false);
     }
 
+    @Override
+    @Transactional
+    public VocabDetailResponse linkToCategory(String id, String categoryId) {
+        return updateCategoryLink(id, categoryId, true);
+    }
+
+    @Override
+    @Transactional
+    public VocabDetailResponse unlinkFromCategory(String id, String categoryId) {
+        return updateCategoryLink(id, categoryId, false);
+    }
+
     /** Thêm / gỡ một danh sách khỏi từ vựng; thẻ trong All Vocabulary giữ nguyên */
     private VocabDetailResponse updateNoteListLink(String id, String noteListId, boolean link) {
-        ObjectIdValidator.validate(id, "từ vựng");
         ObjectIdValidator.validate(noteListId, "danh sách");
         User currentUser = securityUtils.getCurrentUser();
-        vocabularyRepository.findByIdAndUserId(id, currentUser.getId())
-                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy từ vựng với ID: " + id));
         noteListRepository.findByIdAndUserId(noteListId, currentUser.getId())
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy danh sách với ID: " + noteListId));
+        return updateRefLink(id, "noteListIds", noteListId, link, currentUser);
+    }
+
+    /** Thêm / gỡ một chủ đề khỏi từ vựng; thẻ trong All Vocabulary giữ nguyên */
+    private VocabDetailResponse updateCategoryLink(String id, String categoryId, boolean link) {
+        ObjectIdValidator.validate(categoryId, "chủ đề");
+        User currentUser = securityUtils.getCurrentUser();
+        categoryRepository.findByIdAndUserId(categoryId, currentUser.getId())
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy chủ đề với ID: " + categoryId));
+        return updateRefLink(id, "categoryIds", categoryId, link, currentUser);
+    }
+
+    private VocabDetailResponse updateRefLink(String id, String field, String refId, boolean link, User currentUser) {
+        ObjectIdValidator.validate(id, "từ vựng");
+        vocabularyRepository.findByIdAndUserId(id, currentUser.getId())
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy từ vựng với ID: " + id));
 
         Query query = Query.query(Criteria.where("_id").is(new ObjectId(id))
                 .and("userId").is(new ObjectId(currentUser.getId())));
         Update update = link
-                ? new Update().addToSet("noteListIds", new ObjectId(noteListId))
-                : new Update().pull("noteListIds", new ObjectId(noteListId));
+                ? new Update().addToSet(field, new ObjectId(refId))
+                : new Update().pull(field, new ObjectId(refId));
         mongoTemplate.updateFirst(query, update, Vocabulary.class);
 
         Vocabulary refreshed = vocabularyRepository.findByIdAndUserId(id, currentUser.getId())

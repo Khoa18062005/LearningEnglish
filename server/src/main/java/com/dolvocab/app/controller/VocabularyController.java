@@ -88,6 +88,20 @@ public class VocabularyController {
                 vocabularyService.unlinkFromNoteList(id, noteListId)));
     }
 
+    @PutMapping("/{id}/categories/{categoryId}")
+    public ResponseEntity<ApiResponse<VocabDetailResponse>> linkToCategory(
+            @PathVariable String id, @PathVariable String categoryId) {
+        return ResponseEntity.ok(ApiResponse.success("Đã gắn từ vựng vào chủ đề",
+                vocabularyService.linkToCategory(id, categoryId)));
+    }
+
+    @DeleteMapping("/{id}/categories/{categoryId}")
+    public ResponseEntity<ApiResponse<VocabDetailResponse>> unlinkFromCategory(
+            @PathVariable String id, @PathVariable String categoryId) {
+        return ResponseEntity.ok(ApiResponse.success("Đã gỡ từ vựng khỏi chủ đề",
+                vocabularyService.unlinkFromCategory(id, categoryId)));
+    }
+
     @DeleteMapping("/{id}")
     public ResponseEntity<ApiResponse<Void>> deleteVocabulary(@PathVariable String id) {
         vocabularyService.deleteVocabulary(id);

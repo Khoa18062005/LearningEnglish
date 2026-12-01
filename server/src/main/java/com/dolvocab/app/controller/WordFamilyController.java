@@ -39,6 +39,16 @@ public class WordFamilyController {
         return ResponseEntity.ok(ApiResponse.success(res));
     }
 
+    @PostMapping("/group")
+    public ResponseEntity<ApiResponse<WordFamilyResponse>> groupVocabsIntoWordFamily(@RequestBody Map<String, Object> body) {
+        String rootWord = (String) body.get("rootWord");
+        String description = (String) body.get("description");
+        @SuppressWarnings("unchecked")
+        List<String> vocabIds = (List<String>) body.get("vocabIds");
+        WordFamilyResponse res = wordFamilyService.groupVocabsIntoWordFamily(rootWord, description, vocabIds);
+        return ResponseEntity.ok(ApiResponse.success(res));
+    }
+
     @PutMapping("/{id}")
     public ResponseEntity<ApiResponse<WordFamilyResponse>> updateWordFamily(
             @PathVariable String id,

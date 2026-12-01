@@ -12,6 +12,7 @@ public interface WordFamilyService {
     WordFamilyResponse getWordFamilyById(String id);
     WordFamily getOrCreateWordFamily(String rootWord, String description, User user);
     WordFamilyResponse createWordFamily(String rootWord, String description);
+    WordFamilyResponse groupVocabsIntoWordFamily(String rootWord, String description, List<String> vocabIds);
     WordFamilyResponse updateWordFamily(String id, String rootWord, String description, List<String> memberOrder);
     void deleteWordFamily(String id);
 }

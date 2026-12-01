@@ -376,9 +376,9 @@ export default function MasterListPage({
       {/* SEARCH TOOLBAR & POS FILTER PILLS (Đồng bộ chiều cao h-11) */}
       {/* ======================================================== */}
       <section className="px-6 lg:px-8 pt-1.5 pb-3 flex flex-col gap-3">
-        <div className="flex flex-wrap lg:flex-nowrap items-center gap-2.5 xl:gap-3">
+        <div className="flex flex-wrap lg:flex-nowrap items-center gap-2.5 lg:gap-3">
           {/* Search Input Bar - Đồng bộ chiều cao h-11 (44px) */}
-          <div className="relative flex-1 min-w-[200px] h-11 flex items-center">
+          <div className="relative flex-1 min-w-[200px] lg:flex-none lg:w-[356px] h-11 flex items-center">
             <span className="material-symbols-outlined absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-[19px] pointer-events-none">
               search
             </span>
@@ -419,7 +419,7 @@ export default function MasterListPage({
           </div>
 
           {/* Nút bộ lọc sắp xếp (Sát mép phải) */}
-          <div className="shrink-0">
+          <div className="shrink-0 lg:ml-auto">
             <SortDropdown sortBy={activeSortBy} onSortChange={handleSortChange} />
           </div>
         </div>

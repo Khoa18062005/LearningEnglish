@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { submitFormSoon } from '../../../utils/submitShortcut';
 import TipTapEditor from '../../../components/TipTapEditor';
 
 // Gợi ý mã danh sách theo mã thư mục: thư mục "AV5" -> "AV5 - 01", "AV5 - 02"...
@@ -125,6 +126,8 @@ export default function AddReadingListModal({
     }
   }, [isOpen, initialData, defaultFolderId]);
 
+  const formRef = useRef(null);
+
   // Keyboard shortcut listener (ESC to close, Cmd/Ctrl+Enter to save)
   useEffect(() => {
     if (!isOpen) return;
@@ -133,7 +136,8 @@ export default function AddReadingListModal({
       if (e.key === 'Escape') {
         onClose();
       } else if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
-        handleSubmit(e);
+        e.preventDefault();
+        submitFormSoon(formRef.current);
       }
     };
 
@@ -341,7 +345,7 @@ export default function AddReadingListModal({
         </div>
 
         {/* Modal Body Form */}
-        <form onSubmit={handleSubmit} className="px-6 sm:px-8 py-5 overflow-y-auto flex flex-col gap-4 bg-slate-50/70 custom-scrollbar">
+        <form ref={formRef} onSubmit={handleSubmit} className="px-6 sm:px-8 py-5 overflow-y-auto flex flex-col gap-4 bg-slate-50/70 custom-scrollbar">
           {errorMessage && (
             <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 flex items-center gap-2 animate-in fade-in duration-150">
               <span className="material-symbols-outlined text-[18px] text-crimson-primary">error</span>

@@ -1,9 +1,11 @@
-import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback } from 'react';
 import NotificationModal from '../../../components/NotificationModal';
 import { resolveVocabRelations } from '../../../utils/vocabRelations';
 import { toDisplayImageUrl } from '../../../utils/imageUrl';
 import { getVocabNoteListIds } from '../../../utils/vocabLists';
 import { fetchPhoneticAndAudio } from '../../../utils/phoneticUtils';
+import { commitActiveInputThen } from '../../../utils/submitShortcut';
+import { findWordFamilySuggestionsForWord } from '../../../utils/wordFamilyMatcher';
 
 // Danh sách ví dụ / ghi chú của một nét nghĩa (exampleList / noteList), tương thích dữ liệu cũ chỉ có example / note.
 // Luôn trả về ít nhất một phần tử để giao diện có một ô nhập.
@@ -132,7 +134,7 @@ export default function AddVocabModal({
   onOpenAddCategoryModal,
   onViewExistingVocab,
   onPreviewVocab,
-  onLinkExistingToLists,
+  onLinkExisting,
 }) {
   // SECTION 1: Core Word & Metadata
   const [modalAlert, setModalAlert] = useState({
@@ -460,6 +462,10 @@ export default function AddVocabModal({
   const [wordFamilySearchInput, setWordFamilySearchInput] = useState('');
   const [isFamilyDropdownOpen, setIsFamilyDropdownOpen] = useState(false);
   const [hoveredFamily, setHoveredFamily] = useState(null);
+  const [companionVocabsToGroup, setCompanionVocabsToGroup] = useState([]);
+  const [excludedCompanionIds, setExcludedCompanionIds] = useState({});
+  const [customSuggestedRoot, setCustomSuggestedRoot] = useState('');
+  const [dismissedSuggestionKey, setDismissedSuggestionKey] = useState('');
   const familyDropdownRef = useRef(null);
   // Một từ thuộc được nhiều danh sách bài đọc; selectedReadingList = danh sách đầu tiên (tương thích dữ liệu cũ)
   const [selectedReadingLists, setSelectedReadingLists] = useState([]);
@@ -929,6 +935,10 @@ export default function AddVocabModal({
         setSelectedRootWord('');
       }
       setWordFamilySearchInput('');
+      setCompanionVocabsToGroup([]);
+      setExcludedCompanionIds({});
+      setCustomSuggestedRoot('');
+      setDismissedSuggestionKey('');
       setIsFamilyDropdownOpen(false);
       setHoveredFamily(null);
       setSelectedReadingLists(getVocabNoteListIds(initialVocab));
@@ -1093,6 +1103,10 @@ export default function AddVocabModal({
       setSelectedWordFamilyId(null);
       setSelectedRootWord('');
       setWordFamilySearchInput('');
+      setCompanionVocabsToGroup([]);
+      setExcludedCompanionIds({});
+      setCustomSuggestedRoot('');
+      setDismissedSuggestionKey('');
       setIsFamilyDropdownOpen(false);
       setHoveredFamily(null);
       setSelectedCategories(defaultCategory ? [defaultCategory] : []);
@@ -1254,6 +1268,9 @@ export default function AddVocabModal({
   }, [isCategoryDropdownOpen, isReadingListDropdownOpen, isFamilyDropdownOpen, activeSynonymDropdownIdx, activeWordAutocomplete.idx]);
 
   // Handle hotkeys: Escape to close, Cmd/Ctrl + Enter to submit
+  // Luôn trỏ tới handleSubmit của lần render mới nhất, để Ctrl/Cmd + Enter không lưu dữ liệu cũ
+  const submitRef = useRef(null);
+
   useEffect(() => {
     if (!isOpen) return;
 
@@ -1273,7 +1290,8 @@ export default function AddVocabModal({
           onClose();
         }
       } else if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
-        handleSubmit(e);
+        e.preventDefault();
+        commitActiveInputThen(() => submitRef.current?.());
       }
     };
 
@@ -1285,18 +1303,7 @@ export default function AddVocabModal({
     isCategoryDropdownOpen,
     isReadingListDropdownOpen,
     isFamilyDropdownOpen,
-    word,
-    meaning,
-    pos,
-    countability,
-    synonyms,
-    patterns,
-    collocations,
-    phrasalVerbs,
-    selectedReadingLists,
-    selectedCategories,
-    selectedRootWord,
-    selectedWordFamilyId,
+    onClose,
   ]);
 
   // Handle POS switch in Section 1
@@ -1310,6 +1317,49 @@ export default function AddVocabModal({
       setAudioUrl('');
       lastFetchedWordRef.current = '';
     }
+  };
+
+  // Gợi ý Word Family thông minh dựa trên phân tích gốc từ tiếng Anh (vd: accountant <-> accounting)
+  const familySuggestions = useMemo(
+    () =>
+      findWordFamilySuggestionsForWord({
+        word,
+        pos,
+        vocabList,
+        wordFamilies,
+        excludeVocabId: initialVocab?.id || null,
+      }),
+    [word, pos, vocabList, wordFamilies, initialVocab?.id]
+  );
+
+  // Tự đồng bộ tên gốc đề xuất khi từ đang nhập thay đổi
+  useEffect(() => {
+    setCustomSuggestedRoot(familySuggestions.suggestedRootWord || '');
+    setExcludedCompanionIds({});
+  }, [familySuggestions.suggestedRootWord, word]);
+
+  const handleApplyCompanionSuggestion = () => {
+    const rootName = (customSuggestedRoot || familySuggestions.suggestedRootWord || '').trim();
+    if (!rootName) return;
+
+    const chosenCompanions = familySuggestions.relatedUnassignedVocabs
+      .map((r) => r.vocab)
+      .filter((v) => !excludedCompanionIds[String(v.id || v.word)]);
+
+    const existing = (wordFamilies || []).find(
+      (wf) => wf.rootWord?.toLowerCase() === rootName.toLowerCase()
+    );
+    if (existing) {
+      setSelectedWordFamilyId(existing.id);
+      setSelectedRootWord(existing.rootWord);
+    } else {
+      setSelectedWordFamilyId(null);
+      setSelectedRootWord(rootName);
+    }
+    setCompanionVocabsToGroup(chosenCompanions);
+    setWordFamilySearchInput('');
+    setIsFamilyDropdownOpen(false);
+    setHoveredFamily(null);
   };
 
   // Filter Word Families for search dropdown
@@ -1329,6 +1379,7 @@ export default function AddVocabModal({
   const handleSelectFamily = (family) => {
     setSelectedWordFamilyId(family.id);
     setSelectedRootWord(family.rootWord);
+    setCompanionVocabsToGroup([]);
     setWordFamilySearchInput('');
     setIsFamilyDropdownOpen(false);
     setHoveredFamily(null);
@@ -1348,6 +1399,7 @@ export default function AddVocabModal({
       setSelectedWordFamilyId(null);
       setSelectedRootWord(trimmed);
     }
+    setCompanionVocabsToGroup([]);
     setWordFamilySearchInput('');
     setIsFamilyDropdownOpen(false);
     setHoveredFamily(null);
@@ -1356,12 +1408,14 @@ export default function AddVocabModal({
   const handleRemoveWordFamily = () => {
     setSelectedWordFamilyId(null);
     setSelectedRootWord('');
+    setCompanionVocabsToGroup([]);
     setWordFamilySearchInput('');
     setIsFamilyDropdownOpen(false);
     setHoveredFamily(null);
   };
 
   const handleWordFamilyInputKeyDown = (e) => {
+    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) return;
     if (e.key === 'Enter') {
       e.preventDefault();
       if (hoveredFamily) {
@@ -1613,7 +1667,7 @@ export default function AddVocabModal({
         title: 'Từ vựng đã được ghi chú',
         message: initialVocab
           ? `Đã có một thẻ "${exactDuplicateMatch.word}" cùng từ loại. Hãy đổi từ hoặc từ loại trước khi lưu.`
-          : `"${exactDuplicateMatch.word}" đã được ghi chú. Bấm "Xem chi tiết" hoặc "Thêm vào list này" ở dòng cảnh báo.`,
+          : `"${exactDuplicateMatch.word}" đã được ghi chú. Bấm "Xem chi tiết" hoặc gắn thẻ có sẵn vào list / topic ở dòng cảnh báo.`,
         type: 'warning',
       });
       return;
@@ -1883,9 +1937,23 @@ export default function AddVocabModal({
       imageUrl: imageUrl.trim(),
       pos: pos,
       posLabel: posLabel,
-      wordFamilyId: selectedWordFamilyId || null,
-      rootWord: selectedRootWord ? selectedRootWord.trim() : null,
-      wordFamily: selectedRootWord ? [selectedRootWord.trim()] : [],
+      ...(() => {
+        // Tự động nhận diện từ đại diện người dùng vừa gõ dù chưa bấm Enter
+        const typedRoot = !selectedRootWord && wordFamilySearchInput.trim() ? wordFamilySearchInput.trim() : '';
+        const matchedTyped = typedRoot
+          ? (wordFamilies || []).find((wf) => wf.rootWord?.toLowerCase() === typedRoot.toLowerCase())
+          : null;
+        const effectiveWfId = selectedWordFamilyId || matchedTyped?.id || null;
+        const effectiveRoot = (selectedRootWord || matchedTyped?.rootWord || typedRoot || '').trim();
+        return {
+          wordFamilyId: effectiveWfId,
+          rootWord: effectiveRoot || null,
+          wordFamily: effectiveRoot ? [effectiveRoot] : [],
+          companionVocabIdsToGroup: effectiveRoot
+            ? companionVocabsToGroup.map((c) => c.id).filter(Boolean)
+            : [],
+        };
+      })(),
       readingListId: selectedReadingList || null,
       noteListIds: selectedReadingLists,
       readingListName: matchedList
@@ -1924,6 +1992,10 @@ export default function AddVocabModal({
     setCountability('[C]');
     setSelectedWordFamilyId(null);
     setSelectedRootWord('');
+    setCompanionVocabsToGroup([]);
+    setExcludedCompanionIds({});
+    setCustomSuggestedRoot('');
+    setDismissedSuggestionKey('');
     setWordFamilySearchInput('');
     setIsFamilyDropdownOpen(false);
     setHoveredFamily(null);
@@ -1949,6 +2021,11 @@ export default function AddVocabModal({
     ]);
     onClose();
   };
+
+  // Luôn trỏ tới handleSubmit của lần render mới nhất (dùng cho Ctrl/Cmd + Enter)
+  useLayoutEffect(() => {
+    submitRef.current = handleSubmit;
+  });
 
   // Helper info for current POS
   const currentPosConfig = POS_OPTIONS.find((p) => p.id === pos) || POS_OPTIONS[0];
@@ -2211,22 +2288,58 @@ export default function AddVocabModal({
 
               {/* Thông báo tình trạng từ vựng kéo dài 1 hàng ngang thẳng qua luôn cả ô phiên âm */}
               {exactDuplicateMatch && (() => {
-                // Từ (cùng từ loại) đã có thẻ: chỉ một dòng cảnh báo, xem chi tiết hoặc thêm thẻ có sẵn vào list đang chọn
+                // Từ (cùng từ loại) đã có thẻ: một dòng cảnh báo cho biết thẻ đang nằm ở đâu,
+                // kèm nút gắn thẻ có sẵn vào các list / topic đang chọn trong form
                 const dup = exactDuplicateMatch;
                 const dupListIds = getVocabNoteListIds(dup);
+                const dupCategoryNames = dup.categories || [];
                 const listLabel = (id) => {
                   const rl = readingLists.find((r) => String(r.id) === String(id));
                   return rl ? rl.code || rl.shortTitle || rl.title : null;
                 };
-                const dupListNames = dupListIds.map(listLabel).filter(Boolean);
-                const listsToLink = selectedReadingLists.filter((id) => !dupListIds.includes(id));
+                const places = [
+                  ...dupCategoryNames.map((n) => `Topic ${n}`),
+                  ...dupListIds.map(listLabel).filter(Boolean).map((n) => `List ${n}`),
+                ];
+                const shownPlaces = places.slice(0, 2).join(', ');
+                const morePlaces = places.length > 2 ? ` +${places.length - 2}` : '';
+
+                const listsToLink = selectedReadingLists.filter((id) => !dupListIds.includes(String(id)));
+                const categoryIdsToLink = selectedCategories
+                  .filter((n) => !dupCategoryNames.includes(n))
+                  .map((n) => (categories || []).find((c) => c.name === n)?.id)
+                  .filter(Boolean);
+                const linkCount = listsToLink.length + categoryIdsToLink.length;
+
+                let linkLabel = '';
+                if (listsToLink.length > 0 && categoryIdsToLink.length > 0) {
+                  linkLabel = `Gắn vào ${linkCount} mục đã chọn`;
+                } else if (listsToLink.length > 0) {
+                  linkLabel = listsToLink.length === 1 && String(listsToLink[0]) === String(defaultReadingList)
+                    ? 'Thêm vào list này'
+                    : `Thêm vào ${listsToLink.length} list đã chọn`;
+                } else if (categoryIdsToLink.length > 0) {
+                  const onlyCurrentTopic = categoryIdsToLink.length === 1
+                    && selectedCategories.filter((n) => !dupCategoryNames.includes(n))[0] === defaultCategory;
+                  linkLabel = onlyCurrentTopic ? 'Thêm vào topic này' : `Thêm vào ${categoryIdsToLink.length} topic đã chọn`;
+                }
+
+                const alreadyInContext =
+                  (defaultReadingList && dupListIds.includes(String(defaultReadingList)) && 'list') ||
+                  (defaultCategory && dupCategoryNames.includes(defaultCategory) && 'topic') ||
+                  null;
 
                 return (
                   <div className="md:col-span-12 -mt-1.5 flex items-center gap-1.5 flex-wrap text-xs animate-in fade-in">
                     <span className="material-symbols-outlined text-[16px] text-amber-600">warning</span>
-                    <span className="text-slate-700">
-                      Từ vựng đã được ghi chú
-                      {dupListNames.length > 0 ? ` trong ${dupListNames.join(', ')}` : ' trong All Vocabulary'}.
+                    <span className="text-slate-700" title={places.length > 2 ? places.join(', ') : undefined}>
+                      <span className="font-bold text-slate-900">{dup.word}</span>
+                      {(() => {
+                        const opt = POS_OPTIONS.find((o) => o.id === (dup.pos || '').toLowerCase());
+                        return opt ? ` (${opt.shortLabel})` : '';
+                      })()}
+                      {places.length > 0 ? ` đã có trong: ${shownPlaces}${morePlaces}.` : ' đã có trong All Vocabulary.'}
+                      {!initialVocab && linkCount === 0 && alreadyInContext && ` Từ này đã có trong ${alreadyInContext} này.`}
                     </span>
                     {onViewExistingVocab && (
                       <button
@@ -2237,15 +2350,15 @@ export default function AddVocabModal({
                         Xem chi tiết
                       </button>
                     )}
-                    {!initialVocab && onLinkExistingToLists && listsToLink.length > 0 && (
+                    {!initialVocab && onLinkExisting && linkCount > 0 && (
                       <>
                         <span className="text-slate-300">·</span>
                         <button
                           type="button"
-                          onClick={() => onLinkExistingToLists(dup, listsToLink)}
+                          onClick={() => onLinkExisting(dup, { listIds: listsToLink, categoryIds: categoryIdsToLink })}
                           className="font-bold text-crimson-primary underline underline-offset-2 hover:text-crimson-dark"
                         >
-                          Thêm vào list này
+                          {linkLabel}
                         </button>
                       </>
                     )}
@@ -2581,6 +2694,7 @@ export default function AddVocabModal({
                                       }
                                     }}
                                     onKeyDown={(e) => {
+                                      if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) return;
                                       if (e.key === 'Enter' || e.key === ',') {
                                         e.preventDefault();
                                         if (inputValue.trim()) {
@@ -2723,6 +2837,7 @@ export default function AddVocabModal({
                                       }
                                     }}
                                     onKeyDown={(e) => {
+                                      if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) return;
                                       if (e.key === 'Enter' || e.key === ',') {
                                         e.preventDefault();
                                         if (inputValue.trim()) {
@@ -3235,26 +3350,50 @@ export default function AddVocabModal({
                   }`}
                 >
                   {selectedRootWord ? (
-                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white text-xs font-bold text-text-high-contrast border border-slate-200/90 shadow-2xs group hover:border-slate-300 transition-colors">
-                      <span className="material-symbols-outlined text-[15px] text-crimson-primary">account_tree</span>
-                      <span className="text-crimson-primary font-bold">{selectedRootWord}</span>
-                      {selectedWordFamilyId && (
-                        <span className="text-[10px] font-medium text-text-muted bg-slate-100 px-1.5 py-0.2 rounded">
-                          Đã liên kết
+                    <>
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white text-xs font-bold text-text-high-contrast border border-slate-200/90 shadow-2xs group hover:border-slate-300 transition-colors">
+                        <span className="material-symbols-outlined text-[15px] text-crimson-primary">account_tree</span>
+                        <span className="text-crimson-primary font-bold">{selectedRootWord}</span>
+                        {selectedWordFamilyId && (
+                          <span className="text-[10px] font-medium text-text-muted bg-slate-100 px-1.5 py-0.2 rounded">
+                            Đã liên kết
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleRemoveWordFamily();
+                          }}
+                          title="Bỏ chọn Word Family (để trống)"
+                          className="text-slate-400 group-hover:text-crimson-primary hover:bg-slate-100 rounded p-0.5 transition-colors ml-0.5"
+                        >
+                          <span className="material-symbols-outlined text-[13px] block">close</span>
+                        </button>
+                      </span>
+
+                      {companionVocabsToGroup.length > 0 && (
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200 text-[11px] font-semibold">
+                          <span className="material-symbols-outlined text-[14px] text-emerald-600">
+                            group_add
+                          </span>
+                          <span>
+                            Gom cùng: {companionVocabsToGroup.map((c) => c.word).join(', ')}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setCompanionVocabsToGroup([]);
+                            }}
+                            title="Không gom các từ cũ này"
+                            className="text-emerald-500 hover:text-emerald-800 rounded p-0.5 transition-colors cursor-pointer"
+                          >
+                            <span className="material-symbols-outlined text-[13px] block">close</span>
+                          </button>
                         </span>
                       )}
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleRemoveWordFamily();
-                        }}
-                        title="Bỏ chọn Word Family (để trống)"
-                        className="text-slate-400 group-hover:text-crimson-primary hover:bg-slate-100 rounded p-0.5 transition-colors ml-0.5"
-                      >
-                        <span className="material-symbols-outlined text-[13px] block">close</span>
-                      </button>
-                    </span>
+                    </>
                   ) : (
                     <input
                       type="text"
@@ -3270,6 +3409,207 @@ export default function AddVocabModal({
                     />
                   )}
                 </div>
+
+                {/* GỢI Ý WORD FAMILY THÔNG MINH (1 CHẠM) — GIAO DIỆN GỌN SẠCH, KHÔNG DƯ TRỐNG */}
+                {!selectedRootWord &&
+                  dismissedSuggestionKey !== word.trim().toLowerCase() &&
+                  (familySuggestions.matchedFamilies.length > 0 ||
+                    familySuggestions.relatedUnassignedVocabs.length > 0) && (
+                    <div className="mt-2.5 rounded-xl bg-white border border-slate-200/90 shadow-[0_4px_16px_-4px_rgba(15,23,42,0.07)] overflow-hidden animate-in fade-in duration-150">
+                      {/* Tình huống A: Khớp Word Family đã có sẵn */}
+                      {familySuggestions.matchedFamilies.length > 0 && (
+                        <div className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5 bg-slate-50/70">
+                          <div className="flex items-center gap-2 min-w-0 flex-wrap">
+                            <span className="w-6 h-6 rounded-lg bg-surface-crimson-subtle text-crimson-primary flex items-center justify-center shrink-0">
+                              <span className="material-symbols-outlined text-[15px]">account_tree</span>
+                            </span>
+                            <span className="text-xs font-semibold text-slate-600">
+                              Khớp gia đình từ có sẵn:
+                            </span>
+                            {familySuggestions.matchedFamilies.slice(0, 2).map(({ family }) => {
+                              const previewWords = (
+                                family.memberVocabs?.map((m) => m.word) ||
+                                family.words ||
+                                []
+                              ).slice(0, 3);
+                              return (
+                                <button
+                                  key={family.id || family.rootWord}
+                                  type="button"
+                                  onClick={() => handleSelectFamily(family)}
+                                  className="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-white hover:bg-slate-900 text-slate-900 hover:text-white border border-slate-200 hover:border-slate-900 text-xs font-bold shadow-2xs transition-all cursor-pointer active:scale-95 group/sug"
+                                >
+                                  <span className="text-crimson-primary group-hover/sug:text-red-300">
+                                    {family.rootWord}
+                                  </span>
+                                  {previewWords.length > 0 && (
+                                    <span className="text-[11px] font-medium text-slate-400 group-hover/sug:text-slate-300">
+                                      · {previewWords.join(', ')}
+                                    </span>
+                                  )}
+                                  <span className="material-symbols-outlined text-[14px] text-slate-400 group-hover/sug:text-white">
+                                    add
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => setDismissedSuggestionKey(word.trim().toLowerCase())}
+                            className="w-6 h-6 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 flex items-center justify-center transition-colors cursor-pointer shrink-0"
+                            title="Ẩn gợi ý"
+                          >
+                            <span className="material-symbols-outlined text-[15px]">close</span>
+                          </button>
+                        </div>
+                      )}
+
+                      {/* Tình huống B: Phát hiện từ cùng họ chưa có family (vd: accountant <-> accounting) */}
+                      {familySuggestions.relatedUnassignedVocabs.length > 0 && (() => {
+                        const selectedCompanionCount =
+                          familySuggestions.relatedUnassignedVocabs.filter(
+                            ({ vocab: rv }) => !excludedCompanionIds[String(rv.id || rv.word)]
+                          ).length;
+                        const activeRootText = (
+                          customSuggestedRoot || familySuggestions.suggestedRootWord
+                        ).trim();
+
+                        return (
+                          <div
+                            className={
+                              familySuggestions.matchedFamilies.length > 0
+                                ? 'border-t border-slate-100'
+                                : ''
+                            }
+                          >
+                            {/* Thanh tiêu đề + chỉnh gốc inline + nút hành động gọn về bên phải */}
+                            <div className="px-3.5 py-2 bg-slate-50/80 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                              <div className="flex items-center gap-2 min-w-0 flex-wrap">
+                                <span className="w-6 h-6 rounded-lg bg-surface-crimson-subtle text-crimson-primary flex items-center justify-center shrink-0">
+                                  <span className="material-symbols-outlined text-[15px]">account_tree</span>
+                                </span>
+                                <span className="text-xs font-bold text-slate-800">
+                                  Gợi ý gom từ cùng họ
+                                </span>
+                                <span className="text-slate-300 select-none">·</span>
+                                <label className="inline-flex items-center gap-1.5 text-xs text-slate-500">
+                                  <span className="font-medium">Gốc:</span>
+                                  <input
+                                    type="text"
+                                    value={customSuggestedRoot}
+                                    onChange={(e) => setCustomSuggestedRoot(e.target.value)}
+                                    placeholder="root"
+                                    className="w-24 px-1.5 py-0.5 rounded-md bg-white border border-slate-200 focus:border-crimson-primary text-xs font-extrabold text-crimson-primary outline-none transition-colors"
+                                  />
+                                </label>
+                              </div>
+
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={handleApplyCompanionSuggestion}
+                                  disabled={!activeRootText}
+                                  className="h-7 px-3 rounded-lg bg-slate-900 hover:bg-crimson-primary text-white text-[11px] font-bold inline-flex items-center gap-1.5 shadow-2xs transition-colors cursor-pointer active:scale-95 disabled:opacity-45"
+                                >
+                                  <span className="material-symbols-outlined text-[14px]">group_add</span>
+                                  <span>
+                                    {selectedCompanionCount > 0
+                                      ? `Gom ${selectedCompanionCount + 1} từ vào "${activeRootText}"`
+                                      : `Tạo cụm "${activeRootText}"`}
+                                  </span>
+                                </button>
+
+                                <button
+                                  type="button"
+                                  onClick={() => setDismissedSuggestionKey(word.trim().toLowerCase())}
+                                  className="w-7 h-7 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 flex items-center justify-center transition-colors cursor-pointer"
+                                  title="Bỏ qua gợi ý cho từ này"
+                                >
+                                  <span className="material-symbols-outlined text-[15px]">close</span>
+                                </button>
+                              </div>
+                            </div>
+
+                            {/* Hàng chip trực quan: từ hiện tại + các từ cùng họ tìm thấy */}
+                            <div className="px-3.5 py-2.5 flex flex-wrap items-center gap-2">
+                              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100/90 text-slate-700 text-xs font-bold border border-slate-200/70">
+                                <span>{word.trim()}</span>
+                                <span className="text-[10px] font-semibold text-slate-400">
+                                  đang nhập
+                                </span>
+                              </span>
+
+                              <span className="material-symbols-outlined text-[15px] text-slate-300 select-none">
+                                add
+                              </span>
+
+                              {familySuggestions.relatedUnassignedVocabs.map(({ vocab: relVocab }) => {
+                                const key = String(relVocab.id || relVocab.word);
+                                const isChecked = !excludedCompanionIds[key];
+                                const posLow = (relVocab.pos || '').toLowerCase();
+                                const posBadgeCls =
+                                  posLow === 'n'
+                                    ? 'bg-pos-noun-bg text-pos-noun-text'
+                                    : posLow === 'v'
+                                    ? 'bg-pos-verb-bg text-pos-verb-text'
+                                    : posLow === 'adj'
+                                    ? 'bg-pos-adj-bg text-pos-adj-text'
+                                    : posLow === 'adv'
+                                    ? 'bg-pos-adv-bg text-pos-adv-text'
+                                    : 'bg-slate-100 text-slate-600';
+
+                                return (
+                                  <button
+                                    key={key}
+                                    type="button"
+                                    onClick={() =>
+                                      setExcludedCompanionIds((prev) => ({
+                                        ...prev,
+                                        [key]: isChecked,
+                                      }))
+                                    }
+                                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs border transition-all cursor-pointer ${
+                                      isChecked
+                                        ? 'bg-white border-slate-300 text-slate-900 font-bold shadow-2xs hover:border-crimson-primary/60'
+                                        : 'bg-slate-50 border-slate-200 text-slate-400 line-through'
+                                    }`}
+                                    title={
+                                      isChecked
+                                        ? 'Bấm để bỏ chọn gom từ này'
+                                        : 'Bấm để chọn gom từ này'
+                                    }
+                                  >
+                                    <span
+                                      className={`material-symbols-outlined text-[15px] ${
+                                        isChecked ? 'text-emerald-600' : 'text-slate-300'
+                                      }`}
+                                    >
+                                      {isChecked ? 'check_circle' : 'radio_button_unchecked'}
+                                    </span>
+                                    <span>{relVocab.word}</span>
+                                    {relVocab.pos && (
+                                      <span
+                                        className={`px-1.5 py-0.2 rounded text-[10px] font-bold uppercase ${posBadgeCls}`}
+                                      >
+                                        {relVocab.pos}
+                                      </span>
+                                    )}
+                                    {relVocab.meaning && (
+                                      <span className="text-[11px] font-normal text-slate-500 max-w-[160px] truncate">
+                                        {relVocab.meaning}
+                                      </span>
+                                    )}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        );
+                      })()}
+                    </div>
+                  )}
 
                 {/* Dropdown Menu when searching / adding word family */}
                 {isFamilyDropdownOpen && !selectedRootWord && (
@@ -3717,6 +4057,7 @@ export default function AddVocabModal({
                       value={customKeywordInput}
                       onChange={(e) => setCustomKeywordInput(e.target.value)}
                       onKeyDown={(e) => {
+                        if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) return;
                         if (e.key === 'Enter') {
                           e.preventDefault();
                           handleAddCustomKeyword();

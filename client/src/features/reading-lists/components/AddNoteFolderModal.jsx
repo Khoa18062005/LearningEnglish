@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
+import { submitFormSoon } from '../../../utils/submitShortcut';
 import NotificationModal from '../../../components/NotificationModal';
 
 export default function AddNoteFolderModal({
@@ -35,6 +36,8 @@ export default function AddNoteFolderModal({
     }
   }, [isOpen, initialData]);
 
+  const formRef = useRef(null);
+
   // Phím tắt ESC để đóng, Ctrl/Cmd + Enter để submit
   useEffect(() => {
     if (!isOpen) return;
@@ -47,7 +50,8 @@ export default function AddNoteFolderModal({
           onClose();
         }
       } else if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
-        handleSubmit(e);
+        e.preventDefault();
+        submitFormSoon(formRef.current);
       }
     };
 
@@ -191,7 +195,7 @@ export default function AddNoteFolderModal({
           </div>
 
           {/* Modal Body Form */}
-          <form onSubmit={handleSubmit} className="px-6 sm:px-8 py-5 overflow-y-auto flex flex-col gap-4.5 bg-slate-50/70">
+          <form ref={formRef} onSubmit={handleSubmit} className="px-6 sm:px-8 py-5 overflow-y-auto flex flex-col gap-4.5 bg-slate-50/70">
             {/* Mã thư mục (Code) & Tên thư mục (Name) Row */}
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-3.5 sm:gap-4">
               {/* Mã thư mục (Code) */}

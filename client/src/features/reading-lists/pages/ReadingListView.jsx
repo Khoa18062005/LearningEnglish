@@ -1304,9 +1304,9 @@ export default function ReadingListView({
         )}
 
         {/* SEARCH & POS FILTERS TOOLBAR */}
-        <div className="flex flex-wrap lg:flex-nowrap items-center gap-2.5 xl:gap-3">
+        <div className="flex flex-wrap lg:flex-nowrap items-center gap-2.5 lg:gap-3">
           {/* Search Input (Bên trái) */}
-          <div className="relative flex-1 min-w-[200px] h-11">
+          <div className="relative flex-1 min-w-[200px] lg:flex-none lg:w-[356px] h-11">
             <span className="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-text-muted text-[19px] pointer-events-none">
               search
             </span>
@@ -1347,7 +1347,7 @@ export default function ReadingListView({
           </div>
 
           {/* Nút bộ lọc sắp xếp (Sát mép phải) */}
-          <div className="shrink-0">
+          <div className="shrink-0 lg:ml-auto">
             <SortDropdown sortBy={activeSortBy} onSortChange={handleSortChange} />
           </div>
         </div>

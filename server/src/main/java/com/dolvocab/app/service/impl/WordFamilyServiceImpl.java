@@ -96,6 +96,39 @@ public class WordFamilyServiceImpl implements WordFamilyService {
 
     @Override
     @Transactional
+    public WordFamilyResponse groupVocabsIntoWordFamily(String rootWord, String description, List<String> vocabIds) {
+        if (rootWord == null || rootWord.trim().isEmpty()) {
+            throw new IllegalArgumentException("Từ đại diện (rootWord) không được để trống");
+        }
+        User currentUser = securityUtils.getCurrentUser();
+        WordFamily wf = getOrCreateWordFamily(rootWord.trim(), description, currentUser);
+        if (wf == null) {
+            throw new IllegalArgumentException("Không thể tạo Word Family");
+        }
+
+        if (vocabIds != null && !vocabIds.isEmpty()) {
+            List<ObjectId> validObjectIds = vocabIds.stream()
+                    .filter(id -> id != null && ObjectId.isValid(id))
+                    .distinct()
+                    .map(ObjectId::new)
+                    .toList();
+
+            if (!validObjectIds.isEmpty()) {
+                Query attachQuery = Query.query(Criteria.where("userId").is(new ObjectId(currentUser.getId()))
+                        .and("_id").in(validObjectIds));
+                mongoTemplate.updateMulti(
+                        attachQuery,
+                        new Update().set("wordFamilyId", new ObjectId(wf.getId())),
+                        Vocabulary.class
+                );
+            }
+        }
+
+        return mapToResponse(wf, currentUser.getId());
+    }
+
+    @Override
+    @Transactional
     public WordFamilyResponse updateWordFamily(String id, String rootWord, String description, List<String> memberOrder) {
         ObjectIdValidator.validate(id, "Word Family");
         User currentUser = securityUtils.getCurrentUser();
@@ -110,10 +143,30 @@ public class WordFamilyServiceImpl implements WordFamilyService {
             wf.setDescription(description);
         }
         if (memberOrder != null) {
-            wf.setMemberOrder(memberOrder.stream()
-                    .filter(org.bson.types.ObjectId::isValid)
-                    .distinct()
-                    .collect(java.util.stream.Collectors.toList()));
+            // Chấp nhận cả vocab ObjectId lẫn tên từ (tự quy đổi sang ObjectId của thành viên trong family)
+            Query vocabQuery = Query.query(Criteria.where("userId").is(new ObjectId(currentUser.getId()))
+                    .and("wordFamilyId").is(new ObjectId(wf.getId())));
+            List<Vocabulary> familyVocabs = mongoTemplate.find(vocabQuery, Vocabulary.class);
+
+            List<String> resolvedIds = new ArrayList<>();
+            for (String token : memberOrder) {
+                if (token == null || token.isBlank()) continue;
+                String trimmed = token.trim();
+                if (ObjectId.isValid(trimmed)) {
+                    if (!resolvedIds.contains(trimmed)) resolvedIds.add(trimmed);
+                } else {
+                    String lower = trimmed.toLowerCase();
+                    familyVocabs.stream()
+                            .filter(v -> v.getWord() != null && v.getWord().trim().toLowerCase().equals(lower))
+                            .findFirst()
+                            .ifPresent(v -> {
+                                if (ObjectId.isValid(v.getId()) && !resolvedIds.contains(v.getId())) {
+                                    resolvedIds.add(v.getId());
+                                }
+                            });
+                }
+            }
+            wf.setMemberOrder(resolvedIds);
         }
 
         WordFamily saved = wordFamilyRepository.save(wf);
@@ -162,6 +215,7 @@ public class WordFamilyServiceImpl implements WordFamilyService {
                     .posLabel(posLabel)
                     .meaning(v.getMeaning())
                     .phonetic(v.getPhonetic())
+                    .imageUrl(v.getImageUrl())
                     .build());
         }
 
@@ -169,23 +223,16 @@ public class WordFamilyServiceImpl implements WordFamilyService {
         List<String> orderList = wf.getMemberOrder();
         if (orderList != null && !orderList.isEmpty()) {
             memberVocabs.sort((a, b) -> {
-                int indexA = orderList.indexOf(a.getWord());
-                if (indexA == -1) indexA = orderList.indexOf(a.getId());
-                int indexB = orderList.indexOf(b.getWord());
-                if (indexB == -1) indexB = orderList.indexOf(b.getId());
+                int indexA = orderList.indexOf(a.getId());
+                if (indexA == -1) indexA = orderList.indexOf(a.getWord());
+                int indexB = orderList.indexOf(b.getId());
+                if (indexB == -1) indexB = orderList.indexOf(b.getWord());
                 if (indexA == -1 && indexB == -1) return 0;
                 if (indexA == -1) return 1;
                 if (indexB == -1) return -1;
                 return Integer.compare(indexA, indexB);
             });
-            words.sort((a, b) -> {
-                int indexA = orderList.indexOf(a);
-                int indexB = orderList.indexOf(b);
-                if (indexA == -1 && indexB == -1) return 0;
-                if (indexA == -1) return 1;
-                if (indexB == -1) return -1;
-                return Integer.compare(indexA, indexB);
-            });
+            words = new ArrayList<>(memberVocabs.stream().map(WordFamilyResponse.MemberVocabResponse::getWord).toList());
         }
 
         String memberOrderStr = orderList != null ? String.join(",", orderList) : "";
@@ -195,6 +242,7 @@ public class WordFamilyServiceImpl implements WordFamilyService {
                 .rootWord(wf.getRootWord())
                 .description(wf.getDescription())
                 .memberOrder(memberOrderStr)
+                .createdAt(wf.getCreatedAt())
                 .words(words)
                 .memberVocabs(memberVocabs)
                 .build();
