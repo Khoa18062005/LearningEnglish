@@ -1,14 +1,17 @@
 spring.application.name=learning-english-backend
 server.port=8080
 
+# Đọc bí mật (SMTP, MongoDB, JWT...) từ file .env trong thư mục server/ (chạy từ server/ hoặc từ thư mục gốc dự án)
+spring.config.import=optional:file:.env[.properties],optional:file:server/.env[.properties]
+
 # MongoDB Configuration
-spring.data.mongodb.uri=${MONGODB_URI:mongodb://localhost:27017/lexicon_vocab?replicaSet=rs0&directConnection=true}
+spring.data.mongodb.uri=${MONGODB_URI}
 spring.data.mongodb.auto-index-creation=false
 
 # MySQL DataSource configuration (Tuỳ chọn: dùng khi chạy profile migrate để chuyển dữ liệu từ MySQL)
 # spring.datasource.url=jdbc:mysql://localhost:3306/dol_vocab_db?createDatabaseIfNotExist=true&useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true&characterEncoding=UTF-8
-# spring.datasource.username=${MYSQL_USERNAME:root}
-# spring.datasource.password=${MYSQL_PASSWORD:your_password_here}
+# spring.datasource.username=${MYSQL_USERNAME}
+# spring.datasource.password=${MYSQL_PASSWORD}
 # spring.datasource.driver-class-name=com.mysql.cj.jdbc.Driver
 
 # =======================================================
@@ -16,8 +19,8 @@ spring.data.mongodb.auto-index-creation=false
 # =======================================================
 spring.mail.host=smtp.gmail.com
 spring.mail.port=587
-spring.mail.username=${MAIL_USERNAME:your_email@gmail.com}
-spring.mail.password=${MAIL_PASSWORD:your_app_password_without_spaces}
+spring.mail.username=${MAIL_USERNAME}
+spring.mail.password=${MAIL_PASSWORD}
 spring.mail.properties.mail.smtp.auth=true
 spring.mail.properties.mail.smtp.starttls.enable=true
 spring.mail.properties.mail.smtp.starttls.required=true
@@ -28,8 +31,11 @@ spring.mail.properties.mail.smtp.writetimeout=5000
 
 # App Info
 app.name=LexiconVocab LMS
-app.jwt.secret=404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970
-app.jwt.expiration-ms=86400000
+app.google.client-id=${GOOGLE_CLIENT_ID:}
+app.jwt.secret=${APP_JWT_SECRET}
+# Access token ngắn hạn (15 phút); client tự làm mới bằng refresh token (30 ngày)
+app.jwt.expiration-ms=900000
+app.jwt.refresh-expiration-days=30
 
 # Logging
 logging.level.com.dolvocab.app=DEBUG

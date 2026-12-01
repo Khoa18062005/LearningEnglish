@@ -19,11 +19,38 @@ public class JwtProvider {
     private final SecretKey key;
     private final long expirationMs;
 
+    /** Giá trị mẫu từng nằm trong source code (đã công khai trên GitHub), không được dùng làm secret thật */
+    private static final String KNOWN_PUBLIC_SECRET =
+            "404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970";
+
+    /** HS256 cần khóa tối thiểu 256 bit */
+    private static final int MIN_SECRET_BYTES = 32;
+
     public JwtProvider(
-            @Value("${app.jwt.secret:404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}") String secret,
+            @Value("${app.jwt.secret:}") String secret,
             @Value("${app.jwt.expiration-ms:86400000}") long expirationMs) {
-        this.key = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
+        this.key = Keys.hmacShaKeyFor(validateSecret(secret).getBytes(StandardCharsets.UTF_8));
         this.expirationMs = expirationMs;
+    }
+
+    /**
+     * Không có secret mặc định: thiếu, quá ngắn hoặc dùng giá trị mẫu công khai thì dừng khởi động,
+     * vì khi đó bất kỳ ai cũng có thể tự ký token đăng nhập vào mọi tài khoản.
+     */
+    static String validateSecret(String secret) {
+        String hint = " Đặt biến môi trường APP_JWT_SECRET (hoặc app.jwt.secret trong application.properties),"
+                + " tạo bằng lệnh: openssl rand -base64 64";
+        if (secret == null || secret.isBlank()) {
+            throw new IllegalStateException("Thiếu cấu hình JWT secret." + hint);
+        }
+        String trimmed = secret.trim();
+        if (trimmed.equalsIgnoreCase(KNOWN_PUBLIC_SECRET)) {
+            throw new IllegalStateException("JWT secret đang dùng giá trị mẫu công khai, không an toàn." + hint);
+        }
+        if (trimmed.getBytes(StandardCharsets.UTF_8).length < MIN_SECRET_BYTES) {
+            throw new IllegalStateException("JWT secret quá ngắn (cần tối thiểu " + MIN_SECRET_BYTES + " byte)." + hint);
+        }
+        return trimmed;
     }
 
     public String generateToken(String email) {
@@ -46,6 +73,20 @@ public class JwtProvider {
                 .getPayload();
 
         return claims.getSubject();
+    }
+
+    public long getExpirationSeconds() {
+        return expirationMs / 1000;
+    }
+
+    /** Thời điểm phát hành token (độ chính xác theo giây) */
+    public Date getIssuedAtFromToken(String token) {
+        return Jwts.parser()
+                .verifyWith(key)
+                .build()
+                .parseSignedClaims(token)
+                .getPayload()
+                .getIssuedAt();
     }
 
     public boolean validateToken(String token) {

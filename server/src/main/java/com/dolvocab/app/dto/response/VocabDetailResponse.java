@@ -19,6 +19,7 @@ public class VocabDetailResponse {
     private String word;
     private String phonetic;
     private String audioUrl;
+    private String imageUrl;
     private String generalNote;
     private String meaning;
     private String closeMeanings;
@@ -118,12 +119,15 @@ public class VocabDetailResponse {
     @Builder
     @NoArgsConstructor
     @AllArgsConstructor
+    @com.fasterxml.jackson.annotation.JsonIgnoreProperties(ignoreUnknown = true)
     public static class MeaningDetailResponse {
         private Object id;
         private String text;
         private String meaning;
         private String example;
         private String note;
+        private List<String> exampleList;
+        private List<String> noteList;
         private String synonyms;
         private String closeMeanings;
     }

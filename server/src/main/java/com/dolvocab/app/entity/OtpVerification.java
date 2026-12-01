@@ -1,5 +1,6 @@
 package com.dolvocab.app.entity;
 
+import com.dolvocab.app.entity.enums.OtpPurpose;
 import lombok.*;
 import org.springframework.data.annotation.CreatedDate;
 import org.springframework.data.annotation.Id;
@@ -21,6 +22,9 @@ public class OtpVerification {
     private String email;
 
     private String otpCode;
+
+    /** Đăng ký hay đặt lại mật khẩu; mã chỉ dùng được cho đúng mục đích */
+    private OtpPurpose purpose;
 
     @Builder.Default
     private Integer attempts = 0;

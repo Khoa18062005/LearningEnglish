@@ -18,6 +18,7 @@ export default function MasterListPage({
   lastMutation = null,
   onSelectRelatedWord,
   onOpenRelatedGroup,
+  onSelectReadingList,
   sortBy = 'newest',
   setSortBy,
 }) {
@@ -375,9 +376,9 @@ export default function MasterListPage({
       {/* SEARCH TOOLBAR & POS FILTER PILLS (Đồng bộ chiều cao h-11) */}
       {/* ======================================================== */}
       <section className="px-6 lg:px-8 pt-1.5 pb-3 flex flex-col gap-3">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="flex flex-wrap lg:flex-nowrap items-center gap-2.5 xl:gap-3">
           {/* Search Input Bar - Đồng bộ chiều cao h-11 (44px) */}
-          <div className="relative flex-1 max-w-xl h-11 flex items-center">
+          <div className="relative flex-1 min-w-[200px] h-11 flex items-center">
             <span className="material-symbols-outlined absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-[19px] pointer-events-none">
               search
             </span>
@@ -400,25 +401,25 @@ export default function MasterListPage({
             )}
           </div>
 
-          {/* POS Filter Pills & Nút Sắp Xếp (Bên phải Idioms) - Đồng bộ chiều cao h-11 (44px) */}
-          <div className="flex items-center gap-2 shrink-0">
-            <div className="flex items-center gap-1 p-1 h-11 bg-slate-100 rounded-xl border border-slate-200/80 shadow-xs overflow-x-auto">
-              {posOptions.map((opt) => {
-                const isActive = selectedPos === opt.id;
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => setSelectedPos && setSelectedPos(opt.id)}
-                    className={`h-full px-3.5 flex items-center justify-center rounded-lg text-xs font-semibold whitespace-nowrap border transition-colors duration-150 cursor-pointer ${isActive ? opt.activeClass : `border-transparent ${opt.inactiveClass}`}`}
-                  >
-                    {opt.label}
-                  </button>
-                );
-              })}
-            </div>
+          {/* POS Filter Pills (Ở giữa) - Đồng bộ chiều cao h-11 (44px) */}
+          <div className="flex items-center gap-1 p-1 h-11 bg-slate-100 rounded-xl border border-slate-200/80 shadow-xs overflow-x-auto custom-scrollbar min-w-0 max-w-full shrink">
+            {posOptions.map((opt) => {
+              const isActive = selectedPos === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setSelectedPos && setSelectedPos(opt.id)}
+                  className={`h-full px-2.5 xl:px-3 flex items-center justify-center rounded-lg text-xs font-semibold whitespace-nowrap border transition-colors duration-150 cursor-pointer shrink-0 ${isActive ? opt.activeClass : `border-transparent ${opt.inactiveClass}`}`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
 
-            {/* Nút bộ lọc sắp xếp bên phải Idioms */}
+          {/* Nút bộ lọc sắp xếp (Sát mép phải) */}
+          <div className="shrink-0">
             <SortDropdown sortBy={activeSortBy} onSortChange={handleSortChange} />
           </div>
         </div>
@@ -454,6 +455,7 @@ export default function MasterListPage({
                 onDelete={handleDeleteItem}
                 onSelectRelatedWord={onSelectRelatedWord}
                 onOpenRelatedGroup={onOpenRelatedGroup}
+                onSelectReadingList={onSelectReadingList}
                 showReadingList={true}
               />
             ))}

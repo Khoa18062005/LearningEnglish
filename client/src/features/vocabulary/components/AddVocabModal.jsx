@@ -1,7 +1,42 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import NotificationModal from '../../../components/NotificationModal';
 import { resolveVocabRelations } from '../../../utils/vocabRelations';
+import { toDisplayImageUrl } from '../../../utils/imageUrl';
+import { getVocabNoteListIds } from '../../../utils/vocabLists';
 import { fetchPhoneticAndAudio } from '../../../utils/phoneticUtils';
+
+// Danh sách ví dụ / ghi chú của một nét nghĩa (exampleList / noteList), tương thích dữ liệu cũ chỉ có example / note.
+// Luôn trả về ít nhất một phần tử để giao diện có một ô nhập.
+const getTextList = (item, listKey, singleKey) => {
+  if (!item || typeof item !== 'object') return [''];
+  const list = Array.isArray(item[listKey]) ? item[listKey].filter((t) => typeof t === 'string') : [];
+  if (list.length > 0) return list;
+  const single = typeof item[singleKey] === 'string' ? item[singleKey] : '';
+  return [single];
+};
+
+const cleanTextList = (list) =>
+  Array.from(new Set((list || []).map((t) => (typeof t === 'string' ? t.trim() : '')).filter(Boolean)));
+
+// Tiểu từ thường gặp trong phrasal verb (pick up, give away, carry out...)
+const PHRASAL_PARTICLES = new Set([
+  'up', 'down', 'out', 'off', 'in', 'on', 'over', 'away', 'back', 'through', 'along', 'around',
+  'about', 'into', 'across', 'by', 'forward', 'apart', 'aside', 'ahead', 'together', 'onto', 'after',
+]);
+
+// Đoán từ loại cho thẻ tự tạo từ Từ đồng nghĩa / Nghĩa tương đương, dựa trên từ gốc
+const guessRelatedPos = (relatedWord, sourcePos) => {
+  const tokens = (relatedWord || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const isVerbLike = sourcePos === 'v' || sourcePos === 'phrasal_verb';
+  if (tokens.length <= 1) {
+    if (sourcePos === 'phrasal_verb') return 'v';
+    if (sourcePos === 'idiom' || sourcePos === 'collocation') return 'n';
+    return sourcePos || 'v';
+  }
+  if (isVerbLike && tokens.slice(1).some((t) => PHRASAL_PARTICLES.has(t))) return 'phrasal_verb';
+  if (sourcePos === 'idiom') return 'idiom';
+  return 'collocation';
+};
 
 const POS_OPTIONS = [
   {
@@ -95,6 +130,9 @@ export default function AddVocabModal({
   defaultReadingList = null,
   onOpenAddReadingListModal,
   onOpenAddCategoryModal,
+  onViewExistingVocab,
+  onPreviewVocab,
+  onLinkExistingToLists,
 }) {
   // SECTION 1: Core Word & Metadata
   const [modalAlert, setModalAlert] = useState({
@@ -156,47 +194,32 @@ export default function AddVocabModal({
     });
   };
 
-  const handleUpdateMeaningExample = (idx, val) => {
+
+  // Thêm / sửa / xóa một ví dụ hoặc ghi chú trong danh sách của nét nghĩa
+  const updateMeaningTextList = (idx, listKey, singleKey, updater) => {
     setMeanings((prev) => {
       const copy = [...prev];
-      if (typeof copy[idx] === 'string') {
-        copy[idx] = {
-          id: Date.now() + idx,
-          text: copy[idx],
-          example: val,
-          note: '',
-          synonyms: '',
-          closeMeanings: '',
-          showSynonyms: false,
-          showCloseMeanings: false,
-        };
-      } else {
-        copy[idx] = { ...copy[idx], example: val };
-      }
+      const current =
+        typeof copy[idx] === 'string'
+          ? {
+              id: Date.now() + idx,
+              text: copy[idx],
+              example: '',
+              note: '',
+              synonyms: '',
+              closeMeanings: '',
+              showSynonyms: false,
+              showCloseMeanings: false,
+            }
+          : { ...copy[idx] };
+      const list = updater([...getTextList(current, listKey, singleKey)]);
+      current[listKey] = list.length > 0 ? list : [''];
+      current[singleKey] = current[listKey].find((t) => t.trim()) || '';
+      copy[idx] = current;
       return copy;
     });
   };
 
-  const handleUpdateMeaningNote = (idx, val) => {
-    setMeanings((prev) => {
-      const copy = [...prev];
-      if (typeof copy[idx] === 'string') {
-        copy[idx] = {
-          id: Date.now() + idx,
-          text: copy[idx],
-          example: '',
-          note: val,
-          synonyms: '',
-          closeMeanings: '',
-          showSynonyms: false,
-          showCloseMeanings: false,
-        };
-      } else {
-        copy[idx] = { ...copy[idx], note: val };
-      }
-      return copy;
-    });
-  };
 
   const handleRemoveMeaning = (idx) => {
     setActiveSynonymDropdownIdx(null);
@@ -265,7 +288,7 @@ export default function AddVocabModal({
     });
   };
 
-  // Autocomplete dropdown cho Nét nghĩa tương đương & Từ đồng nghĩa
+  // Autocomplete dropdown cho Nghĩa tương đương & Từ đồng nghĩa
   const [activeWordAutocomplete, setActiveWordAutocomplete] = useState({
     idx: null,
     field: null, // 'closeMeanings' | 'synonyms'
@@ -362,13 +385,46 @@ export default function AddVocabModal({
     handleAddTag(idx, field, selectedWord);
   };
 
+  // Gộp chữ đang gõ dở (chưa nhấn Enter) trong ô Từ đồng nghĩa / Nghĩa tương đương
+  // vào danh sách nghĩa, để không bị mất khi bấm lưu hoặc nhấn Ctrl + Enter
+  const getMeaningsWithPendingTags = () =>
+    meanings.map((m, idx) => {
+      if (!m || typeof m !== 'object') return m;
+      let next = m;
+      ['synonyms', 'closeMeanings'].forEach((field) => {
+        const pending = (tagInputValues[`${idx}-${field}`] || '')
+          .split(',')
+          .map((p) => p.trim())
+          .filter(Boolean);
+        if (pending.length === 0) return;
+        const parts = (next[field] || '')
+          .split(',')
+          .map((p) => p.trim())
+          .filter(Boolean);
+        pending.forEach((w) => {
+          if (!parts.some((p) => p.toLowerCase() === w.toLowerCase())) parts.push(w);
+        });
+        next = { ...next, [field]: parts.join(', ') };
+      });
+      return next;
+    });
+
   const [pos, setPos] = useState('v');
   const hasPhonetic = pos !== 'idiom' && pos !== 'phrasal_verb' && pos !== 'collocation';
   const [phonetic, setPhonetic] = useState('');
   const [audioUrl, setAudioUrl] = useState('');
+  const [imageUrl, setImageUrl] = useState('');
+  const [imagePreviewError, setImagePreviewError] = useState(false);
   const [isFetchingDict, setIsFetchingDict] = useState(false);
 
   const lastFetchedWordRef = useRef('');
+  // Từ đang nhập và trạng thái mở modal mới nhất, để bỏ qua kết quả tra từ điển về muộn của từ khác
+  const currentWordRef = useRef('');
+  const isOpenRef = useRef(isOpen);
+  useEffect(() => {
+    currentWordRef.current = word;
+    isOpenRef.current = isOpen;
+  }, [word, isOpen]);
 
   // Auto-fetch phonetic IPA and human audio MP3 with multi-source fallback (hỗ trợ tách dấu cách cho cụm từ như "sewing machine")
   const fetchDictionaryData = async (wordToSearch) => {
@@ -379,6 +435,11 @@ export default function AddVocabModal({
     setIsFetchingDict(true);
     try {
       const { phonetic: foundPhonetic, audio: foundAudio } = await fetchPhoneticAndAudio(query);
+
+      // Modal đã đóng hoặc người dùng đã đổi sang từ khác trong lúc chờ: bỏ kết quả này
+      if (!isOpenRef.current || currentWordRef.current.trim().toLowerCase() !== query.toLowerCase()) {
+        return;
+      }
 
       if (foundPhonetic) {
         setPhonetic(foundPhonetic);
@@ -400,7 +461,13 @@ export default function AddVocabModal({
   const [isFamilyDropdownOpen, setIsFamilyDropdownOpen] = useState(false);
   const [hoveredFamily, setHoveredFamily] = useState(null);
   const familyDropdownRef = useRef(null);
-  const [selectedReadingList, setSelectedReadingList] = useState('');
+  // Một từ thuộc được nhiều danh sách bài đọc; selectedReadingList = danh sách đầu tiên (tương thích dữ liệu cũ)
+  const [selectedReadingLists, setSelectedReadingLists] = useState([]);
+  const selectedReadingList = selectedReadingLists[0] || '';
+  const toggleReadingList = (listId) => {
+    const idStr = String(listId);
+    setSelectedReadingLists((prev) => (prev.includes(idStr) ? prev.filter((x) => x !== idStr) : [...prev, idStr]));
+  };
   const [selectedCategories, setSelectedCategories] = useState([]);
   const [isCategoryDropdownOpen, setIsCategoryDropdownOpen] = useState(false);
   const [isReadingListDropdownOpen, setIsReadingListDropdownOpen] = useState(false);
@@ -706,7 +773,7 @@ export default function AddVocabModal({
             };
 
             const rawEx = (m.example || '').trim();
-            const rawNt = (m.note || m.notes || '').trim();
+            const rawNt = (m.note || (typeof m.notes === 'string' ? m.notes : '') || '').trim();
             const cleanEx = isPatternOrCollocationExample(rawEx) ? '' : rawEx;
             const cleanNt = isPatternOrCollocationNote(rawNt) ? '' : rawNt;
 
@@ -715,6 +782,12 @@ export default function AddVocabModal({
               text: m.text || m.meaning || '',
               example: cleanEx,
               note: cleanNt,
+              exampleList: Array.isArray(m.exampleList) && m.exampleList.length > 0
+                ? cleanTextList(m.exampleList).filter((t) => !isPatternOrCollocationExample(t))
+                : [cleanEx],
+              noteList: Array.isArray(m.noteList) && m.noteList.length > 0
+                ? cleanTextList(m.noteList).filter((t) => !isPatternOrCollocationNote(t))
+                : [cleanNt],
               synonyms: finalSyn,
               closeMeanings: finalClose,
               showSynonyms: !!finalSyn,
@@ -742,7 +815,7 @@ export default function AddVocabModal({
             };
 
             const rawEx = typeof m === 'string' ? '' : (m.example || '').trim();
-            const rawNt = typeof m === 'string' ? '' : (m.note || m.notes || '').trim();
+            const rawNt = typeof m === 'string' ? '' : (m.note || (typeof m.notes === 'string' ? m.notes : '') || '').trim();
             const cleanEx = isPatternOrCollocationExample(rawEx) ? '' : rawEx;
             const cleanNt = isPatternOrCollocationNote(rawNt) ? '' : rawNt;
 
@@ -763,6 +836,12 @@ export default function AddVocabModal({
               text: m.text || m.meaning || '',
               example: cleanEx,
               note: cleanNt,
+              exampleList: Array.isArray(m.exampleList) && m.exampleList.length > 0
+                ? cleanTextList(m.exampleList).filter((t) => !isPatternOrCollocationExample(t))
+                : [cleanEx],
+              noteList: Array.isArray(m.noteList) && m.noteList.length > 0
+                ? cleanTextList(m.noteList).filter((t) => !isPatternOrCollocationNote(t))
+                : [cleanNt],
               synonyms: m.synonyms || (idx === 0 ? fallbackSyn : ''),
               closeMeanings: m.closeMeanings || m.nearSynonyms || (idx === 0 ? fallbackClose : ''),
               showSynonyms: !!(m.synonyms || (idx === 0 && fallbackSyn)),
@@ -852,10 +931,42 @@ export default function AddVocabModal({
       setWordFamilySearchInput('');
       setIsFamilyDropdownOpen(false);
       setHoveredFamily(null);
-      setSelectedReadingList(initialVocab.readingListId || '');
+      setSelectedReadingLists(getVocabNoteListIds(initialVocab));
+      setImageUrl(initialVocab.imageUrl || '');
+      setImagePreviewError(false);
       setSelectedCategories(initialVocab.categories || []);
 
-      const foundSynonym = initialVocab.forms?.find((f) => f.synonym)?.synonym || '';
+      // Ô "Từ đồng nghĩa" riêng (chỉ hiện với Phrasal Verb) chỉ giữ những từ không nằm trong
+      // từ đồng nghĩa của các nét nghĩa, để xóa thẻ ở nét nghĩa không bị ô này ghi lại khi lưu
+      const meaningLevelSyn = new Set();
+      let initDetails = initialVocab.meaningDetails;
+      if (typeof initDetails === 'string') {
+        try {
+          initDetails = JSON.parse(initDetails);
+        } catch {
+          initDetails = null;
+        }
+      }
+      if ((!Array.isArray(initDetails) || initDetails.length === 0) && initialVocab.meaningDetailsJson) {
+        try {
+          initDetails = JSON.parse(initialVocab.meaningDetailsJson);
+        } catch {
+          initDetails = null;
+        }
+      }
+      if (Array.isArray(initDetails)) {
+        initDetails.forEach((d) =>
+          (d?.synonyms || '').split(/[,;\n]/).forEach((w) => {
+            const t = w.trim().toLowerCase();
+            if (t) meaningLevelSyn.add(t);
+          })
+        );
+      }
+      const foundSynonym = (initialVocab.forms?.find((f) => f.synonym)?.synonym || '')
+        .split(/[,;\n]/)
+        .map((w) => w.trim())
+        .filter((w) => w && !meaningLevelSyn.has(w.toLowerCase()))
+        .join(', ');
       setSynonyms(foundSynonym);
 
       const rawPatterns = (initialVocab.forms || []).filter(
@@ -971,6 +1082,8 @@ export default function AddVocabModal({
       ]);
       setPhonetic('');
       setAudioUrl('');
+      setImageUrl('');
+      setImagePreviewError(false);
       setPos('v');
       setCountability('[C]');
       setAnchorWord('');
@@ -1011,11 +1124,7 @@ export default function AddVocabModal({
           note: '',
         },
       ]);
-      if (defaultReadingList) {
-        setSelectedReadingList(defaultReadingList);
-      } else {
-        setSelectedReadingList('');
-      }
+      setSelectedReadingLists(defaultReadingList ? [String(defaultReadingList)] : []);
     }
   }, [isOpen, initialVocab, readingLists, defaultCategory, defaultReadingList]);
 
@@ -1035,6 +1144,14 @@ export default function AddVocabModal({
         setAudioUrl('');
       }
       lastFetchedWordRef.current = '';
+      return;
+    }
+
+    // Đang sửa từ có sẵn và chưa đổi chữ: giữ phiên âm đã lưu (kể cả phiên âm sửa tay), không tra lại từ điển
+    if (
+      initialVocab?.phonetic &&
+      trimmed.toLowerCase() === (initialVocab.word || '').trim().toLowerCase()
+    ) {
       return;
     }
 
@@ -1142,6 +1259,8 @@ export default function AddVocabModal({
 
     const handleKeyDown = (e) => {
       if (e.key === 'Escape') {
+        // Đang mở thẻ xem nhanh phía trên: để lớp đó tự đóng
+        if (document.querySelector('[data-stacked-detail]')) return;
         if (modalAlert.isOpen) {
           setModalAlert((prev) => ({ ...prev, isOpen: false }));
         } else if (isCategoryDropdownOpen) {
@@ -1174,7 +1293,7 @@ export default function AddVocabModal({
     patterns,
     collocations,
     phrasalVerbs,
-    selectedReadingList,
+    selectedReadingLists,
     selectedCategories,
     selectedRootWord,
     selectedWordFamilyId,
@@ -1337,8 +1456,168 @@ export default function AddVocabModal({
   };
 
   // Form submission
+  // Từ loại người dùng chọn cho các thẻ sẽ được tạo mới, key: `${field}::${từ viết thường}`
+  const [newRelatedPos, setNewRelatedPos] = useState({});
+
+  const isWordInStore = (w) => {
+    const lower = (w || '').trim().toLowerCase();
+    return (vocabList || []).some((v) => (v.word || '').trim().toLowerCase() === lower);
+  };
+
+  const getNewRelatedPos = (field, w) =>
+    newRelatedPos[`${field}::${(w || '').trim().toLowerCase()}`] || guessRelatedPos(w, pos);
+
+  // Danh sách từ đồng nghĩa / nghĩa tương đương chưa có thẻ, server sẽ tạo thẻ mới khi lưu
+  const collectNewRelatedVocabs = (meaningItems) => {
+    const sourceLower = word.trim().toLowerCase();
+    const seen = new Set();
+    const result = [];
+    meaningItems.forEach((m) => {
+      if (!m || typeof m !== 'object') return;
+      const meaningText = (m.text || '').trim();
+      [
+        ['synonyms', 'SYNONYM'],
+        ['closeMeanings', 'CLOSE_MEANING'],
+      ].forEach(([field, relation]) => {
+        (m[field] || '')
+          .split(',')
+          .map((t) => t.trim())
+          .filter(Boolean)
+          .forEach((t) => {
+            const lower = t.toLowerCase();
+            if (lower === sourceLower || seen.has(lower) || isWordInStore(t)) return;
+            seen.add(lower);
+            result.push({ word: t, pos: getNewRelatedPos(field, t), relation, meaning: meaningText });
+          });
+      });
+    });
+    return result;
+  };
+
+  // Nhãn từ loại cho thẻ sẽ được tạo mới (từ chưa có trong kho); bấm để đổi từ loại
+  const [openNewPosMenu, setOpenNewPosMenu] = useState(null);
+
+  // Nhãn từ loại tĩnh cho từ đã có thẻ trong kho (một từ có thể có nhiều thẻ khác từ loại)
+  const renderExistingWordBadges = (tag) => {
+    const lower = (tag || '').trim().toLowerCase();
+    const posIds = [];
+    (vocabList || []).forEach((v) => {
+      if ((v.word || '').trim().toLowerCase() !== lower) return;
+      const vPos = (v.pos || v.forms?.[0]?.pos || '').toLowerCase();
+      if (vPos && !posIds.includes(vPos)) posIds.push(vPos);
+    });
+    return posIds.map((id) => {
+      const option = POS_OPTIONS.find((o) => o.id === id);
+      if (!option) return null;
+      return (
+        <span
+          key={id}
+          className={`inline-flex items-center h-6 px-2 rounded-lg border text-[11px] font-bold leading-none ${option.badgeColor}`}
+          title={`Đã có thẻ ${option.label} trong kho`}
+        >
+          {option.shortLabel}
+        </span>
+      );
+    });
+  };
+
+  const findStoreVocab = (w) => {
+    const lower = (w || '').trim().toLowerCase();
+    return (vocabList || []).find((v) => (v.word || '').trim().toLowerCase() === lower) || null;
+  };
+
+  // Tên từ trong thẻ đồng nghĩa: từ đã có thẻ thì bấm để mở thẻ đó
+  const renderTagWord = (tag) => {
+    const existing = onPreviewVocab ? findStoreVocab(tag) : null;
+    if (!existing || tag.trim().toLowerCase() === word.trim().toLowerCase()) return <span>{tag}</span>;
+    return (
+      <button
+        type="button"
+        onClick={() => onPreviewVocab(existing)}
+        className="cursor-pointer hover:text-crimson-primary hover:underline underline-offset-4 decoration-1 transition-colors"
+        title={`Mở thẻ từ vựng "${existing.word}"`}
+      >
+        {tag}
+      </button>
+    );
+  };
+
+  const renderNewWordBadge = (field, tag) => {
+    if (tag.trim().toLowerCase() === word.trim().toLowerCase()) return null;
+    if (isWordInStore(tag)) return renderExistingWordBadges(tag);
+    const key = `${field}::${tag.trim().toLowerCase()}`;
+    const currentPos = getNewRelatedPos(field, tag);
+    const option = POS_OPTIONS.find((o) => o.id === currentPos) || POS_OPTIONS[0];
+    const isOpen = openNewPosMenu === key;
+
+    return (
+      <span className="relative inline-flex items-center">
+        <button
+          type="button"
+          onClick={() => setOpenNewPosMenu(isOpen ? null : key)}
+          className={`inline-flex items-center gap-1 h-6 pl-2 pr-1 rounded-lg border text-[11px] font-bold leading-none transition-colors cursor-pointer ${option.badgeColor}`}
+          title="Chưa có thẻ cho từ này. Thẻ mới sẽ được tạo khi lưu. Bấm để đổi từ loại."
+          aria-haspopup="listbox"
+          aria-expanded={isOpen}
+          aria-label={`Từ loại cho thẻ mới "${tag}": ${option.shortLabel}`}
+        >
+          <span>{option.shortLabel}</span>
+          <span className="material-symbols-outlined text-[12px] opacity-60">expand_more</span>
+        </button>
+
+        {isOpen && (
+          <>
+            <span className="fixed inset-0 z-40" onMouseDown={() => setOpenNewPosMenu(null)} />
+            <span
+              role="listbox"
+              className="absolute left-0 top-full mt-1.5 z-50 w-64 bg-white rounded-xl shadow-xl border border-slate-200/90 py-1.5 flex flex-col animate-in fade-in zoom-in-95 duration-100"
+            >
+              <span className="px-3 pt-0.5 pb-1.5 text-[10px] font-bold text-slate-400 uppercase tracking-wider border-b border-slate-100">
+                Từ loại cho thẻ mới
+              </span>
+              {POS_OPTIONS.map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  role="option"
+                  aria-selected={opt.id === currentPos}
+                  onClick={() => {
+                    setNewRelatedPos((prev) => ({ ...prev, [key]: opt.id }));
+                    setOpenNewPosMenu(null);
+                  }}
+                  className={`w-full px-3 py-1.5 flex items-center gap-2 text-left text-xs transition-colors cursor-pointer ${
+                    opt.id === currentPos ? 'bg-slate-50 font-bold text-slate-900' : 'text-slate-700 hover:bg-slate-50'
+                  }`}
+                >
+                  <span className={`w-2 h-2 rounded-full shrink-0 ${opt.dotColor}`} />
+                  <span className="flex-1 whitespace-nowrap">{opt.label}</span>
+                  {opt.id === currentPos && (
+                    <span className="material-symbols-outlined text-[14px] text-slate-500">check</span>
+                  )}
+                </button>
+              ))}
+            </span>
+          </>
+        )}
+      </span>
+    );
+  };
+
   const handleSubmit = (e) => {
     if (e) e.preventDefault();
+    const meanings = getMeaningsWithPendingTags();
+    // Không tạo thẻ trùng và không ghi đè thẻ có sẵn: người dùng chọn hành động trong khung cảnh báo
+    if (exactDuplicateMatch) {
+      setModalAlert({
+        isOpen: true,
+        title: 'Từ vựng đã được ghi chú',
+        message: initialVocab
+          ? `Đã có một thẻ "${exactDuplicateMatch.word}" cùng từ loại. Hãy đổi từ hoặc từ loại trước khi lưu.`
+          : `"${exactDuplicateMatch.word}" đã được ghi chú. Bấm "Xem chi tiết" hoặc "Thêm vào list này" ở dòng cảnh báo.`,
+        type: 'warning',
+      });
+      return;
+    }
     if (!word.trim()) {
       setModalAlert({
         isOpen: true,
@@ -1371,7 +1650,16 @@ export default function AddVocabModal({
       .filter(Boolean)
       .join(', ');
 
-    const effectiveSynonym = allExactSynonyms || synonyms?.trim() || '';
+    // Ô "Từ đồng nghĩa" riêng chỉ hiển thị với Phrasal Verb; từ loại khác chỉ lấy từ đồng nghĩa của các nét nghĩa
+    const legacySynonyms = pos === 'phrasal_verb' ? synonyms || '' : '';
+    const effectiveSynonym = Array.from(
+      new Map(
+        [...allExactSynonyms.split(','), ...legacySynonyms.split(',')]
+          .map((w) => w.trim())
+          .filter(Boolean)
+          .map((w) => [w.toLowerCase(), w])
+      ).values()
+    ).join(', ');
     const effectiveCloseMeaning = allCloseMeanings || '';
 
     const currentOption = POS_OPTIONS.find((p) => p.id === pos);
@@ -1558,8 +1846,10 @@ export default function AddVocabModal({
             id: m.id,
             text,
             meaning: text,
-            example: (typeof m === 'object' ? m.example || '' : '').trim(),
-            note: (typeof m === 'object' ? m.note || '' : '').trim(),
+            exampleList: cleanTextList(getTextList(m, 'exampleList', 'example')),
+            noteList: cleanTextList(getTextList(m, 'noteList', 'note')),
+            example: cleanTextList(getTextList(m, 'exampleList', 'example'))[0] || '',
+            note: cleanTextList(getTextList(m, 'noteList', 'note'))[0] || '',
             synonyms: (typeof m === 'object' ? m.synonyms || '' : '').trim(),
             closeMeanings: (typeof m === 'object' ? m.closeMeanings || '' : '').trim(),
           };
@@ -1574,8 +1864,10 @@ export default function AddVocabModal({
               id: m.id,
               text,
               meaning: text,
-              example: (typeof m === 'object' ? m.example || '' : '').trim(),
-              note: (typeof m === 'object' ? m.note || '' : '').trim(),
+              exampleList: cleanTextList(getTextList(m, 'exampleList', 'example')),
+              noteList: cleanTextList(getTextList(m, 'noteList', 'note')),
+              example: cleanTextList(getTextList(m, 'exampleList', 'example'))[0] || '',
+              note: cleanTextList(getTextList(m, 'noteList', 'note'))[0] || '',
               synonyms: (typeof m === 'object' ? m.synonyms || '' : '').trim(),
               closeMeanings: (typeof m === 'object' ? m.closeMeanings || '' : '').trim(),
             };
@@ -1588,12 +1880,14 @@ export default function AddVocabModal({
       closeMeanings: effectiveCloseMeaning,
       phonetic: hasPhonetic ? (phonetic.trim() || `/${word.trim()}/`) : '',
       audioUrl: hasPhonetic ? audioUrl.trim() : '',
+      imageUrl: imageUrl.trim(),
       pos: pos,
       posLabel: posLabel,
       wordFamilyId: selectedWordFamilyId || null,
       rootWord: selectedRootWord ? selectedRootWord.trim() : null,
       wordFamily: selectedRootWord ? [selectedRootWord.trim()] : [],
       readingListId: selectedReadingList || null,
+      noteListIds: selectedReadingLists,
       readingListName: matchedList
         ? matchedList.code || matchedList.title
         : null,
@@ -1601,9 +1895,11 @@ export default function AddVocabModal({
         selectedCategories || [],
       anchorWord: anchorWord ? anchorWord.trim() : null,
       forms: compiledForms,
+      newRelatedVocabs: collectNewRelatedVocabs(meanings),
     };
 
     onSave(newVocab, initialVocab?.id);
+    setNewRelatedPos({});
 
     // Reset form to fresh state
     setWord('');
@@ -1621,6 +1917,8 @@ export default function AddVocabModal({
     ]);
     setPhonetic('');
     setAudioUrl('');
+    setImageUrl('');
+    setImagePreviewError(false);
     lastFetchedWordRef.current = '';
     setPos('v');
     setCountability('[C]');
@@ -1785,6 +2083,13 @@ export default function AddVocabModal({
                     onBlur={() => {
                       if (!hasPhonetic) return;
                       const trimmed = word.trim();
+                      // Sửa từ có sẵn mà chưa đổi chữ: giữ phiên âm đã lưu
+                      if (
+                        initialVocab?.phonetic &&
+                        trimmed.toLowerCase() === (initialVocab.word || '').trim().toLowerCase()
+                      ) {
+                        return;
+                      }
                       if (trimmed && (!phonetic || trimmed.toLowerCase() !== lastFetchedWordRef.current.toLowerCase())) {
                         fetchDictionaryData(trimmed);
                       }
@@ -1905,16 +2210,48 @@ export default function AddVocabModal({
               )}
 
               {/* Thông báo tình trạng từ vựng kéo dài 1 hàng ngang thẳng qua luôn cả ô phiên âm */}
-              {exactDuplicateMatch && (
-                <div className="md:col-span-12 -mt-1.5 flex items-center animate-in fade-in">
-                  <p className="text-xs font-medium text-amber-700 flex items-center gap-1.5 leading-normal">
-                    <span className="material-symbols-outlined text-[16px] shrink-0 text-amber-600">warning</span>
-                    <span>
-                      Từ &quot;{word.trim()}&quot; (dạng {currentPosConfig.shortLabel}) đã tồn tại trong kho từ vựng. Bạn vẫn có thể lưu để cập nhật thêm nghĩa!
+              {exactDuplicateMatch && (() => {
+                // Từ (cùng từ loại) đã có thẻ: chỉ một dòng cảnh báo, xem chi tiết hoặc thêm thẻ có sẵn vào list đang chọn
+                const dup = exactDuplicateMatch;
+                const dupListIds = getVocabNoteListIds(dup);
+                const listLabel = (id) => {
+                  const rl = readingLists.find((r) => String(r.id) === String(id));
+                  return rl ? rl.code || rl.shortTitle || rl.title : null;
+                };
+                const dupListNames = dupListIds.map(listLabel).filter(Boolean);
+                const listsToLink = selectedReadingLists.filter((id) => !dupListIds.includes(id));
+
+                return (
+                  <div className="md:col-span-12 -mt-1.5 flex items-center gap-1.5 flex-wrap text-xs animate-in fade-in">
+                    <span className="material-symbols-outlined text-[16px] text-amber-600">warning</span>
+                    <span className="text-slate-700">
+                      Từ vựng đã được ghi chú
+                      {dupListNames.length > 0 ? ` trong ${dupListNames.join(', ')}` : ' trong All Vocabulary'}.
                     </span>
-                  </p>
-                </div>
-              )}
+                    {onViewExistingVocab && (
+                      <button
+                        type="button"
+                        onClick={() => onViewExistingVocab(dup)}
+                        className="font-bold text-slate-900 underline underline-offset-2 hover:text-crimson-primary"
+                      >
+                        Xem chi tiết
+                      </button>
+                    )}
+                    {!initialVocab && onLinkExistingToLists && listsToLink.length > 0 && (
+                      <>
+                        <span className="text-slate-300">·</span>
+                        <button
+                          type="button"
+                          onClick={() => onLinkExistingToLists(dup, listsToLink)}
+                          className="font-bold text-crimson-primary underline underline-offset-2 hover:text-crimson-dark"
+                        >
+                          Thêm vào list này
+                        </button>
+                      </>
+                    )}
+                  </div>
+                );
+              })()}
 
               {!exactDuplicateMatch && differentPosMatches.length > 0 && (
                 <div className="md:col-span-12 -mt-1.5 flex items-center animate-in fade-in">
@@ -1927,6 +2264,65 @@ export default function AddVocabModal({
                 </div>
               )}
 
+
+              {/* Field 3.5: Ảnh minh họa (chỉ lưu link, không lưu ảnh) */}
+              <div className="md:col-span-12 flex flex-col gap-1.5">
+                <label className="text-xs font-bold text-text-high-contrast flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <span>Ảnh minh họa</span>
+                    <span className="text-[11px] font-normal text-text-muted">
+                      (Tùy chọn - dán link ảnh từ Google Hình ảnh hoặc Google Drive)
+                    </span>
+                  </div>
+                </label>
+                <div className="flex items-start gap-3">
+                  <div className="relative flex-1">
+                    <span className="material-symbols-outlined absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-[18px]">
+                      image
+                    </span>
+                    <input
+                      type="url"
+                      value={imageUrl}
+                      onChange={(e) => {
+                        setImageUrl(e.target.value);
+                        setImagePreviewError(false);
+                      }}
+                      placeholder="https://... (link ảnh hoặc link chia sẻ Google Drive)"
+                      className="w-full h-11 pl-10 pr-9 bg-white rounded-xl text-xs font-medium text-text-high-contrast border border-slate-200 focus:border-crimson-primary focus:ring-4 focus:ring-crimson-primary/10 transition-all outline-none"
+                    />
+                    {imageUrl && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setImageUrl('');
+                          setImagePreviewError(false);
+                        }}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-0.5 cursor-pointer"
+                        title="Xóa link ảnh"
+                      >
+                        <span className="material-symbols-outlined text-[16px]">cancel</span>
+                      </button>
+                    )}
+                    {imageUrl.trim() && !toDisplayImageUrl(imageUrl) && (
+                      <p className="mt-1 px-1 text-[11px] text-crimson-primary">Link phải bắt đầu bằng http:// hoặc https://</p>
+                    )}
+                    {toDisplayImageUrl(imageUrl) && imagePreviewError && (
+                      <p className="mt-1 px-1 text-[11px] text-crimson-primary">
+                        Không tải được ảnh. Với Google Drive, hãy chia sẻ file ở chế độ &quot;Bất kỳ ai có đường liên kết&quot;.
+                      </p>
+                    )}
+                  </div>
+                  {toDisplayImageUrl(imageUrl) && !imagePreviewError && (
+                    <img
+                      src={toDisplayImageUrl(imageUrl)}
+                      alt="Xem trước ảnh minh họa"
+                      referrerPolicy="no-referrer"
+                      onError={() => setImagePreviewError(true)}
+                      className="w-20 h-11 rounded-xl object-cover border border-slate-200 shrink-0"
+                    />
+                  )}
+                </div>
+              </div>
 
               {/* Field 4: CORE / GENERAL MEANING OF THE WORD (Supports multiple general meanings) */}
               <div className="md:col-span-12 flex flex-col gap-2">
@@ -2040,7 +2436,7 @@ export default function AddVocabModal({
                                   ? 'bg-white text-slate-700 border-slate-300 hover:border-red-200 hover:text-crimson-primary'
                                   : 'bg-white hover:bg-slate-50 text-slate-600 hover:text-crimson-primary border-slate-200 hover:border-red-200'
                               }`}
-                              title="Thêm từ có nét nghĩa tương đương hoặc từ đồng nghĩa"
+                              title="Thêm từ có nghĩa tương đương hoặc từ đồng nghĩa"
                             >
                               <span className="material-symbols-outlined text-[17px] text-crimson-primary">
                                 sync_alt
@@ -2062,35 +2458,11 @@ export default function AddVocabModal({
                                   Chọn loại quan hệ từ vựng
                                 </div>
 
-                                {/* Option 1: Từ có nét nghĩa tương đương */}
-                                <button
-                                  type="button"
-                                  onClick={() => handleSelectSynonymType(idx, 'close_meaning')}
-                                  className="w-full px-3.5 py-2.5 text-left hover:bg-amber-50/70 flex items-start gap-2.5 transition-colors group cursor-pointer"
-                                >
-                                  <div className="w-7 h-7 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center shrink-0 mt-0.5 group-hover:scale-105 transition-transform">
-                                    <span className="material-symbols-outlined text-[16px]">compare_arrows</span>
-                                  </div>
-                                  <div className="flex-1 min-w-0">
-                                    <div className="text-xs font-bold text-slate-800 group-hover:text-amber-800 flex items-center gap-1.5">
-                                      <span>Từ có nét nghĩa tương đương</span>
-                                      {itemObj.showCloseMeanings && (
-                                        <span className="material-symbols-outlined text-amber-600 text-[14px]">
-                                          check
-                                        </span>
-                                      )}
-                                    </div>
-                                    <p className="text-[11px] text-slate-500 mt-0.5 leading-snug">
-                                      Nét nghĩa gần tương đồng (e.g. lease, hire, rent)
-                                    </p>
-                                  </div>
-                                </button>
-
                                 {/* Option 2: Từ đồng nghĩa */}
                                 <button
                                   type="button"
                                   onClick={() => handleSelectSynonymType(idx, 'synonym')}
-                                  className="w-full px-3.5 py-2.5 text-left hover:bg-teal-50/70 flex items-start gap-2.5 transition-colors group cursor-pointer border-t border-slate-100/80"
+                                  className="w-full px-3.5 py-2.5 text-left hover:bg-teal-50/70 flex items-start gap-2.5 transition-colors group cursor-pointer"
                                 >
                                   <div className="w-7 h-7 rounded-lg bg-teal-100 text-teal-700 flex items-center justify-center shrink-0 mt-0.5 group-hover:scale-105 transition-transform">
                                     <span className="material-symbols-outlined text-[16px]">sync_alt</span>
@@ -2106,6 +2478,30 @@ export default function AddVocabModal({
                                     </div>
                                     <p className="text-[11px] text-slate-500 mt-0.5 leading-snug">
                                       Từ đồng nghĩa hoàn toàn (Synonyms)
+                                    </p>
+                                  </div>
+                                </button>
+
+                                {/* Option 1: Từ có nghĩa tương đương */}
+                                <button
+                                  type="button"
+                                  onClick={() => handleSelectSynonymType(idx, 'close_meaning')}
+                                  className="w-full px-3.5 py-2.5 text-left hover:bg-amber-50/70 flex items-start gap-2.5 transition-colors group cursor-pointer border-t border-slate-100/80"
+                                >
+                                  <div className="w-7 h-7 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center shrink-0 mt-0.5 group-hover:scale-105 transition-transform">
+                                    <span className="text-[19px] leading-none font-bold" aria-hidden="true">≈</span>
+                                  </div>
+                                  <div className="flex-1 min-w-0">
+                                    <div className="text-xs font-bold text-slate-800 group-hover:text-amber-800 flex items-center gap-1.5">
+                                      <span>Từ có nghĩa tương đương</span>
+                                      {itemObj.showCloseMeanings && (
+                                        <span className="material-symbols-outlined text-amber-600 text-[14px]">
+                                          check
+                                        </span>
+                                      )}
+                                    </div>
+                                    <p className="text-[11px] text-slate-500 mt-0.5 leading-snug">
+                                      Nét nghĩa gần tương đồng (e.g. lease, hire, rent)
                                     </p>
                                   </div>
                                 </button>
@@ -2143,137 +2539,6 @@ export default function AddVocabModal({
                           })()}
                         </div>
 
-                        {/* Hàng 2: Input cho Từ có nét nghĩa tương đương (nếu được kích hoạt) */}
-                        {itemObj.showCloseMeanings && (() => {
-                          const currentTags = (itemObj.closeMeanings || '')
-                            .split(',')
-                            .map((s) => s.trim())
-                            .filter(Boolean);
-                          const inputKey = `${idx}-closeMeanings`;
-                          const inputValue = tagInputValues[inputKey] || '';
-
-                          return (
-                            <div className="flex items-start gap-2 pl-2 sm:pl-3 pt-2 border-t border-slate-200/70 animate-in fade-in slide-in-from-top-1 duration-150">
-                              <span className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-200/80 shrink-0 flex items-center gap-1.5 shadow-2xs mt-1">
-                                <span className="material-symbols-outlined text-[14px] text-amber-600">
-                                  compare_arrows
-                                </span>
-                                <span>Nét nghĩa tương đương</span>
-                              </span>
-                              <div className="relative flex-1" data-word-autocomplete>
-                                <div className="min-h-9 px-2.5 py-1 bg-white rounded-xl border border-amber-300/90 focus-within:border-amber-500 focus-within:ring-2 focus-within:ring-amber-500/10 transition-all flex flex-wrap items-center gap-1.5 shadow-2xs">
-                                  {/* Các thẻ viền vàng bao bọc từng từ đã chọn */}
-                                  {currentTags.map((tag, tIdx) => (
-                                    <span
-                                      key={tIdx}
-                                      className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg text-xs font-bold bg-white text-slate-800 border border-amber-300 shadow-2xs animate-in zoom-in-95 duration-150 shrink-0 group/tag"
-                                    >
-                                      <span className="material-symbols-outlined text-[13px] text-amber-600">
-                                        compare_arrows
-                                      </span>
-                                      <span>{tag}</span>
-                                      <button
-                                        type="button"
-                                        onClick={() => handleRemoveTag(idx, 'closeMeanings', tag)}
-                                        className="w-4 h-4 rounded-full flex items-center justify-center text-slate-400 hover:text-red-600 hover:bg-slate-100 transition-colors cursor-pointer"
-                                        title={`Xóa "${tag}"`}
-                                      >
-                                        <span className="material-symbols-outlined text-[12px]">close</span>
-                                      </button>
-                                    </span>
-                                  ))}
-
-                                  {/* Ô nhập từ để tìm gợi ý */}
-                                  <input
-                                    type="text"
-                                    value={inputValue}
-                                    onFocus={(e) => {
-                                      if (e.target.value.trim()) {
-                                        setActiveWordAutocomplete({ idx, field: 'closeMeanings', query: e.target.value.trim() });
-                                      }
-                                    }}
-                                    onChange={(e) => {
-                                      const val = e.target.value;
-                                      setTagInputValues((prev) => ({ ...prev, [inputKey]: val }));
-                                      setActiveWordAutocomplete({ idx, field: 'closeMeanings', query: val.trim() });
-                                    }}
-                                    onKeyDown={(e) => {
-                                      if (e.key === 'Enter' || e.key === ',') {
-                                        e.preventDefault();
-                                        if (inputValue.trim()) {
-                                          handleAddTag(idx, 'closeMeanings', inputValue.trim());
-                                        }
-                                      } else if (e.key === 'Backspace' && !inputValue && currentTags.length > 0) {
-                                        e.preventDefault();
-                                        handleRemoveTag(idx, 'closeMeanings', currentTags[currentTags.length - 1]);
-                                      } else if (e.key === 'Escape') {
-                                        setActiveWordAutocomplete({ idx: null, field: null, query: '' });
-                                      }
-                                    }}
-                                    placeholder={currentTags.length === 0 ? "e.g. lease, hire, rent (gõ để chọn gợi ý)..." : "+ Thêm từ khác..."}
-                                    className="flex-1 min-w-[120px] h-7 bg-transparent text-xs font-medium text-slate-800 placeholder-slate-400 outline-none"
-                                  />
-                                </div>
-
-                                {/* Dropdown gợi ý từ vựng khi gõ Nét nghĩa tương đương */}
-                                {activeWordAutocomplete.idx === idx &&
-                                  activeWordAutocomplete.field === 'closeMeanings' &&
-                                  getWordSuggestions(activeWordAutocomplete.query).length > 0 && (
-                                    <div className="absolute left-0 right-0 top-full mt-1.5 bg-white border border-amber-200/90 rounded-2xl shadow-xl z-50 overflow-hidden py-1.5 animate-in fade-in slide-in-from-top-1 duration-150">
-                                      <div className="px-3 py-1 text-[10px] font-bold text-amber-800 bg-amber-50/70 uppercase tracking-wider flex items-center justify-between border-b border-amber-100">
-                                        <span className="flex items-center gap-1">
-                                          <span className="material-symbols-outlined text-[13px] text-amber-600">
-                                            lightbulb
-                                          </span>
-                                          <span>Gợi ý từ sổ từ của bạn</span>
-                                        </span>
-                                        <span className="text-[10px] font-normal text-amber-600">
-                                          {getWordSuggestions(activeWordAutocomplete.query).length} từ khớp
-                                        </span>
-                                      </div>
-                                      <div className="max-h-48 overflow-y-auto divide-y divide-slate-50">
-                                        {getWordSuggestions(activeWordAutocomplete.query).map((sug) => (
-                                          <button
-                                            key={sug.id || sug.word}
-                                            type="button"
-                                            onMouseDown={(e) => {
-                                              e.preventDefault();
-                                              handleSelectWordSuggestion(idx, 'closeMeanings', sug.word);
-                                            }}
-                                            className="w-full text-left px-3 py-2 flex items-center justify-between hover:bg-amber-50/80 transition-colors cursor-pointer group"
-                                          >
-                                            <div className="flex items-center gap-2 min-w-0">
-                                              <span className="font-bold text-xs text-slate-800 group-hover:text-amber-800 transition-colors">
-                                                {sug.word}
-                                              </span>
-                                              <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-100/70 text-amber-800 border border-amber-200/80 uppercase">
-                                                {sug.pos || sug.forms?.[0]?.pos || 'v'}
-                                              </span>
-                                              <span className="text-[11px] text-slate-500 truncate max-w-[200px] sm:max-w-[280px]">
-                                                {(sug.meaning || sug.meanings?.[0] || sug.forms?.[0]?.meaning || '').split(';')[0]}
-                                              </span>
-                                            </div>
-                                            <span className="material-symbols-outlined text-[15px] text-amber-500 group-hover:text-amber-700 transition-colors shrink-0">
-                                              add_circle
-                                            </span>
-                                          </button>
-                                        ))}
-                                      </div>
-                                    </div>
-                                  )}
-                              </div>
-                              <button
-                                type="button"
-                                onClick={() => handleRemoveMeaningField(idx, 'close_meaning')}
-                                className="w-8 h-8 rounded-lg text-slate-400 hover:text-red-500 hover:bg-red-50 flex items-center justify-center transition-colors cursor-pointer shrink-0 mt-0.5"
-                                title="Đóng / Xóa mục nét nghĩa tương đương này"
-                              >
-                                <span className="material-symbols-outlined text-[16px]">close</span>
-                              </button>
-                            </div>
-                          );
-                        })()}
-
                         {/* Hàng 3: Input cho Từ đồng nghĩa hoàn toàn (nếu được kích hoạt) */}
                         {itemObj.showSynonyms && (() => {
                           const currentTags = (itemObj.synonyms || '')
@@ -2284,36 +2549,18 @@ export default function AddVocabModal({
                           const inputValue = tagInputValues[inputKey] || '';
 
                           return (
-                            <div className="flex items-start gap-2 pl-2 sm:pl-3 pt-2 border-t border-slate-200/70 animate-in fade-in slide-in-from-top-1 duration-150">
-                              <span className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-teal-50 text-teal-800 border border-teal-200/80 shrink-0 flex items-center gap-1.5 shadow-2xs mt-1">
+                            <div className="flex flex-col gap-2 pl-2 sm:pl-3 pt-2 border-t border-slate-200/70 animate-in fade-in slide-in-from-top-1 duration-150">
+<div className="flex items-center gap-2">
+                              <span className="h-9 w-44 px-3 rounded-xl text-xs font-bold bg-teal-50 text-teal-800 border border-teal-200/80 shrink-0 flex items-center justify-center gap-1.5 shadow-2xs">
                                 <span className="material-symbols-outlined text-[14px] text-teal-600">
                                   sync_alt
                                 </span>
                                 <span>Từ đồng nghĩa</span>
                               </span>
-                              <div className="relative flex-1" data-word-autocomplete>
-                                <div className="min-h-9 px-2.5 py-1 bg-white rounded-xl border border-teal-300/90 focus-within:border-teal-500 focus-within:ring-2 focus-within:ring-teal-500/10 outline-none transition-all flex flex-wrap items-center gap-1.5 shadow-2xs">
-                                  {/* Các thẻ viền xanh ngọc bao bọc từng từ đã chọn */}
-                                  {currentTags.map((tag, tIdx) => (
-                                    <span
-                                      key={tIdx}
-                                      className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg text-xs font-bold bg-white text-slate-800 border border-teal-300 shadow-2xs animate-in zoom-in-95 duration-150 shrink-0 group/tag"
-                                    >
-                                      <span className="material-symbols-outlined text-[13px] text-teal-600">
-                                        sync_alt
-                                      </span>
-                                      <span>{tag}</span>
-                                      <button
-                                        type="button"
-                                        onClick={() => handleRemoveTag(idx, 'synonyms', tag)}
-                                        className="w-4 h-4 rounded-full flex items-center justify-center text-slate-400 hover:text-red-600 hover:bg-slate-100 transition-colors cursor-pointer"
-                                        title={`Xóa "${tag}"`}
-                                      >
-                                        <span className="material-symbols-outlined text-[12px]">close</span>
-                                      </button>
-                                    </span>
-                                  ))}
-
+                              <div className="flex-1 min-w-0">
+<div className="relative" data-word-autocomplete>
+                                <div className="h-9 px-3 bg-white rounded-xl border border-teal-300/90 focus-within:border-teal-500 focus-within:ring-2 focus-within:ring-teal-500/10 outline-none transition-all flex items-center gap-2 shadow-2xs">
+<span className="material-symbols-outlined text-[17px] text-teal-500 shrink-0">search</span>
                                   {/* Ô nhập từ để tìm gợi ý */}
                                   <input
                                     type="text"
@@ -2328,21 +2575,23 @@ export default function AddVocabModal({
                                       setTagInputValues((prev) => ({ ...prev, [inputKey]: val }));
                                       setActiveWordAutocomplete({ idx, field: 'synonyms', query: val.trim() });
                                     }}
+                                    onBlur={() => {
+                                      if (inputValue.trim()) {
+                                        handleAddTag(idx, 'synonyms', inputValue.trim());
+                                      }
+                                    }}
                                     onKeyDown={(e) => {
                                       if (e.key === 'Enter' || e.key === ',') {
                                         e.preventDefault();
                                         if (inputValue.trim()) {
                                           handleAddTag(idx, 'synonyms', inputValue.trim());
                                         }
-                                      } else if (e.key === 'Backspace' && !inputValue && currentTags.length > 0) {
-                                        e.preventDefault();
-                                        handleRemoveTag(idx, 'synonyms', currentTags[currentTags.length - 1]);
                                       } else if (e.key === 'Escape') {
                                         setActiveWordAutocomplete({ idx: null, field: null, query: '' });
                                       }
                                     }}
-                                    placeholder={currentTags.length === 0 ? "e.g. charter, rental (gõ để chọn gợi ý)..." : "+ Thêm từ khác..."}
-                                    className="flex-1 min-w-[120px] h-7 bg-transparent text-xs font-medium text-slate-800 placeholder-slate-400 outline-none"
+                                    placeholder="Tìm từ trong kho hoặc nhập từ mới rồi nhấn Enter..."
+                                    className="flex-1 min-w-0 h-7 bg-transparent text-xs font-medium text-slate-800 placeholder-slate-400 outline-none"
                                   />
                                 </div>
 
@@ -2393,22 +2642,193 @@ export default function AddVocabModal({
                                     </div>
                                   )}
                               </div>
+
+</div>
+
                               <button
                                 type="button"
                                 onClick={() => handleRemoveMeaningField(idx, 'synonym')}
-                                className="w-8 h-8 rounded-lg text-slate-400 hover:text-red-500 hover:bg-red-50 flex items-center justify-center transition-colors cursor-pointer shrink-0 mt-0.5"
+                                className="w-8 h-8 rounded-lg text-slate-400 hover:text-red-500 hover:bg-red-50 flex items-center justify-center transition-colors cursor-pointer shrink-0"
                                 title="Đóng / Xóa mục từ đồng nghĩa này"
                               >
                                 <span className="material-symbols-outlined text-[16px]">close</span>
                               </button>
+</div>
+{currentTags.length > 0 && (
+<div className="flex flex-wrap items-center gap-2">
+{/* Các thẻ viền xanh ngọc bao bọc từng từ đã chọn */}
+                                  {currentTags.map((tag, tIdx) => (
+                                    <span
+                                      key={tIdx}
+                                      className="inline-flex items-center gap-2 h-9 pl-3.5 pr-2 rounded-xl text-[13px] font-semibold bg-white text-slate-800 border border-slate-200 shadow-xs animate-in zoom-in-95 duration-150 shrink-0 group/tag"
+                                    >
+                                      {renderTagWord(tag)}
+                                      {renderNewWordBadge('synonyms', tag)}
+                                      <button
+                                        type="button"
+                                        onClick={() => handleRemoveTag(idx, 'synonyms', tag)}
+                                        className="w-6 h-6 rounded-lg flex items-center justify-center text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
+                                        title={`Xóa "${tag}"`}
+                                      >
+                                        <span className="material-symbols-outlined text-[15px]">close</span>
+                                      </button>
+                                    </span>
+                                  ))}
+</div>
+)}
+{currentTags.some((t) => !isWordInStore(t) && t.toLowerCase() !== word.trim().toLowerCase()) && (
+<p className="px-1 text-[11px] text-slate-400">Từ có nhãn từ loại chưa có trong kho, thẻ mới sẽ được tạo khi lưu.</p>
+)}
                             </div>
                           );
                         })()}
 
-                        {/* Hàng: Ô nhập Ví dụ & Ghi chú cho nét nghĩa này */}
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2 border-t border-slate-200/60">
-                          {/* Cột 1: Ví dụ cho nét nghĩa */}
-                          <div className="flex flex-col gap-1">
+                        {/* Hàng 2: Input cho Từ có nghĩa tương đương (nếu được kích hoạt) */}
+                        {itemObj.showCloseMeanings && (() => {
+                          const currentTags = (itemObj.closeMeanings || '')
+                            .split(',')
+                            .map((s) => s.trim())
+                            .filter(Boolean);
+                          const inputKey = `${idx}-closeMeanings`;
+                          const inputValue = tagInputValues[inputKey] || '';
+
+                          return (
+                            <div className="flex flex-col gap-2 pl-2 sm:pl-3 pt-2 border-t border-slate-200/70 animate-in fade-in slide-in-from-top-1 duration-150">
+<div className="flex items-center gap-2">
+                              <span className="h-9 w-44 px-3 rounded-xl text-xs font-bold bg-amber-50 text-amber-800 border border-amber-200/80 shrink-0 flex items-center justify-center gap-1.5 shadow-2xs">
+                                <span className="text-[17px] text-amber-600 leading-none font-bold" aria-hidden="true">≈</span>
+                                <span>Nghĩa tương đương</span>
+                              </span>
+                              <div className="flex-1 min-w-0">
+<div className="relative" data-word-autocomplete>
+                                <div className="h-9 px-3 bg-white rounded-xl border border-amber-300/90 focus-within:border-amber-500 focus-within:ring-2 focus-within:ring-amber-500/10 transition-all flex items-center gap-2 shadow-2xs">
+<span className="material-symbols-outlined text-[17px] text-amber-500 shrink-0">search</span>
+                                  {/* Ô nhập từ để tìm gợi ý */}
+                                  <input
+                                    type="text"
+                                    value={inputValue}
+                                    onFocus={(e) => {
+                                      if (e.target.value.trim()) {
+                                        setActiveWordAutocomplete({ idx, field: 'closeMeanings', query: e.target.value.trim() });
+                                      }
+                                    }}
+                                    onChange={(e) => {
+                                      const val = e.target.value;
+                                      setTagInputValues((prev) => ({ ...prev, [inputKey]: val }));
+                                      setActiveWordAutocomplete({ idx, field: 'closeMeanings', query: val.trim() });
+                                    }}
+                                    onBlur={() => {
+                                      if (inputValue.trim()) {
+                                        handleAddTag(idx, 'closeMeanings', inputValue.trim());
+                                      }
+                                    }}
+                                    onKeyDown={(e) => {
+                                      if (e.key === 'Enter' || e.key === ',') {
+                                        e.preventDefault();
+                                        if (inputValue.trim()) {
+                                          handleAddTag(idx, 'closeMeanings', inputValue.trim());
+                                        }
+                                      } else if (e.key === 'Escape') {
+                                        setActiveWordAutocomplete({ idx: null, field: null, query: '' });
+                                      }
+                                    }}
+                                    placeholder="Tìm từ trong kho hoặc nhập từ mới rồi nhấn Enter..."
+                                    className="flex-1 min-w-0 h-7 bg-transparent text-xs font-medium text-slate-800 placeholder-slate-400 outline-none"
+                                  />
+                                </div>
+
+                                {/* Dropdown gợi ý từ vựng khi gõ Nghĩa tương đương */}
+                                {activeWordAutocomplete.idx === idx &&
+                                  activeWordAutocomplete.field === 'closeMeanings' &&
+                                  getWordSuggestions(activeWordAutocomplete.query).length > 0 && (
+                                    <div className="absolute left-0 right-0 top-full mt-1.5 bg-white border border-amber-200/90 rounded-2xl shadow-xl z-50 overflow-hidden py-1.5 animate-in fade-in slide-in-from-top-1 duration-150">
+                                      <div className="px-3 py-1 text-[10px] font-bold text-amber-800 bg-amber-50/70 uppercase tracking-wider flex items-center justify-between border-b border-amber-100">
+                                        <span className="flex items-center gap-1">
+                                          <span className="material-symbols-outlined text-[13px] text-amber-600">
+                                            lightbulb
+                                          </span>
+                                          <span>Gợi ý từ sổ từ của bạn</span>
+                                        </span>
+                                        <span className="text-[10px] font-normal text-amber-600">
+                                          {getWordSuggestions(activeWordAutocomplete.query).length} từ khớp
+                                        </span>
+                                      </div>
+                                      <div className="max-h-48 overflow-y-auto divide-y divide-slate-50">
+                                        {getWordSuggestions(activeWordAutocomplete.query).map((sug) => (
+                                          <button
+                                            key={sug.id || sug.word}
+                                            type="button"
+                                            onMouseDown={(e) => {
+                                              e.preventDefault();
+                                              handleSelectWordSuggestion(idx, 'closeMeanings', sug.word);
+                                            }}
+                                            className="w-full text-left px-3 py-2 flex items-center justify-between hover:bg-amber-50/80 transition-colors cursor-pointer group"
+                                          >
+                                            <div className="flex items-center gap-2 min-w-0">
+                                              <span className="font-bold text-xs text-slate-800 group-hover:text-amber-800 transition-colors">
+                                                {sug.word}
+                                              </span>
+                                              <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-100/70 text-amber-800 border border-amber-200/80 uppercase">
+                                                {sug.pos || sug.forms?.[0]?.pos || 'v'}
+                                              </span>
+                                              <span className="text-[11px] text-slate-500 truncate max-w-[200px] sm:max-w-[280px]">
+                                                {(sug.meaning || sug.meanings?.[0] || sug.forms?.[0]?.meaning || '').split(';')[0]}
+                                              </span>
+                                            </div>
+                                            <span className="material-symbols-outlined text-[15px] text-amber-500 group-hover:text-amber-700 transition-colors shrink-0">
+                                              add_circle
+                                            </span>
+                                          </button>
+                                        ))}
+                                      </div>
+                                    </div>
+                                  )}
+                              </div>
+
+</div>
+
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveMeaningField(idx, 'close_meaning')}
+                                className="w-8 h-8 rounded-lg text-slate-400 hover:text-red-500 hover:bg-red-50 flex items-center justify-center transition-colors cursor-pointer shrink-0"
+                                title="Đóng / Xóa mục nghĩa tương đương này"
+                              >
+                                <span className="material-symbols-outlined text-[16px]">close</span>
+                              </button>
+</div>
+{currentTags.length > 0 && (
+<div className="flex flex-wrap items-center gap-2">
+{/* Các thẻ viền vàng bao bọc từng từ đã chọn */}
+                                  {currentTags.map((tag, tIdx) => (
+                                    <span
+                                      key={tIdx}
+                                      className="inline-flex items-center gap-2 h-9 pl-3.5 pr-2 rounded-xl text-[13px] font-semibold bg-white text-slate-800 border border-slate-200 shadow-xs animate-in zoom-in-95 duration-150 shrink-0 group/tag"
+                                    >
+                                      {renderTagWord(tag)}
+                                      {renderNewWordBadge('closeMeanings', tag)}
+                                      <button
+                                        type="button"
+                                        onClick={() => handleRemoveTag(idx, 'closeMeanings', tag)}
+                                        className="w-6 h-6 rounded-lg flex items-center justify-center text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
+                                        title={`Xóa "${tag}"`}
+                                      >
+                                        <span className="material-symbols-outlined text-[15px]">close</span>
+                                      </button>
+                                    </span>
+                                  ))}
+</div>
+)}
+{currentTags.some((t) => !isWordInStore(t) && t.toLowerCase() !== word.trim().toLowerCase()) && (
+<p className="px-1 text-[11px] text-slate-400">Từ có nhãn từ loại chưa có trong kho, thẻ mới sẽ được tạo khi lưu.</p>
+)}
+                            </div>
+                          );
+                        })()}
+
+                        {/* Ví dụ (hàng trên) & Ghi chú (hàng dưới) cho nét nghĩa này */}
+                        <div className="flex flex-col gap-3 pt-2 border-t border-slate-200/60">
+                          {/* Cột 1: Các ví dụ cho nét nghĩa */}
+                          <div className="flex flex-col gap-1.5">
                             <div className="flex items-center justify-between">
                               <label className="text-[11px] font-bold text-slate-600 flex items-center gap-1.5">
                                 <span className="material-symbols-outlined text-[15px] text-teal-600">
@@ -2418,33 +2838,52 @@ export default function AddVocabModal({
                               </label>
                               <span className="text-[10px] text-slate-400 font-normal">Tùy chọn</span>
                             </div>
-                            <div className="relative">
-                              <input
-                                type="text"
-                                value={itemObj.example || ''}
-                                onChange={(e) => handleUpdateMeaningExample(idx, e.target.value)}
-                                placeholder={
-                                  idx === 0
-                                    ? 'e.g. They decided to hire a new marketing manager.'
-                                    : `Nhập ví dụ minh họa cho nét nghĩa #${idx + 1}...`
-                                }
-                                className="w-full h-10 pl-3 pr-8 bg-white hover:bg-white focus:bg-white rounded-xl text-xs font-medium text-text-high-contrast border border-slate-200 focus:border-crimson-primary focus:ring-3 focus:ring-crimson-primary/10 transition-all outline-none"
-                              />
-                              {itemObj.example && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleUpdateMeaningExample(idx, '')}
-                                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-0.5 cursor-pointer"
-                                  title="Xóa ví dụ"
-                                >
-                                  <span className="material-symbols-outlined text-[14px]">cancel</span>
-                                </button>
-                              )}
-                            </div>
+                            {getTextList(itemObj, 'exampleList', 'example').map((text, tIdx, list) => (
+                              <div key={tIdx} className="relative">
+                                <input
+                                  type="text"
+                                  value={text}
+                                  onChange={(e) => {
+                                    const val = e.target.value;
+                                    updateMeaningTextList(idx, 'exampleList', 'example', (l) => l.map((t, i) => (i === tIdx ? val : t)));
+                                  }}
+                                  placeholder={
+                                    tIdx > 0
+                                      ? `Ví dụ cho nét nghĩa thứ ${tIdx + 1}...`
+                                      : idx === 0
+                                      ? 'e.g. They decided to hire a new marketing manager.'
+                                      : `Nhập ví dụ minh họa cho nét nghĩa #${idx + 1}...`
+                                  }
+                                  className="w-full h-10 pl-3 pr-8 bg-white hover:bg-white focus:bg-white rounded-xl text-xs font-medium text-text-high-contrast border border-slate-200 focus:border-crimson-primary focus:ring-3 focus:ring-crimson-primary/10 transition-all outline-none"
+                                />
+                                {(text || list.length > 1) && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      updateMeaningTextList(idx, 'exampleList', 'example', (l) =>
+                                        l.length > 1 ? l.filter((_, i) => i !== tIdx) : ['']
+                                      )
+                                    }
+                                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-0.5 cursor-pointer"
+                                    title={list.length > 1 ? 'Xóa ví dụ này' : 'Xóa nội dung'}
+                                  >
+                                    <span className="material-symbols-outlined text-[14px]">cancel</span>
+                                  </button>
+                                )}
+                              </div>
+                            ))}
+                            <button
+                              type="button"
+                              onClick={() => updateMeaningTextList(idx, 'exampleList', 'example', (l) => [...l, ''])}
+                              className="self-start inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[11px] font-semibold text-slate-500 hover:text-crimson-primary hover:bg-red-50 transition-colors cursor-pointer"
+                            >
+                              <span className="material-symbols-outlined text-[14px]">add</span>
+                              <span>Thêm ví dụ</span>
+                            </button>
                           </div>
 
-                          {/* Cột 2: Ghi chú cho nét nghĩa */}
-                          <div className="flex flex-col gap-1">
+                          {/* Cột 2: Các ghi chú cho nét nghĩa */}
+                          <div className="flex flex-col gap-1.5">
                             <div className="flex items-center justify-between">
                               <label className="text-[11px] font-bold text-slate-600 flex items-center gap-1.5">
                                 <span className="material-symbols-outlined text-[15px] text-amber-600">
@@ -2454,29 +2893,48 @@ export default function AddVocabModal({
                               </label>
                               <span className="text-[10px] text-slate-400 font-normal">Tùy chọn</span>
                             </div>
-                            <div className="relative">
-                              <input
-                                type="text"
-                                value={itemObj.note || ''}
-                                onChange={(e) => handleUpdateMeaningNote(idx, e.target.value)}
-                                placeholder={
-                                  idx === 0
-                                    ? 'e.g. Thuê người làm việc ngắn hạn, trả lương...'
-                                    : `Nhập ghi chú cách dùng cho nét nghĩa #${idx + 1}...`
-                                }
-                                className="w-full h-10 pl-3 pr-8 bg-white hover:bg-white focus:bg-white rounded-xl text-xs font-medium text-text-high-contrast border border-slate-200 focus:border-crimson-primary focus:ring-3 focus:ring-crimson-primary/10 transition-all outline-none"
-                              />
-                              {itemObj.note && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleUpdateMeaningNote(idx, '')}
-                                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-0.5 cursor-pointer"
-                                  title="Xóa ghi chú"
-                                >
-                                  <span className="material-symbols-outlined text-[14px]">cancel</span>
-                                </button>
-                              )}
-                            </div>
+                            {getTextList(itemObj, 'noteList', 'note').map((text, tIdx, list) => (
+                              <div key={tIdx} className="relative">
+                                <input
+                                  type="text"
+                                  value={text}
+                                  onChange={(e) => {
+                                    const val = e.target.value;
+                                    updateMeaningTextList(idx, 'noteList', 'note', (l) => l.map((t, i) => (i === tIdx ? val : t)));
+                                  }}
+                                  placeholder={
+                                    tIdx > 0
+                                      ? `Ghi chú thứ ${tIdx + 1}...`
+                                      : idx === 0
+                                      ? 'e.g. Thuê người làm việc ngắn hạn, trả lương...'
+                                      : `Nhập ghi chú cách dùng cho nét nghĩa #${idx + 1}...`
+                                  }
+                                  className="w-full h-10 pl-3 pr-8 bg-white hover:bg-white focus:bg-white rounded-xl text-xs font-medium text-text-high-contrast border border-slate-200 focus:border-crimson-primary focus:ring-3 focus:ring-crimson-primary/10 transition-all outline-none"
+                                />
+                                {(text || list.length > 1) && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      updateMeaningTextList(idx, 'noteList', 'note', (l) =>
+                                        l.length > 1 ? l.filter((_, i) => i !== tIdx) : ['']
+                                      )
+                                    }
+                                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-0.5 cursor-pointer"
+                                    title={list.length > 1 ? 'Xóa ghi chú này' : 'Xóa nội dung'}
+                                  >
+                                    <span className="material-symbols-outlined text-[14px]">cancel</span>
+                                  </button>
+                                )}
+                              </div>
+                            ))}
+                            <button
+                              type="button"
+                              onClick={() => updateMeaningTextList(idx, 'noteList', 'note', (l) => [...l, ''])}
+                              className="self-start inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[11px] font-semibold text-slate-500 hover:text-crimson-primary hover:bg-red-50 transition-colors cursor-pointer"
+                            >
+                              <span className="material-symbols-outlined text-[14px]">add</span>
+                              <span>Thêm ghi chú</span>
+                            </button>
                           </div>
                         </div>
                       </div>
@@ -2484,205 +2942,136 @@ export default function AddVocabModal({
                   })}
                 </div>
               </div>
-              {/* Field 5: Reading Note List Dropdown */}
+              {/* Field 5: Danh sách bài đọc (chọn được nhiều danh sách) */}
               <div className="md:col-span-6 flex flex-col gap-1.5 relative" ref={readingListDropdownRef}>
                 <label className="text-xs font-bold text-text-high-contrast flex items-center justify-between">
-                  <span>Gán vào thẻ List bài đọc</span>
-                  {(() => {
-                    const matched = readingLists.find((r) => String(r.id) === String(selectedReadingList));
-                    return matched?.code ? (
-                      <span className="text-[11px] font-semibold text-crimson-primary">
-                        {matched.code}
-                      </span>
-                    ) : (
-                      <span className="text-[11px] font-normal text-slate-400">Không bắt buộc</span>
-                    );
-                  })()}
+                  <span>Gán vào danh sách bài đọc</span>
+                  <span className="text-[11px] font-normal text-slate-400">
+                    {selectedReadingLists.length > 0 ? `Đã chọn ${selectedReadingLists.length}` : 'Không bắt buộc, chọn được nhiều'}
+                  </span>
                 </label>
 
-                {/* Dropdown Trigger Button */}
                 <button
                   type="button"
                   onClick={() => setIsReadingListDropdownOpen((prev) => !prev)}
-                  className={`w-full min-h-[46px] px-3.5 py-1.5 bg-slate-50/70 hover:bg-white focus:bg-white rounded-xl text-xs font-medium text-text-body border transition-all outline-none flex items-center justify-between gap-2 text-left cursor-pointer ${
+                  className={`w-full min-h-[46px] px-3.5 py-1.5 bg-white rounded-xl text-xs font-medium text-text-body border transition-all outline-none flex items-center justify-between gap-2 text-left cursor-pointer ${
                     isReadingListDropdownOpen
-                      ? 'border-crimson-primary ring-4 ring-crimson-primary/10 bg-white'
+                      ? 'border-crimson-primary ring-4 ring-crimson-primary/10'
                       : 'border-slate-200 hover:border-slate-300'
                   }`}
                 >
-                  <div className="flex items-center gap-1.5 overflow-hidden flex-1">
-                    {(() => {
-                      const matched = readingLists.find((r) => String(r.id) === String(selectedReadingList));
-                      if (!matched) {
+                  <div className="flex items-center gap-1.5 flex-wrap flex-1 min-w-0">
+                    {selectedReadingLists.length === 0 ? (
+                      <span className="text-slate-400 text-xs truncate">Chưa gán vào danh sách nào</span>
+                    ) : (
+                      selectedReadingLists.map((id) => {
+                        const rl = readingLists.find((r) => String(r.id) === id);
+                        const code = rl?.code || rl?.shortTitle || rl?.title || 'Danh sách';
                         return (
-                          <span className="text-slate-400 text-xs truncate italic">
-                            -- Không gán vào list bài đọc (Để trống) --
+                          <span
+                            key={id}
+                            className="inline-flex items-center gap-1 pl-2 pr-1 py-0.5 rounded-md border border-slate-300 bg-white text-[11px] font-bold text-slate-800"
+                            title={rl?.title || code}
+                          >
+                            {code}
+                            <span
+                              role="button"
+                              tabIndex={0}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                toggleReadingList(id);
+                              }}
+                              className="w-4 h-4 rounded flex items-center justify-center text-slate-400 hover:text-crimson-primary"
+                              title={`Bỏ khỏi ${code}`}
+                            >
+                              <span className="material-symbols-outlined text-[13px]">close</span>
+                            </span>
                           </span>
                         );
-                      }
-                      return (
-                        <>
-                          <span className="px-2 py-0.5 rounded-md bg-surface-crimson-subtle text-crimson-primary border border-border-crimson-tint text-[11px] font-bold shrink-0">
-                            {matched.code || matched.shortTitle || 'LIST'}
-                          </span>
-                          <span className="truncate text-xs font-semibold text-text-high-contrast">
-                            {matched.title || matched.shortTitle || matched.code}
-                          </span>
-                        </>
-                      );
-                    })()}
-                  </div>
-                  <div className="flex items-center gap-1 shrink-0">
-                    {selectedReadingList && (
-                      <span
-                        role="button"
-                        tabIndex={0}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setSelectedReadingList('');
-                        }}
-                        title="Bỏ chọn list bài đọc (Để trống)"
-                        className="w-5 h-5 rounded flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer mr-0.5"
-                      >
-                        <span className="material-symbols-outlined text-[15px]">close</span>
-                      </span>
+                      })
                     )}
-                    <span
-                      className={`material-symbols-outlined text-slate-400 text-[20px] transition-transform duration-200 shrink-0 ${
-                        isReadingListDropdownOpen ? 'rotate-180 text-crimson-primary' : ''
-                      }`}
-                    >
-                      expand_more
-                    </span>
                   </div>
+                  <span
+                    className={`material-symbols-outlined text-slate-400 text-[20px] transition-transform duration-200 shrink-0 ${
+                      isReadingListDropdownOpen ? 'rotate-180 text-crimson-primary' : ''
+                    }`}
+                  >
+                    expand_more
+                  </span>
                 </button>
 
-                {/* Dropdown Popover */}
                 {isReadingListDropdownOpen && (
-                  <div className="absolute top-full left-0 right-0 mt-1.5 z-40 bg-white rounded-xl shadow-[0_12px_28px_rgba(0,0,0,0.12)] border border-slate-200/90 py-1.5 max-h-64 overflow-y-auto animate-in fade-in zoom-in-95 duration-100">
+                  <div className="absolute top-full left-0 right-0 mt-1.5 z-40 bg-white rounded-xl shadow-[0_12px_28px_rgba(0,0,0,0.12)] border border-slate-200 max-h-72 overflow-y-auto py-1">
                     <div className="px-3.5 py-1.5 border-b border-slate-100 flex items-center justify-between text-[11px] font-semibold text-slate-400">
-                      <span>Chọn bài đọc tương ứng</span>
-                      {onOpenAddReadingListModal && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setIsReadingListDropdownOpen(false);
-                            onOpenAddReadingListModal();
-                          }}
-                          className="text-crimson-primary hover:underline font-bold"
-                        >
-                          + Tạo list mới
-                        </button>
-                      )}
+                      <span>Chọn một hoặc nhiều danh sách</span>
+                      <div className="flex items-center gap-3">
+                        {selectedReadingLists.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setSelectedReadingLists([])}
+                            className="text-slate-500 hover:text-slate-900 font-bold"
+                          >
+                            Bỏ chọn tất cả
+                          </button>
+                        )}
+                        {onOpenAddReadingListModal && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setIsReadingListDropdownOpen(false);
+                              onOpenAddReadingListModal();
+                            }}
+                            className="text-crimson-primary hover:underline font-bold"
+                          >
+                            + Tạo list mới
+                          </button>
+                        )}
+                      </div>
                     </div>
-                    <div className="divide-y divide-slate-50">
-                      {/* Tùy chọn để trống (Không gán vào list bài đọc nào) */}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSelectedReadingList('');
-                          setIsReadingListDropdownOpen(false);
-                        }}
-                        className={`w-full px-3.5 py-2.5 flex items-center justify-between gap-3 text-left transition-colors text-xs select-none border-b border-slate-100 ${
-                          !selectedReadingList
-                            ? 'bg-surface-crimson-subtle/80 text-crimson-primary font-bold'
-                            : 'hover:bg-slate-50 text-slate-500'
-                        }`}
-                      >
-                        <div className="flex items-center gap-2.5 overflow-hidden flex-1">
-                          <span
-                            className={`w-4 h-4 rounded-full flex items-center justify-center shrink-0 ${
-                              !selectedReadingList
-                                ? 'bg-crimson-primary text-white'
-                                : 'border border-slate-300'
+
+                    {readingLists.length === 0 ? (
+                      <div className="p-3 text-center text-xs text-text-muted">Chưa có danh sách bài đọc nào.</div>
+                    ) : (
+                      readingLists.map((rl) => {
+                        const isSelected = selectedReadingLists.includes(String(rl.id));
+                        const code = rl.code || rl.shortTitle || 'LIST';
+                        const title = rl.title || rl.fullTitle || '';
+                        return (
+                          <button
+                            key={rl.id}
+                            type="button"
+                            onClick={() => toggleReadingList(rl.id)}
+                            className={`w-full px-3.5 py-2 flex items-center justify-between gap-3 text-left transition-colors text-xs select-none ${
+                              isSelected ? 'bg-slate-50 text-slate-900' : 'hover:bg-slate-50 text-slate-700'
                             }`}
                           >
-                            {!selectedReadingList && (
-                              <span className="material-symbols-outlined text-[12px]">check</span>
-                            )}
-                          </span>
-                          <span className="italic text-xs">
-                            -- Không gán vào list bài đọc (Để trống) --
-                          </span>
-                        </div>
-                        <span className="text-[10px] text-slate-400 font-normal">
-                          Không thuộc list
-                        </span>
-                      </button>
-
-                      {readingLists.length === 0 ? (
-                        <div className="p-3 text-center text-xs text-text-muted">
-                          <p>Chưa có danh sách bài đọc nào.</p>
-                          {onOpenAddReadingListModal && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setIsReadingListDropdownOpen(false);
-                                onOpenAddReadingListModal();
-                              }}
-                              className="mt-1 text-crimson-primary font-bold hover:underline"
-                            >
-                              + Bấm vào đây để tạo
-                            </button>
-                          )}
-                        </div>
-                      ) : (
-                        readingLists.map((rl) => {
-                          const isSelected = String(rl.id) === String(selectedReadingList);
-                          const code = rl.code || rl.shortTitle || 'LIST';
-                          const title = rl.title || rl.fullTitle || '';
-                          return (
-                            <button
-                              key={rl.id}
-                              type="button"
-                              onClick={() => {
-                                setSelectedReadingList(rl.id);
-                                setIsReadingListDropdownOpen(false);
-                              }}
-                              className={`w-full px-3.5 py-2.5 flex items-center justify-between gap-3 text-left transition-colors text-xs select-none ${
-                                isSelected
-                                  ? 'bg-surface-crimson-subtle/80 text-crimson-primary font-semibold'
-                                  : 'hover:bg-slate-50 text-slate-700'
-                              }`}
-                            >
-                              <div className="flex items-center gap-2.5 overflow-hidden flex-1">
-                                <span
-                                  className={`w-4 h-4 rounded-full flex items-center justify-center shrink-0 ${
-                                    isSelected
-                                      ? 'bg-crimson-primary text-white'
-                                      : 'border border-slate-300'
-                                  }`}
-                                >
-                                  {isSelected && (
-                                    <span className="material-symbols-outlined text-[12px]">check</span>
+                            <div className="flex items-center gap-2.5 overflow-hidden flex-1">
+                              <span
+                                className={`w-4 h-4 rounded flex items-center justify-center shrink-0 border ${
+                                  isSelected ? 'bg-crimson-primary border-crimson-primary text-white' : 'border-slate-300 bg-white'
+                                }`}
+                              >
+                                {isSelected && <span className="material-symbols-outlined text-[12px]">check</span>}
+                              </span>
+                              <div className="flex flex-col overflow-hidden">
+                                <div className="flex items-center gap-1.5 truncate">
+                                  {rl.folderCode && (
+                                    <span className="text-[10px] font-bold text-slate-500 shrink-0">{rl.folderCode} /</span>
                                   )}
-                                </span>
-                                <div className="flex flex-col overflow-hidden">
-                                  <div className="flex items-center gap-1.5 truncate">
-                                    {rl.folderCode && (
-                                      <span className="text-[10px] text-amber-800 font-bold bg-yellow-400/25 px-1.5 py-0.5 rounded border border-yellow-300 shrink-0">
-                                        {rl.folderCode}
-                                      </span>
-                                    )}
-                                    <span className="font-bold text-xs truncate">{code}</span>
-                                  </div>
-                                  {title && title !== code && (
-                                    <span className="text-[11px] text-slate-400 truncate">
-                                      {title}
-                                    </span>
-                                  )}
+                                  <span className="font-bold text-xs truncate">{code}</span>
                                 </div>
+                                {title && title !== code && (
+                                  <span className="text-[11px] text-slate-400 truncate">{title}</span>
+                                )}
                               </div>
-                              {rl.count !== undefined && (
-                                <span className="text-[10px] text-slate-400 bg-slate-100 px-2 py-0.5 rounded-full font-normal shrink-0">
-                                  {rl.count} từ
-                                </span>
-                              )}
-                            </button>
-                          );
-                        })
-                      )}
-                    </div>
+                            </div>
+                            {rl.count !== undefined && (
+                              <span className="text-[10px] text-slate-400 font-normal shrink-0">{rl.count} từ</span>
+                            )}
+                          </button>
+                        );
+                      })
+                    )}
                   </div>
                 )}
               </div>
@@ -3018,6 +3407,7 @@ export default function AddVocabModal({
                   </div>
                 )}
               </div>
+
 
             </div>
           </div>
@@ -3846,7 +4236,7 @@ export default function AddVocabModal({
               className="px-6 py-2.5 rounded-xl bg-gradient-to-r from-crimson-dark to-crimson-primary hover:brightness-105 active:scale-[0.98] text-white text-xs font-bold shadow-md shadow-crimson-primary/20 transition-all flex items-center gap-1.5"
             >
               <span className="material-symbols-outlined text-[18px]">check</span>
-              <span>{initialVocab ? 'Cập Nhật Thay Đổi' : exactDuplicateMatch ? 'Cập Nhật Thêm Nghĩa' : 'Lưu Từ Vựng'}</span>
+              <span>{initialVocab ? 'Cập Nhật Thay Đổi' : 'Lưu Từ Vựng'}</span>
             </button>
           </div>
 

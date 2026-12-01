@@ -28,8 +28,35 @@ export default function AuthBanner({
       style={style}
       className={`relative w-full h-full min-h-[520px] bg-gradient-to-b from-[#E31E24] to-[#B91C1C] p-8 lg:p-12 xl:p-14 flex flex-col justify-between overflow-hidden text-white select-none ${className}`}
     >
-      {/* Background Decorative Soft Light */}
+      {/* Background Decorative Soft Light & 2D Starfield Glints */}
       <div className="absolute -top-24 -right-24 w-80 h-80 rounded-full bg-white/10 blur-2xl pointer-events-none" />
+      <svg
+        className="pointer-events-none absolute inset-0 w-full h-full opacity-55"
+        viewBox="0 0 600 800"
+        fill="none"
+        aria-hidden="true"
+      >
+        <circle cx="92" cy="142" r="2.2" fill="#FFFFFF" className="animate-star-twinkle" />
+        <circle cx="515" cy="188" r="2.8" fill="#FDE68A" className="animate-star-twinkle" style={{ animationDelay: '0.8s' }} />
+        <circle cx="144" cy="340" r="1.8" fill="#FECACA" className="animate-star-twinkle" style={{ animationDelay: '1.4s' }} />
+        <circle cx="486" cy="435" r="2.2" fill="#FFFFFF" className="animate-star-twinkle" style={{ animationDelay: '0.4s' }} />
+        <circle cx="98" cy="610" r="2.5" fill="#FDE68A" className="animate-star-twinkle" style={{ animationDelay: '1.9s' }} />
+        <circle cx="525" cy="645" r="1.9" fill="#FFFFFF" className="animate-star-twinkle" style={{ animationDelay: '1.1s' }} />
+        <path
+          d="M470 262 L473 271 L482 274 L473 277 L470 286 L467 277 L458 274 L467 271 Z"
+          fill="#FFFFFF"
+          opacity="0.75"
+          className="animate-star-twinkle"
+          style={{ animationDelay: '0.5s' }}
+        />
+        <path
+          d="M116 490 L118.5 497 L125.5 499.5 L118.5 502 L116 509 L113.5 502 L106.5 499.5 L113.5 497 Z"
+          fill="#FDE68A"
+          opacity="0.8"
+          className="animate-star-twinkle"
+          style={{ animationDelay: '1.6s' }}
+        />
+      </svg>
 
       {/* Top Banner Text */}
       <div className="relative z-10 max-w-2xl mx-auto text-center pt-2 px-2">
@@ -62,12 +89,11 @@ export default function AuthBanner({
         >
           <img
             src={astronautImg}
+            data-auth-astronaut="true"
             alt="LexiconVocab Mascot 3D - Bấm để quay về trang chủ"
-            className="w-52 sm:w-64 lg:w-80 xl:w-[340px] max-h-[380px] lg:max-h-[440px] xl:max-h-[480px] object-contain transition-transform duration-300 group-hover:-translate-y-1.5"
+            className="w-52 sm:w-64 lg:w-80 xl:w-[340px] max-h-[380px] lg:max-h-[440px] xl:max-h-[480px] object-contain animate-astronaut-float"
             style={{
               filter: 'drop-shadow(0px 16px 20px rgba(0, 0, 0, 0.42))',
-              transform: 'translateZ(0)',
-              WebkitTransform: 'translateZ(0)',
               WebkitBackfaceVisibility: 'hidden',
               backfaceVisibility: 'hidden',
             }}

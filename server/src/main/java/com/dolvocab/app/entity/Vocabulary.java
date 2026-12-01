@@ -36,6 +36,9 @@ public class Vocabulary {
 
     private String audioUrl;
 
+    /** Link ảnh minh họa (Google Images, Google Drive...), chỉ lưu đường dẫn, không lưu ảnh */
+    private String imageUrl;
+
     @Field(targetType = FieldType.OBJECT_ID)
     private String wordFamilyId;
 

@@ -1,5 +1,7 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
+import ErrorPopup from './ErrorPopup';
 import { authApi } from '../api/authApi';
+import { saveAuthSession } from '../api/axiosClient';
 import DatePicker from './DatePicker';
 
 export default function AuthModal({
@@ -20,6 +22,7 @@ export default function AuthModal({
 
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
+  const clearErrorMessage = useCallback(() => setErrorMessage(''), []);
 
   const handleSwitchMode = (targetMode) => {
     setMode(targetMode);
@@ -100,7 +103,7 @@ export default function AuthModal({
         });
 
         if (res && res.accessToken) {
-          localStorage.setItem('access_token', res.accessToken);
+          saveAuthSession(res);
           localStorage.setItem('current_user', JSON.stringify(res.user));
           onAuthSuccess(res.user, 'Đăng nhập thành công! Chào mừng bạn quay lại.');
           onClose();
@@ -117,7 +120,7 @@ export default function AuthModal({
         const res = await authApi.register(payload);
 
         if (res && res.accessToken) {
-          localStorage.setItem('access_token', res.accessToken);
+          saveAuthSession(res);
           localStorage.setItem('current_user', JSON.stringify(res.user));
           onAuthSuccess(res.user, 'Đăng ký tài khoản thành công! Bạn đã đăng nhập vào hệ thống.');
           onClose();
@@ -199,14 +202,7 @@ export default function AuthModal({
 
         {/* Modal Body / Form */}
         <form onSubmit={handleSubmit} className="px-6 sm:px-8 py-4 space-y-4">
-          {errorMessage && (
-            <div className="p-3.5 rounded-xl bg-surface-crimson-subtle border border-border-crimson-tint flex items-start gap-2.5 text-xs text-crimson-dark animate-in fade-in duration-150">
-              <span className="material-symbols-outlined text-[18px] shrink-0 text-crimson-primary">
-                error
-              </span>
-              <div className="font-medium leading-relaxed">{errorMessage}</div>
-            </div>
-          )}
+          <ErrorPopup title={mode === 'login' ? 'Đăng nhập thất bại' : 'Đăng ký thất bại'} message={errorMessage} onClose={clearErrorMessage} />
 
           {/* Form Fields: Register Extra Fields */}
           {mode === 'register' && (

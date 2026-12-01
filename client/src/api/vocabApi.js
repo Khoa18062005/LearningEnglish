@@ -51,6 +51,18 @@ export const vocabApi = {
     return res.data;
   },
 
+  // Gắn từ vựng có sẵn vào một danh sách bài đọc (thẻ trong All Vocabulary giữ nguyên)
+  linkToList: async (id, noteListId) => {
+    const res = await api.put(`/vocabularies/${id}/note-lists/${noteListId}`);
+    return res.data;
+  },
+
+  // Gỡ từ vựng khỏi một danh sách (không xóa thẻ)
+  unlinkFromList: async (id, noteListId) => {
+    const res = await api.delete(`/vocabularies/${id}/note-lists/${noteListId}`);
+    return res.data;
+  },
+
   // Xóa từ vựng
   delete: async (id) => {
     const res = await api.delete(`/vocabularies/${id}`);

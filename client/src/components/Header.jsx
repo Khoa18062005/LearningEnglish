@@ -17,6 +17,9 @@ export default function Header({
   onNavigateListVocabulary,
   onNavigateFolder = null,
   currentListTitle = null,
+  isFlashcardMode = false,
+  flashcardTitle = null,
+  onExitFlashcard = null,
 }) {
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const dropdownRef = useRef(null);
@@ -39,9 +42,7 @@ export default function Header({
   };
 
   return (
-    <header className={`fixed top-0 right-0 h-16 bg-card-white/90 backdrop-blur-xl border-b border-slate-line/80 z-40 flex items-center justify-between px-4 sm:px-6 gap-3 sm:gap-4 transition-all duration-300 ease-in-out ${
-      isSidebarCollapsed ? 'left-0' : 'left-0 lg:left-[260px]'
-    }`}>
+    <header className="relative shrink-0 w-full h-16 bg-card-white/90 backdrop-blur-xl border-b border-slate-line/80 z-40 flex items-center justify-between px-4 sm:px-6 gap-3 sm:gap-4 transition-all duration-300 ease-in-out">
       {/* Left side: Hamburger Toggle & Clean Section Breadcrumb / App Title */}
       <div className="flex items-center gap-2.5 sm:gap-3 text-xs min-w-0">
         {/* Nút 3 gạch ngang: CHỈ xuất hiện trên header khi thanh nav bên trái ĐANG THU NHỎ */}
@@ -137,6 +138,22 @@ export default function Header({
 
       {/* Right Controls & User Profile */}
       <div className="flex items-center gap-2">
+        {isFlashcardMode && onExitFlashcard && (
+          <button
+            type="button"
+            onClick={onExitFlashcard}
+            title="Thoát chế độ Flashcard (ESC)"
+            aria-label="Thoát chế độ Flashcard"
+            className="h-9 pl-3 pr-2.5 rounded-xl bg-surface-crimson-subtle hover:bg-crimson-primary text-crimson-primary hover:text-white border border-border-crimson-tint hover:border-crimson-primary text-xs font-bold inline-flex items-center gap-1.5 shadow-2xs transition-all cursor-pointer active:scale-95 group/exit"
+          >
+            <span className="hidden sm:inline">Thoát Flashcard</span>
+            <kbd className="hidden md:inline-flex items-center px-1.5 py-0.5 rounded bg-white/80 group-hover/exit:bg-white/20 text-[10px] font-mono text-crimson-primary group-hover/exit:text-white border border-border-crimson-tint/80 group-hover/exit:border-white/30 transition-colors">
+              ESC
+            </kbd>
+            <span className="material-symbols-outlined text-[18px]">close</span>
+          </button>
+        )}
+
         <button
           type="button"
           onClick={onOpenAddModal}

@@ -35,4 +35,10 @@ public interface VocabularyService {
     VocabDetailResponse updateVocabulary(String id, VocabCreateRequest request);
 
     void deleteVocabulary(String id);
+
+    /** Gắn từ vựng có sẵn vào một danh sách bài đọc */
+    VocabDetailResponse linkToNoteList(String id, String noteListId);
+
+    /** Gỡ từ vựng khỏi một danh sách (thẻ vẫn còn trong All Vocabulary) */
+    VocabDetailResponse unlinkFromNoteList(String id, String noteListId);
 }

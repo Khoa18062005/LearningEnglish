@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { getVocabNoteListIds, vocabInList } from '../utils/vocabLists';
 import MoveFolderConfirmModal from '../features/reading-lists/components/MoveFolderConfirmModal';
 
 export default function Sidebar({
@@ -105,11 +106,7 @@ export default function Sidebar({
     const listIds = new Set(listsInFolder.map((l) => String(l.id)));
     return (vocabList || []).filter((v) => {
       if (!v) return false;
-      const vListId = v.readingListId || v.noteListId;
-      if (vListId && listIds.has(String(vListId))) return true;
-      if (Array.isArray(v.noteLists) && v.noteLists.some((nl) => nl && listIds.has(String(nl.id)))) return true;
-      if (Array.isArray(v.noteListIds) && v.noteListIds.some((id) => id != null && listIds.has(String(id)))) return true;
-      return false;
+      return getVocabNoteListIds(v).some((id) => listIds.has(id));
     }).length;
   };
 
@@ -756,19 +753,8 @@ export default function Sidebar({
       const targetId = String(list.id);
       return vocabList.filter((v) => {
         if (!v) return false;
-        if (v.readingListId != null && v.readingListId !== '') {
-          return String(v.readingListId) === targetId;
-        }
-        if (v.noteListId != null && v.noteListId !== '') {
-          return String(v.noteListId) === targetId;
-        }
-        if (Array.isArray(v.noteLists) && v.noteLists.length > 0) {
-          return v.noteLists.some((nl) => nl && String(nl.id) === targetId);
-        }
-        if (Array.isArray(v.noteListIds) && v.noteListIds.length > 0) {
-          return v.noteListIds.some((id) => id != null && String(id) === targetId);
-        }
-        if (v.readingListName && list.code) {
+        if (vocabInList(v, targetId)) return true;
+        if (getVocabNoteListIds(v).length === 0 && v.readingListName && list.code) {
           return v.readingListName === list.code;
         }
         return false;

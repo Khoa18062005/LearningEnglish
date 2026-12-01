@@ -31,13 +31,23 @@ public class EmailServiceImpl implements EmailService {
     @Async
     @Override
     public void sendOtpEmail(String toEmail, String otpCode) {
-        log.info("==================================================");
-        log.info(">>> [OTP NOTIFICATION] Gửi mã OTP tới: {}", toEmail);
-        log.info(">>> MÃ OTP 6 CHỮ SỐ LÀ: [ {} ] (Hiệu lực: 3 phút)", otpCode);
-        log.info("==================================================");
+        sendOtp(toEmail, otpCode,
+                "Mã xác thực đăng ký tài khoản",
+                "Bạn vừa yêu cầu mã xác thực OTP để tiến hành đăng ký tài khoản trên hệ thống <strong>LexiconVocab LMS</strong>.");
+    }
 
+    @Async
+    @Override
+    public void sendPasswordResetOtpEmail(String toEmail, String otpCode) {
+        sendOtp(toEmail, otpCode,
+                "Mã xác thực đặt lại mật khẩu",
+                "Bạn vừa yêu cầu đặt lại mật khẩu cho tài khoản <strong>LexiconVocab LMS</strong> gắn với email này.");
+    }
+
+    private void sendOtp(String toEmail, String otpCode, String subject, String introHtml) {
         if (mailSender == null) {
-            log.warn("JavaMailSender chưa được cấu hình. Sử dụng mã OTP trên màn hình log để tiếp tục thử nghiệm.");
+            // Chỉ in mã ra log khi chưa cấu hình gửi mail (môi trường dev), để vẫn thử nghiệm được
+            log.warn("JavaMailSender chưa được cấu hình. Mã OTP cho {} ({}): [ {} ]", toEmail, subject, otpCode);
             return;
         }
 
@@ -47,20 +57,18 @@ public class EmailServiceImpl implements EmailService {
 
             helper.setFrom(fromEmail, appName);
             helper.setTo(toEmail);
-            helper.setSubject("[" + appName + "] Mã xác thực đăng ký tài khoản");
-
-            String htmlContent = buildOtpEmailHtml(otpCode);
-            helper.setText(htmlContent, true);
+            helper.setSubject("[" + appName + "] " + subject);
+            helper.setText(buildOtpEmailHtml(otpCode, introHtml), true);
 
             mailSender.send(message);
-            log.info("Đã gửi email OTP thành công tới: {}", toEmail);
+            log.info("Đã gửi email OTP ({}) tới: {}", subject, toEmail);
         } catch (Exception e) {
             log.error("Không thể gửi email OTP tới {}: {}. Chi tiết lỗi:", toEmail, e.getMessage(), e);
-            // Không rethrow để tránh crash async worker, mã OTP vẫn hợp lệ trong DB và log
+            // Không rethrow để tránh crash async worker
         }
     }
 
-    private String buildOtpEmailHtml(String otpCode) {
+    private String buildOtpEmailHtml(String otpCode, String introHtml) {
         return """
             <!DOCTYPE html>
             <html lang="vi">
@@ -87,7 +95,8 @@ public class EmailServiceImpl implements EmailService {
                   <p>Hệ thống Học & Quản lý Từ vựng Tiếng Anh Tư Duy</p>
                 </div>
                 <div class="body">
-                  <p>Xin chào bạn,<br>Bạn vừa yêu cầu mã xác thực OTP để tiến hành đăng ký tài khoản trên hệ thống <strong>LexiconVocab LMS</strong>.</p>
+                  <p>Xin chào bạn,<br>""" + introHtml + """
+                  </p>
                   <p>Vui lòng sử dụng mã xác thực gồm 6 chữ số dưới đây:</p>
                   
                   <div class="otp-box">

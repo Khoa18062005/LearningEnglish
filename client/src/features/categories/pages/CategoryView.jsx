@@ -18,8 +18,10 @@ export default function CategoryView({
   setSelectedPos,
   onSelectRelatedWord,
   onOpenRelatedGroup,
+  onSelectReadingList,
   sortBy = 'newest',
   setSortBy,
+  onStartFlashcard,
 }) {
   const [localSortBy, setLocalSortBy] = useState('newest');
   const activeSortBy = setSortBy ? sortBy : localSortBy;
@@ -304,8 +306,13 @@ export default function CategoryView({
             <div className="flex flex-col justify-between gap-2.5 shrink-0 w-full sm:w-auto lg:w-[210px]">
               <button
                 type="button"
-                onClick={() => alert(`Khởi động chế độ Luyện Flashcard cho chủ đề "${category.name}"!`)}
-                className="group relative overflow-hidden inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-white hover:bg-slate-50 text-slate-800 text-xs font-bold border border-white/60 hover:border-white shadow-xs hover:shadow-md transition-all duration-300 hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.99] cursor-pointer"
+                onClick={() => {
+                  if (onStartFlashcard) {
+                    onStartFlashcard(categoryWords, category.name);
+                  }
+                }}
+                disabled={categoryWords.length === 0}
+                className="group relative overflow-hidden inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-white hover:bg-slate-50 text-slate-800 text-xs font-bold border border-white/60 hover:border-white shadow-xs hover:shadow-md transition-all duration-300 hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.99] cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed disabled:hover:translate-y-0"
               >
                 <span className="absolute inset-0 -translate-x-full group-hover:translate-x-full bg-gradient-to-r from-transparent via-slate-300/40 to-transparent transition-transform duration-700 ease-in-out pointer-events-none" />
                 <span className="material-symbols-outlined text-[18px] text-crimson-primary transition-transform duration-300 group-hover:scale-110 relative z-10">style</span>
@@ -338,10 +345,10 @@ export default function CategoryView({
         {/* ======================================================== */}
         {/* SEARCH & POS FILTERS TOOLBAR                             */}
         {/* ======================================================== */}
-        <div className="flex items-center justify-between gap-4 flex-wrap">
+        <div className="flex flex-wrap lg:flex-nowrap items-center gap-2.5 xl:gap-3">
           {/* Search Input (Bên trái) */}
-          <div className="relative flex-1 min-w-[240px] max-w-sm">
-            <span className="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-text-muted text-[19px]">
+          <div className="relative flex-1 min-w-[200px] h-11">
+            <span className="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-text-muted text-[19px] pointer-events-none">
               search
             </span>
             <input
@@ -349,7 +356,7 @@ export default function CategoryView({
               value={searchTerm}
               onChange={(e) => setSearchTerm && setSearchTerm(e.target.value)}
               placeholder="Tìm kiếm từ vựng, pattern, collocation, nghĩa..."
-              className="w-full h-10 pl-9 pr-8 bg-white rounded-xl text-xs text-text-high-contrast placeholder:text-text-disabled focus:outline-none focus:ring-2 focus:ring-crimson-primary/20 border border-slate-200/90 focus:border-crimson-primary shadow-xs transition-all"
+              className="w-full h-full pl-9 pr-8 bg-white rounded-xl text-xs text-text-high-contrast placeholder:text-text-disabled focus:outline-none focus:ring-2 focus:ring-crimson-primary/20 border border-slate-200/90 focus:border-crimson-primary shadow-xs transition-all"
             />
             {searchTerm && (
               <button
@@ -363,25 +370,25 @@ export default function CategoryView({
             )}
           </div>
 
-          {/* POS Filter Pills & Nút Sắp Xếp (Sát mép phải) */}
-          <div className="flex items-center gap-2 flex-wrap sm:ml-auto shrink-0">
-            <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-xl border border-slate-200/80 shadow-xs flex-wrap">
-              {posOptions.map((opt) => {
-                const isActive = selectedPos === opt.id;
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => setSelectedPos && setSelectedPos(opt.id)}
-                    className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap border transition-colors duration-150 cursor-pointer ${isActive ? opt.activeClass : `border-transparent ${opt.inactiveClass}`}`}
-                  >
-                    {opt.label}
-                  </button>
-                );
-              })}
-            </div>
+          {/* POS Filter Pills (Ở giữa) */}
+          <div className="flex items-center gap-1 p-1 h-11 bg-slate-100 rounded-xl border border-slate-200/80 shadow-xs overflow-x-auto custom-scrollbar min-w-0 max-w-full shrink">
+            {posOptions.map((opt) => {
+              const isActive = selectedPos === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setSelectedPos && setSelectedPos(opt.id)}
+                  className={`h-full px-2.5 xl:px-3 flex items-center justify-center rounded-lg text-xs font-semibold whitespace-nowrap border transition-colors duration-150 cursor-pointer shrink-0 ${isActive ? opt.activeClass : `border-transparent ${opt.inactiveClass}`}`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
 
-            {/* Nút bộ lọc sắp xếp bên phải Idioms */}
+          {/* Nút bộ lọc sắp xếp (Sát mép phải) */}
+          <div className="shrink-0">
             <SortDropdown sortBy={activeSortBy} onSortChange={handleSortChange} />
           </div>
         </div>
@@ -400,6 +407,7 @@ export default function CategoryView({
               onDelete={onDeleteVocab}
               onSelectRelatedWord={onSelectRelatedWord}
               onOpenRelatedGroup={onOpenRelatedGroup}
+              onSelectReadingList={onSelectReadingList}
               showReadingList={true}
             />
           ))}

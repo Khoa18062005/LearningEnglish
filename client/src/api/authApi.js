@@ -1,4 +1,4 @@
-import api from './axiosClient';
+import api, { clearAuthSession, getRefreshToken } from './axiosClient';
 
 export const authApi = {
   sendRegistrationOtp: async (email) => {
@@ -21,6 +21,33 @@ export const authApi = {
     return res.data;
   },
 
+  // Quên mật khẩu: gửi OTP → xác thực OTP → đặt mật khẩu mới
+  sendPasswordResetOtp: async (email) => {
+    const res = await api.post('/auth/forgot-password/send-otp', { email });
+    return res.data;
+  },
+
+  verifyPasswordResetOtp: async (email, otpCode) => {
+    const res = await api.post('/auth/forgot-password/verify-otp', { email, otpCode });
+    return res.data;
+  },
+
+  resetPassword: async ({ email, otpCode, newPassword }) => {
+    const res = await api.post('/auth/forgot-password/reset', { email, otpCode, newPassword });
+    return res.data;
+  },
+
+  // Đăng nhập Google: server cho biết đã cấu hình Client ID chưa
+  getGoogleConfig: async () => {
+    const res = await api.get('/auth/google/config');
+    return res.data || { enabled: false, clientId: '' };
+  },
+
+  loginWithGoogle: async (idToken) => {
+    const res = await api.post('/auth/google', { idToken });
+    return res.data;
+  },
+
   getMe: async () => {
     const res = await api.get('/auth/me');
     return res.data;
@@ -32,9 +59,13 @@ export const authApi = {
   },
 
   logout: () => {
+    // Thu hồi refresh token trên server (không chờ kết quả)
+    const refreshToken = getRefreshToken();
+    if (refreshToken) {
+      api.post('/auth/logout', { refreshToken }).catch(() => {});
+    }
+    clearAuthSession();
     try {
-      localStorage.removeItem('access_token');
-      localStorage.removeItem('current_user');
       sessionStorage.removeItem('last_vocab_view');
       sessionStorage.removeItem('last_vocab_list_id');
       sessionStorage.removeItem('last_vocab_category');

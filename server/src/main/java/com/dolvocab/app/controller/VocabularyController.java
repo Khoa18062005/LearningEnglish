@@ -74,6 +74,20 @@ public class VocabularyController {
         return ResponseEntity.ok(ApiResponse.success("Cập nhật từ vựng thành công", updated));
     }
 
+    @PutMapping("/{id}/note-lists/{noteListId}")
+    public ResponseEntity<ApiResponse<VocabDetailResponse>> linkToNoteList(
+            @PathVariable String id, @PathVariable String noteListId) {
+        return ResponseEntity.ok(ApiResponse.success("Đã gắn từ vựng vào danh sách",
+                vocabularyService.linkToNoteList(id, noteListId)));
+    }
+
+    @DeleteMapping("/{id}/note-lists/{noteListId}")
+    public ResponseEntity<ApiResponse<VocabDetailResponse>> unlinkFromNoteList(
+            @PathVariable String id, @PathVariable String noteListId) {
+        return ResponseEntity.ok(ApiResponse.success("Đã gỡ từ vựng khỏi danh sách",
+                vocabularyService.unlinkFromNoteList(id, noteListId)));
+    }
+
     @DeleteMapping("/{id}")
     public ResponseEntity<ApiResponse<Void>> deleteVocabulary(@PathVariable String id) {
         vocabularyService.deleteVocabulary(id);

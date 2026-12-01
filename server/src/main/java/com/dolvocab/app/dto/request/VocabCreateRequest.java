@@ -21,6 +21,7 @@ public class VocabCreateRequest {
 
     private String phonetic;
     private String audioUrl;
+    private String imageUrl;
     private String generalNote;
 
     @JsonAlias({"meaning", "generalMeaning", "wordMeaning"})
@@ -59,9 +60,19 @@ public class VocabCreateRequest {
 
     private String readingListName;
 
+    /**
+     * Toàn bộ danh sách bài đọc chứa từ này (một từ thuộc được nhiều danh sách).
+     * null = client cũ, dùng noteListId đơn lẻ; [] = gỡ khỏi mọi danh sách.
+     */
+    private List<String> noteListIds;
+
     // Forms list (accepts both dynamic compiled forms or nested forms)
     @Builder.Default
     private List<VocabFormItemRequest> forms = new ArrayList<>();
+
+    // Từ đồng nghĩa / nét nghĩa tương đương chưa có thẻ: server tự tạo thẻ mới cho từng từ
+    @Builder.Default
+    private List<NewRelatedVocabRequest> newRelatedVocabs = new ArrayList<>();
 
     @Data
     @Builder
@@ -119,8 +130,24 @@ public class VocabCreateRequest {
         private String meaning;
         private String example;
         private String note;
+        /** Nhiều ví dụ / ghi chú cho một nét nghĩa; example, note giữ mục đầu tiên để tương thích dữ liệu cũ */
+        private List<String> exampleList;
+        private List<String> noteList;
         private String synonyms;
         @JsonAlias({"closeMeanings", "nearSynonyms", "closeMeaningWords"})
         private String closeMeanings;
+    }
+
+    @Data
+    @Builder
+    @NoArgsConstructor
+    @AllArgsConstructor
+    public static class NewRelatedVocabRequest {
+        private String word;
+        private String pos;
+        /** SYNONYM hoặc CLOSE_MEANING */
+        private String relation;
+        /** Nét nghĩa tiếng Việt của từ gốc mà từ này đồng nghĩa / gần nghĩa */
+        private String meaning;
     }
 }

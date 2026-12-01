@@ -68,6 +68,14 @@ public class MongoIndexConfig implements CommandLineRunner {
             mongoTemplate.indexOps("otp_verifications")
                     .ensureIndex(new Index().on("expiresAt", Direction.ASC).expire(Duration.ZERO));
 
+            // 8. refresh_tokens: tra theo mã băm, thu hồi theo user, tự xóa khi hết hạn
+            mongoTemplate.indexOps("refresh_tokens")
+                    .ensureIndex(new Index().on("tokenHash", Direction.ASC).unique());
+            mongoTemplate.indexOps("refresh_tokens")
+                    .ensureIndex(new Index().on("userId", Direction.ASC));
+            mongoTemplate.indexOps("refresh_tokens")
+                    .ensureIndex(new Index().on("expiresAt", Direction.ASC).expire(Duration.ZERO));
+
             log.info("Khởi tạo MongoDB Indexes hoàn tất thành công.");
         } catch (Exception e) {
             log.warn("Không thể tự động khởi tạo một số MongoDB index (vui lòng kiểm tra kết nối MongoDB): {}", e.getMessage());

@@ -4,7 +4,7 @@ import { buildRelationGraph, getConnectedCluster } from '../../../utils/vocabRel
 
 /**
  * RelatedVocabGroupModal: Hộp thoại cuộn hiển thị toàn bộ các thẻ từ vựng liên quan
- * (Mở khi người dùng bấm vào nút "Nét nghĩa tương đương:" hoặc "Đồng nghĩa:")
+ * (Mở khi người dùng bấm vào nút "Nghĩa tương đương:" hoặc "Đồng nghĩa:")
  */
 export default function RelatedVocabGroupModal({
   isOpen,
@@ -16,6 +16,7 @@ export default function RelatedVocabGroupModal({
   onDelete,
   onSelectRelatedWord,
   onOpenRelatedGroup,
+  onSelectReadingList,
   onScrollToCard,
   onCreateVocab,
 }) {
@@ -78,12 +79,14 @@ export default function RelatedVocabGroupModal({
                 isClose ? 'bg-amber-500/15 text-amber-700' : 'bg-teal-500/15 text-teal-700'
               }`}
             >
-              <span className="material-symbols-outlined text-[20px]">
-                {isClose ? 'compare_arrows' : 'sync_alt'}
-              </span>
+              {isClose ? (
+                <span className="text-[24px] leading-none font-bold" aria-hidden="true">≈</span>
+              ) : (
+                <span className="material-symbols-outlined text-[20px]">sync_alt</span>
+              )}
             </div>
             <h2 className="text-lg font-extrabold text-slate-900 truncate">
-              {isClose ? 'Nhóm từ có nét nghĩa tương đương' : 'Nhóm từ đồng nghĩa'}
+              {isClose ? 'Nhóm từ có nghĩa tương đương' : 'Nhóm từ đồng nghĩa'}
             </h2>
           </div>
 
@@ -123,6 +126,14 @@ export default function RelatedVocabGroupModal({
                     }}
                     onSelectRelatedWord={onSelectRelatedWord}
                     onOpenRelatedGroup={onOpenRelatedGroup}
+                    onSelectReadingList={
+                      onSelectReadingList
+                        ? (listId) => {
+                            onClose();
+                            onSelectReadingList(listId);
+                          }
+                        : undefined
+                    }
                     showReadingList={true}
                   />
                 </div>

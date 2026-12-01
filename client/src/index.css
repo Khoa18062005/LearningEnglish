@@ -177,3 +177,352 @@ body {
   border-top: 1px solid #e2e8f0;
   margin: 1rem 0;
 }
+
+/* Flashcard Focus Mode & Progressive Reveal Animations */
+@keyframes flashcardStageEnter {
+  from {
+    opacity: 0;
+    transform: scale(0.955) translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes flashcardStageExit {
+  from {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+  to {
+    opacity: 0;
+    transform: scale(0.96) translateY(6px);
+  }
+}
+
+@keyframes flashcardCardIn {
+  from {
+    opacity: 0;
+    transform: scale(0.97) translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes flashcardSlideNext {
+  from {
+    opacity: 0;
+    transform: translate3d(32px, 0, 0) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes flashcardSlidePrev {
+  from {
+    opacity: 0;
+    transform: translate3d(-32px, 0, 0) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes flashcardLayerIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scaleY(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scaleY(1);
+  }
+}
+
+@keyframes flashcardImageReveal {
+  from {
+    opacity: 0;
+    filter: blur(8px);
+    transform: scaleX(0.14) skewY(-2deg);
+  }
+  to {
+    opacity: 1;
+    filter: blur(0);
+    transform: scaleX(1) skewY(0deg);
+  }
+}
+
+/* 2D Vector Card Flip (nén trục X + nghiêng nhẹ vector 2D rồi bung mở mượt) */
+@keyframes flashcardVectorFlipOut {
+  0% {
+    transform: translateY(0) scaleX(1) scaleY(1) skewY(0deg);
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(-7px) scaleX(0.025) scaleY(1.035) skewY(-2.6deg);
+    opacity: 0.78;
+  }
+}
+
+@keyframes flashcardVectorFlipIn {
+  0% {
+    transform: translateY(-7px) scaleX(0.025) scaleY(1.035) skewY(2.6deg);
+    opacity: 0.78;
+  }
+  100% {
+    transform: translateY(0) scaleX(1) scaleY(1) skewY(0deg);
+    opacity: 1;
+  }
+}
+
+/* 2D Vector Deck Deal (chuyển thẻ trái/phải như rút bài 2D) */
+@keyframes flashcardDealNext {
+  0% {
+    opacity: 0;
+    transform: translate3d(44px, 10px, 0) rotate(2.2deg) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(1);
+  }
+}
+
+@keyframes flashcardDealPrev {
+  0% {
+    opacity: 0;
+    transform: translate3d(-44px, 10px, 0) rotate(-2.2deg) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(1);
+  }
+}
+
+/* 2D SVG Soundwave bars khi phát âm */
+@keyframes flashcardWaveBar {
+  0%, 100% {
+    transform: scaleY(0.35);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.flashcard-stage-enter {
+  animation: flashcardStageEnter 300ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.flashcard-stage-exit {
+  animation: flashcardStageExit 210ms cubic-bezier(0.4, 0, 1, 1) both;
+}
+
+.flashcard-card-in {
+  animation: flashcardCardIn 280ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.flashcard-slide-next {
+  animation: flashcardDealNext 320ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.flashcard-slide-prev {
+  animation: flashcardDealPrev 320ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.flashcard-vector-flip-out {
+  animation: flashcardVectorFlipOut 165ms cubic-bezier(0.4, 0, 1, 1) forwards;
+  transform-origin: center center;
+  will-change: transform, opacity;
+}
+
+.flashcard-vector-flip-in {
+  animation: flashcardVectorFlipIn 230ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  transform-origin: center center;
+  will-change: transform, opacity;
+}
+
+.flashcard-layer-in {
+  animation: flashcardLayerIn 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  transform-origin: top center;
+}
+
+.flashcard-image-reveal {
+  animation: flashcardImageReveal 300ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  transform-origin: center center;
+}
+
+.flashcard-wave-bar {
+  transform-origin: center center;
+  animation: flashcardWaveBar 620ms ease-in-out infinite;
+}
+
+/* Chibi Phi hành gia lơ lửng không trọng lực trên màn Đăng nhập */
+@keyframes astronautZeroG {
+  0%, 100% {
+    transform: translate3d(0, 0px, 0) rotate(-0.8deg);
+  }
+  50% {
+    transform: translate3d(0, -10px, 0) rotate(1.1deg);
+  }
+}
+
+@keyframes starTwinkle {
+  0%, 100% {
+    opacity: 0.25;
+    transform: scale(0.85);
+  }
+  50% {
+    opacity: 0.9;
+    transform: scale(1.15);
+  }
+}
+
+.animate-astronaut-float {
+  animation: astronautZeroG 5.2s ease-in-out infinite;
+  will-change: transform;
+}
+
+.animate-star-twinkle {
+  animation: starTwinkle 3.4s ease-in-out infinite;
+}
+
+/* 2D Vector OTP Black Hole Animations */
+@keyframes bhSpinSlow {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes bhSpinReverse {
+  from {
+    transform: rotate(360deg);
+  }
+  to {
+    transform: rotate(0deg);
+  }
+}
+
+@keyframes bhDrawStroke {
+  from {
+    stroke-dashoffset: 100;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes bhPopIn {
+  0% {
+    opacity: 0;
+    transform: scale(0.45);
+  }
+  70% {
+    opacity: 1;
+    transform: scale(1.06);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes bhRejectShake {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  15% {
+    transform: translate3d(-10px, 0, 0) rotate(-2deg);
+  }
+  30% {
+    transform: translate3d(9px, 0, 0) rotate(2deg);
+  }
+  45% {
+    transform: translate3d(-7px, 0, 0) rotate(-1.5deg);
+  }
+  65% {
+    transform: translate3d(5px, 0, 0) rotate(1deg);
+  }
+  82% {
+    transform: translate3d(-2px, 0, 0);
+  }
+}
+
+@keyframes bhBurstStar {
+  0% {
+    opacity: 1;
+    transform: translate(0, 0) scale(0.4) rotate(0deg);
+  }
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--tx), var(--ty)) scale(1.15) rotate(120deg);
+  }
+}
+
+.bh-spin-slow {
+  transform-origin: center center;
+  animation: bhSpinSlow 7s linear infinite;
+}
+
+.bh-spin-fast {
+  transform-origin: center center;
+  animation: bhSpinSlow 2.6s linear infinite;
+}
+
+.bh-spin-reverse {
+  transform-origin: center center;
+  animation: bhSpinReverse 4.8s linear infinite;
+}
+
+.bh-draw-stroke {
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+  animation: bhDrawStroke 420ms cubic-bezier(0.16, 1, 0.3, 1) 120ms forwards;
+}
+
+.bh-pop-in {
+  animation: bhPopIn 360ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.bh-reject-shake {
+  animation: bhRejectShake 460ms cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+}
+
+.bh-burst-star {
+  animation: bhBurstStar 680ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .flashcard-stage-enter,
+  .flashcard-stage-exit,
+  .flashcard-card-in,
+  .flashcard-slide-next,
+  .flashcard-slide-prev,
+  .flashcard-vector-flip-out,
+  .flashcard-vector-flip-in,
+  .flashcard-layer-in,
+  .flashcard-image-reveal,
+  .flashcard-wave-bar,
+  .animate-astronaut-float,
+  .animate-star-twinkle,
+  .bh-spin-slow,
+  .bh-spin-fast,
+  .bh-spin-reverse,
+  .bh-draw-stroke,
+  .bh-pop-in,
+  .bh-reject-shake,
+  .bh-burst-star {
+    animation: none !important;
+    transition: opacity 160ms ease !important;
+  }
+}

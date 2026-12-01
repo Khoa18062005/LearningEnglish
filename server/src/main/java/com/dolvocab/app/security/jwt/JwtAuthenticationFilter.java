@@ -1,12 +1,14 @@
 package com.dolvocab.app.security.jwt;
 
-import com.dolvocab.app.security.CustomUserDetailsService;
+import com.dolvocab.app.entity.User;
+import com.dolvocab.app.repository.UserRepository;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.web.authentication.WebAuthenticationDetailsSource;
@@ -15,13 +17,17 @@ import org.springframework.util.StringUtils;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
+import java.time.ZoneId;
+import java.time.temporal.ChronoUnit;
+import java.util.Collections;
+import java.util.Date;
 
 @Component
 @RequiredArgsConstructor
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     private final JwtProvider jwtProvider;
-    private final CustomUserDetailsService userDetailsService;
+    private final UserRepository userRepository;
 
     @Override
     protected void doFilterInternal(
@@ -33,8 +39,19 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
         if (StringUtils.hasText(jwt) && jwtProvider.validateToken(jwt)) {
             String email = jwtProvider.getEmailFromToken(jwt);
+            User user = userRepository.findByEmail(email).orElse(null);
 
-            UserDetails userDetails = userDetailsService.loadUserByUsername(email);
+            // Tài khoản không còn, hoặc token phát hành trước lần đổi mật khẩu gần nhất: không xác thực (trả 401)
+            if (user == null || isIssuedBeforePasswordChange(jwt, user)) {
+                filterChain.doFilter(request, response);
+                return;
+            }
+
+            UserDetails userDetails = new org.springframework.security.core.userdetails.User(
+                    user.getEmail(),
+                    user.getPassword(),
+                    Collections.singletonList(new SimpleGrantedAuthority(user.getRole().name()))
+            );
             UsernamePasswordAuthenticationToken authentication =
                     new UsernamePasswordAuthenticationToken(
                             userDetails,
@@ -47,6 +64,15 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         }
 
         filterChain.doFilter(request, response);
+    }
+
+    private boolean isIssuedBeforePasswordChange(String jwt, User user) {
+        if (user.getPasswordChangedAt() == null) return false;
+        Date issuedAt = jwtProvider.getIssuedAtFromToken(jwt);
+        if (issuedAt == null) return true;
+        // iat của JWT chỉ chính xác tới giây, nên so sánh ở mức giây
+        return issuedAt.toInstant().isBefore(
+                user.getPasswordChangedAt().atZone(ZoneId.systemDefault()).toInstant().truncatedTo(ChronoUnit.SECONDS));
     }
 
     private String parseJwt(HttpServletRequest request) {

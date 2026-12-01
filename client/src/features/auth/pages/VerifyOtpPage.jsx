@@ -1,6 +1,9 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
+import ErrorPopup from '../../../components/ErrorPopup';
 import { authApi } from '../../../api/authApi';
+import { saveAuthSession } from '../../../api/axiosClient';
 import AuthBanner from '../components/AuthBanner';
+import OtpBlackHoleVerifier from '../components/OtpBlackHoleVerifier';
 
 export default function VerifyOtpPage({
   registrationData,
@@ -13,6 +16,10 @@ export default function VerifyOtpPage({
   const [resending, setResending] = useState(false);
   const [resendNotice, setResendNotice] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
+  const clearErrorMessage = useCallback(() => setErrorMessage(''), []);
+  const [otpVerifyFlow, setOtpVerifyFlow] = useState(null); // null | { digits, status, errorMessage }
+  const pendingAuthResRef = useRef(null);
+  const pendingErrMsgRef = useRef('');
 
   const inputRefs = useRef([]);
   const email = registrationData?.email || '';
@@ -182,6 +189,13 @@ export default function VerifyOtpPage({
     }
 
     setLoading(true);
+    pendingAuthResRef.current = null;
+    pendingErrMsgRef.current = '';
+    setOtpVerifyFlow({
+      digits: [...otp],
+      status: 'verifying',
+      errorMessage: '',
+    });
 
     try {
       const payload = {
@@ -201,17 +215,45 @@ export default function VerifyOtpPage({
       const res = await authApi.register(payload);
 
       if (res && res.accessToken) {
-        localStorage.setItem('access_token', res.accessToken);
-        localStorage.setItem('current_user', JSON.stringify(res.user));
-        onRegisterSuccess(res.user, 'Xác thực OTP và đăng ký tài khoản thành công! Chào mừng bạn đến với LexiconVocab LMS.');
+        pendingAuthResRef.current = res;
+        setOtpVerifyFlow((prev) => (prev ? { ...prev, status: 'success' } : null));
+      } else {
+        const msg = 'Xác thực thất bại. Vui lòng kiểm tra lại mã OTP.';
+        pendingErrMsgRef.current = msg;
+        setOtpVerifyFlow((prev) => (prev ? { ...prev, status: 'error', errorMessage: msg } : null));
       }
     } catch (err) {
       console.error('Lỗi xác thực đăng ký:', err);
-      setErrorMessage(err.message || 'Xác thực thất bại. Vui lòng kiểm tra lại mã OTP.');
+      const msg = err.message || 'Xác thực thất bại. Vui lòng kiểm tra lại mã OTP.';
+      pendingErrMsgRef.current = msg;
+      setOtpVerifyFlow((prev) => (prev ? { ...prev, status: 'error', errorMessage: msg } : null));
     } finally {
       setLoading(false);
     }
   };
+
+  const handleOtpBlackHoleFinish = useCallback(
+    (result) => {
+      setOtpVerifyFlow(null);
+      if (result === 'success' && pendingAuthResRef.current) {
+        const res = pendingAuthResRef.current;
+        pendingAuthResRef.current = null;
+        saveAuthSession(res);
+        localStorage.setItem('current_user', JSON.stringify(res.user));
+        onRegisterSuccess(
+          res.user,
+          'Xác thực OTP và đăng ký tài khoản thành công! Chào mừng bạn đến với LexiconVocab LMS.'
+        );
+      } else {
+        if (pendingErrMsgRef.current) {
+          setErrorMessage(pendingErrMsgRef.current);
+          pendingErrMsgRef.current = '';
+        }
+        setTimeout(() => inputRefs.current[0]?.focus(), 50);
+      }
+    },
+    [onRegisterSuccess]
+  );
 
   return (
     <div className="h-screen w-full overflow-hidden bg-white lg:bg-[linear-gradient(to_right,#ffffff_50%,#B91C1C_50%)] flex flex-col lg:flex-row selection:bg-surface-crimson-soft selection:text-crimson-dark">
@@ -244,14 +286,7 @@ export default function VerifyOtpPage({
             </div>
 
             {/* Error Message Box */}
-            {errorMessage && (
-              <div className="mb-5 p-3.5 rounded-xl bg-surface-crimson-subtle border border-border-crimson-tint flex items-start gap-2.5 text-xs text-crimson-dark animate-in fade-in duration-200">
-                <span className="material-symbols-outlined text-[18px] shrink-0 text-crimson-primary">
-                  error
-                </span>
-                <div className="font-semibold leading-relaxed flex-1">{errorMessage}</div>
-              </div>
-            )}
+            <ErrorPopup title="Xác thực thất bại" message={errorMessage} onClose={clearErrorMessage} />
 
             {/* OTP Form */}
             <form onSubmit={handleVerify} className="space-y-6">
@@ -361,6 +396,17 @@ export default function VerifyOtpPage({
             }
           />
         </div>
+
+        {/* Hiệu ứng 2D Vector Hố đen vũ trụ hút 6 số OTP */}
+        {otpVerifyFlow && (
+          <OtpBlackHoleVerifier
+            digits={otpVerifyFlow.digits}
+            status={otpVerifyFlow.status}
+            errorMessage={otpVerifyFlow.errorMessage}
+            successSubtitle="Đang chuẩn bị cất cánh vào không gian học LexiconVocab..."
+            onFinish={handleOtpBlackHoleFinish}
+          />
+        )}
       </div>
   );
 }

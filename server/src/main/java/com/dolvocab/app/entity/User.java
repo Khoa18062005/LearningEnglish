@@ -41,6 +41,9 @@ public class User {
     @Builder.Default
     private Role role = Role.ROLE_USER;
 
+    /** Thời điểm đổi mật khẩu gần nhất; token phát hành trước thời điểm này không còn hiệu lực */
+    private LocalDateTime passwordChangedAt;
+
     @CreatedDate
     private LocalDateTime createdAt;
 

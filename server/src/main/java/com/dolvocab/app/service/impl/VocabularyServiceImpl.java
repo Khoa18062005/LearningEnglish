@@ -47,7 +47,9 @@ public class VocabularyServiceImpl implements VocabularyService {
 
     private final SecurityUtils securityUtils;
     private final MongoTemplate mongoTemplate;
-    private final com.fasterxml.jackson.databind.ObjectMapper objectMapper = new com.fasterxml.jackson.databind.ObjectMapper();
+    // Bỏ qua trường lạ trong meaningDetailsJson để một trường mới không làm mất toàn bộ chi tiết nét nghĩa
+    private final com.fasterxml.jackson.databind.ObjectMapper objectMapper = new com.fasterxml.jackson.databind.ObjectMapper()
+            .configure(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
 
     private String serializeMeaningDetails(VocabCreateRequest request) {
         if (request.getMeaningDetailsJson() != null && !request.getMeaningDetailsJson().trim().isEmpty()) {
@@ -168,8 +170,9 @@ public class VocabularyServiceImpl implements VocabularyService {
                 .findFirst();
 
         if (existingSamePos.isPresent()) {
-            vocab = existingSamePos.get();
-            vocab.getForms().clear();
+            // Một từ (cùng từ loại) chỉ có một thẻ: không tạo trùng, cũng không ghi đè thẻ cũ
+            throw new ConflictException("Từ vựng '" + cleanWord + "' với dạng từ này đã có trong kho. "
+                    + "Hãy mở thẻ có sẵn để chỉnh sửa hoặc gắn vào danh sách.");
         } else {
             vocab = Vocabulary.builder()
                     .userId(currentUser.getId())
@@ -184,6 +187,7 @@ public class VocabularyServiceImpl implements VocabularyService {
         vocab.setPos(posBadge);
         vocab.setPhonetic(request.getPhonetic());
         vocab.setAudioUrl(request.getAudioUrl());
+        vocab.setImageUrl(normalizeImageUrl(request.getImageUrl()));
         vocab.setGeneralNote(request.getGeneralNote());
         vocab.setMeaning(request.getMeaning());
         vocab.setCloseMeanings(request.getCloseMeanings());
@@ -203,6 +207,7 @@ public class VocabularyServiceImpl implements VocabularyService {
         handleFormsAndSenses(vocab, request);
 
         Vocabulary saved = vocabularyRepository.save(vocab);
+        createMissingRelatedVocabs(request, saved.getWord(), currentUser.getId());
         return mapToDetailResponse(saved, currentUser.getId());
     }
 
@@ -246,6 +251,7 @@ public class VocabularyServiceImpl implements VocabularyService {
         vocab.setPos(posBadge);
         vocab.setPhonetic(request.getPhonetic());
         vocab.setAudioUrl(request.getAudioUrl());
+        vocab.setImageUrl(normalizeImageUrl(request.getImageUrl()));
         vocab.setGeneralNote(request.getGeneralNote());
         vocab.setMeaning(request.getMeaning());
         vocab.setCloseMeanings(request.getCloseMeanings());
@@ -260,6 +266,7 @@ public class VocabularyServiceImpl implements VocabularyService {
         handleFormsAndSenses(vocab, request);
 
         Vocabulary saved = vocabularyRepository.save(vocab);
+        createMissingRelatedVocabs(request, saved.getWord(), currentUser.getId());
         return mapToDetailResponse(saved, currentUser.getId());
     }
 
@@ -280,7 +287,111 @@ public class VocabularyServiceImpl implements VocabularyService {
         vocabularyRepository.delete(vocab);
     }
 
+    @Override
+    @Transactional
+    public VocabDetailResponse linkToNoteList(String id, String noteListId) {
+        return updateNoteListLink(id, noteListId, true);
+    }
+
+    @Override
+    @Transactional
+    public VocabDetailResponse unlinkFromNoteList(String id, String noteListId) {
+        return updateNoteListLink(id, noteListId, false);
+    }
+
+    /** Thêm / gỡ một danh sách khỏi từ vựng; thẻ trong All Vocabulary giữ nguyên */
+    private VocabDetailResponse updateNoteListLink(String id, String noteListId, boolean link) {
+        ObjectIdValidator.validate(id, "từ vựng");
+        ObjectIdValidator.validate(noteListId, "danh sách");
+        User currentUser = securityUtils.getCurrentUser();
+        vocabularyRepository.findByIdAndUserId(id, currentUser.getId())
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy từ vựng với ID: " + id));
+        noteListRepository.findByIdAndUserId(noteListId, currentUser.getId())
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy danh sách với ID: " + noteListId));
+
+        Query query = Query.query(Criteria.where("_id").is(new ObjectId(id))
+                .and("userId").is(new ObjectId(currentUser.getId())));
+        Update update = link
+                ? new Update().addToSet("noteListIds", new ObjectId(noteListId))
+                : new Update().pull("noteListIds", new ObjectId(noteListId));
+        mongoTemplate.updateFirst(query, update, Vocabulary.class);
+
+        Vocabulary refreshed = vocabularyRepository.findByIdAndUserId(id, currentUser.getId())
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy từ vựng với ID: " + id));
+        return mapToDetailResponse(refreshed, currentUser.getId());
+    }
+
     // --- Private Helper Handlers ---
+
+    /** Chỉ nhận link http(s), tối đa 2000 ký tự; còn lại coi như không có ảnh */
+    private String normalizeImageUrl(String url) {
+        if (url == null) return null;
+        String trimmed = url.trim();
+        if (trimmed.isEmpty() || trimmed.length() > 2000) return null;
+        String lower = trimmed.toLowerCase();
+        if (!lower.startsWith("http://") && !lower.startsWith("https://")) return null;
+        return trimmed;
+    }
+
+    /**
+     * Tạo thẻ cho các từ đồng nghĩa / nét nghĩa tương đương chưa có trong kho của user.
+     * Thẻ mới dùng nghĩa của từ gốc, liên kết ngược lại từ gốc, và được gán cùng List bài đọc, Chủ đề.
+     * Từ đã có thẻ (bất kể từ loại) thì bỏ qua, không ghi đè.
+     */
+    private void createMissingRelatedVocabs(VocabCreateRequest request, String sourceWord, String userId) {
+        if (request.getNewRelatedVocabs() == null || request.getNewRelatedVocabs().isEmpty()) return;
+
+        String sourceLower = sourceWord.trim().toLowerCase();
+        Set<String> handled = new HashSet<>();
+
+        for (VocabCreateRequest.NewRelatedVocabRequest item : request.getNewRelatedVocabs()) {
+            if (item == null || item.getWord() == null || item.getWord().isBlank()) continue;
+            String relatedWord = item.getWord().trim();
+            String lower = relatedWord.toLowerCase();
+            if (lower.equals(sourceLower) || !handled.add(lower)) continue;
+            if (!vocabularyRepository.findAllByWordLowerAndUserId(lower, userId).isEmpty()) continue;
+
+            boolean isSynonym = !"CLOSE_MEANING".equalsIgnoreCase(item.getRelation());
+            String meaning = (item.getMeaning() != null && !item.getMeaning().isBlank())
+                    ? item.getMeaning().trim()
+                    : request.getMeaning();
+            String synonyms = isSynonym ? sourceWord : "";
+            String closeMeanings = isSynonym ? "" : sourceWord;
+
+            Map<String, Object> detail = new LinkedHashMap<>();
+            detail.put("id", System.currentTimeMillis());
+            detail.put("text", meaning);
+            detail.put("meaning", meaning);
+            detail.put("example", "");
+            detail.put("note", "");
+            detail.put("synonyms", synonyms);
+            detail.put("closeMeanings", closeMeanings);
+            String detailJson;
+            try {
+                detailJson = objectMapper.writeValueAsString(List.of(detail));
+            } catch (Exception e) {
+                detailJson = null;
+            }
+
+            PartOfSpeech parsed = parsePos(item.getPos());
+            String childPos = parsed != null ? item.getPos() : request.getPos();
+
+            VocabCreateRequest child = VocabCreateRequest.builder()
+                    .word(relatedWord)
+                    .pos(childPos)
+                    .meaning(meaning)
+                    .synonyms(synonyms)
+                    .closeMeanings(closeMeanings)
+                    .meaningDetailsJson(detailJson)
+                    .categoryIds(request.getCategoryIds() != null ? new ArrayList<>(request.getCategoryIds()) : new ArrayList<>())
+                    .categories(request.getCategories() != null ? new ArrayList<>(request.getCategories()) : new ArrayList<>())
+                    .noteListId(request.getNoteListId())
+                    .readingListName(request.getReadingListName())
+                    .noteListIds(request.getNoteListIds() != null ? new ArrayList<>(request.getNoteListIds()) : null)
+                    .build();
+            createVocabulary(child);
+        }
+    }
 
     private void handleWordFamily(Vocabulary vocab, VocabCreateRequest request, User user) {
         if (request.getWordFamilyId() != null && !request.getWordFamilyId().isBlank()) {
@@ -331,6 +442,20 @@ public class VocabularyServiceImpl implements VocabularyService {
     }
 
     private void handleNoteLists(Vocabulary vocab, VocabCreateRequest request, User user) {
+        if (request.getNoteListIds() != null) {
+            // Client mới gửi đủ danh sách: chỉ giữ các danh sách thuộc user
+            vocab.getNoteListIds().clear();
+            for (String listId : request.getNoteListIds()) {
+                if (listId == null || !ObjectId.isValid(listId)) continue;
+                noteListRepository.findByIdAndUserId(listId, user.getId()).ifPresent(list -> {
+                    if (!vocab.getNoteListIds().contains(list.getId())) {
+                        vocab.getNoteListIds().add(list.getId());
+                    }
+                });
+            }
+            return;
+        }
+
         vocab.getNoteListIds().clear();
         if (request.getNoteListId() != null) {
             String identifier = request.getNoteListId().toString().trim();
@@ -643,6 +768,7 @@ public class VocabularyServiceImpl implements VocabularyService {
                 .word(vocab.getWord())
                 .phonetic(vocab.getPhonetic())
                 .audioUrl(vocab.getAudioUrl())
+                .imageUrl(vocab.getImageUrl())
                 .generalNote(vocab.getGeneralNote())
                 .meaning(vocab.getMeaning())
                 .closeMeanings(vocab.getCloseMeanings())

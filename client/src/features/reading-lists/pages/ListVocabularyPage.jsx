@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react';
+import { getVocabNoteListIds, vocabInList } from '../../../utils/vocabLists';
 import MoveFolderConfirmModal from '../components/MoveFolderConfirmModal';
 
 export default function ListVocabularyPage({
@@ -103,19 +104,8 @@ export default function ListVocabularyPage({
       const targetId = String(list.id);
       const matchedVocabs = vocabList.filter((v) => {
         if (!v) return false;
-        if (v.readingListId != null && v.readingListId !== '') {
-          return String(v.readingListId) === targetId;
-        }
-        if (v.noteListId != null && v.noteListId !== '') {
-          return String(v.noteListId) === targetId;
-        }
-        if (Array.isArray(v.noteLists) && v.noteLists.length > 0) {
-          return v.noteLists.some((nl) => nl && String(nl.id) === targetId);
-        }
-        if (Array.isArray(v.noteListIds) && v.noteListIds.length > 0) {
-          return v.noteListIds.some((id) => id != null && String(id) === targetId);
-        }
-        if (v.readingListName && list.code) {
+        if (vocabInList(v, targetId)) return true;
+        if (getVocabNoteListIds(v).length === 0 && v.readingListName && list.code) {
           return v.readingListName === list.code;
         }
         return false;
@@ -597,7 +587,12 @@ export default function ListVocabularyPage({
       if (container) {
         container.scrollTop += velocity;
       } else {
-        window.scrollBy(0, velocity);
+        const mainScroll = document.getElementById('app-main-scroll');
+        if (mainScroll) {
+          mainScroll.scrollTop += velocity;
+        } else {
+          window.scrollBy(0, velocity);
+        }
       }
 
       // Cập nhật thẻ mục tiêu khi danh sách cuộn bên dưới chuột
@@ -897,11 +892,7 @@ export default function ListVocabularyPage({
     });
     vocabList.forEach((v) => {
       if (!v) return;
-      const ids = [];
-      if (v.readingListId != null && v.readingListId !== '') ids.push(v.readingListId);
-      if (v.noteListId != null && v.noteListId !== '') ids.push(v.noteListId);
-      if (Array.isArray(v.noteListIds)) ids.push(...v.noteListIds);
-      if (Array.isArray(v.noteLists)) ids.push(...v.noteLists.map((nl) => nl && nl.id));
+      const ids = getVocabNoteListIds(v);
       const folderIds = new Set();
       ids.forEach((id) => {
         const fid = id != null ? listToFolder[String(id)] : null;
