@@ -531,7 +531,7 @@ export default function ListVocabularyPage({
     }
 
     // Auto-scroll cho cửa sổ trình duyệt khi kéo trên lưới chính (khi không mở modal)
-    if (!isManageModalOpen) {
+    if (!viewingFolderId) {
       const mouseY = e.clientY;
       const windowH = window.innerHeight;
       const threshold = 70;
@@ -733,7 +733,6 @@ export default function ListVocabularyPage({
     }, 200);
     setDraggedListId(null);
     setDragOverListId(null);
-    setDropPosition(null);
   };
 
   const toggleExpandFolder = (folderId) => {

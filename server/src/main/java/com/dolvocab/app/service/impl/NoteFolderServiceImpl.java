@@ -141,7 +141,12 @@ public class NoteFolderServiceImpl implements NoteFolderService {
                 .sortOrder((int) count)
                 .build();
 
-        NoteFolder saved = noteFolderRepository.save(folder);
+        NoteFolder saved;
+        try {
+            saved = noteFolderRepository.save(folder);
+        } catch (org.springframework.dao.DuplicateKeyException e) {
+            throw new ConflictException("Mã thư mục '" + code + "' đã tồn tại!");
+        }
         return toResponse(saved, new ArrayList<>(), Map.of());
     }
 
@@ -169,7 +174,12 @@ public class NoteFolderServiceImpl implements NoteFolderService {
         folder.setName(request.getName().trim());
         folder.setDescription(request.getDescription() != null ? request.getDescription().trim() : null);
 
-        NoteFolder saved = noteFolderRepository.save(folder);
+        NoteFolder saved;
+        try {
+            saved = noteFolderRepository.save(folder);
+        } catch (org.springframework.dao.DuplicateKeyException e) {
+            throw new ConflictException("Mã thư mục '" + newCode + "' đã tồn tại!");
+        }
         Map<String, Long> vocabCountMap = vocabularyRepository.countVocabulariesGroupedByNoteListIds(currentUser.getId());
         List<NoteList> lists = noteListRepository.findAllByFolderIdAndUserIdOrdered(saved.getId(), currentUser.getId());
         return toResponse(saved, lists, vocabCountMap);

@@ -16,6 +16,7 @@ export default function VocabDetailModal({
   onSelectRelatedWord,
   onOpenRelatedGroup,
   onSelectReadingList,
+  onMergeCollocation,
   stacked = false,
 }) {
   const modalRef = useRef(null);
@@ -87,6 +88,7 @@ export default function VocabDetailModal({
                 }
               : undefined
           }
+          onMergeCollocation={onMergeCollocation}
           onClose={onClose}
           showReadingList={true}
         />

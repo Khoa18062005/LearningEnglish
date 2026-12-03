@@ -14,6 +14,7 @@ import com.dolvocab.app.service.CategoryService;
 import com.dolvocab.app.utils.ObjectIdValidator;
 import lombok.RequiredArgsConstructor;
 import org.bson.types.ObjectId;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.data.mongodb.core.query.Query;
@@ -84,7 +85,21 @@ public class CategoryServiceImpl implements CategoryService {
                 .description(request.getDescription())
                 .build();
 
-        Category saved = categoryRepository.save(category);
+        Category saved;
+        try {
+            saved = categoryRepository.save(category);
+        } catch (DuplicateKeyException e) {
+            Category existing = categoryRepository.findByNameLowerAndUserId(nameLower, currentUser.getId())
+                    .orElseThrow(() -> new ConflictException("Tên danh mục '" + trimmedName + "' đã tồn tại!"));
+            Map<String, Long> countMap = vocabularyRepository.countVocabulariesGroupedByCategoryIds(currentUser.getId());
+            return CategoryResponse.builder()
+                    .id(existing.getId())
+                    .name(existing.getName())
+                    .colorCode(existing.getColorCode())
+                    .description(existing.getDescription())
+                    .count(countMap.getOrDefault(existing.getId(), 0L))
+                    .build();
+        }
         return CategoryResponse.builder()
                 .id(saved.getId())
                 .name(saved.getName())
@@ -136,7 +151,12 @@ public class CategoryServiceImpl implements CategoryService {
         }
         category.setDescription(request.getDescription());
 
-        Category saved = categoryRepository.save(category);
+        Category saved;
+        try {
+            saved = categoryRepository.save(category);
+        } catch (DuplicateKeyException e) {
+            throw new ConflictException("Tên danh mục '" + newName + "' đã tồn tại trong tài khoản của bạn!");
+        }
         Map<String, Long> countMap = vocabularyRepository.countVocabulariesGroupedByCategoryIds(currentUser.getId());
 
         return CategoryResponse.builder()
@@ -171,13 +191,20 @@ public class CategoryServiceImpl implements CategoryService {
         String trimmedName = name.trim();
         String nameLower = trimmedName.toLowerCase();
         return categoryRepository.findByNameLowerAndUserId(nameLower, user.getId())
-                .orElseGet(() -> categoryRepository.save(
-                        Category.builder()
-                                .userId(user.getId())
-                                .name(trimmedName)
-                                .nameLower(nameLower)
-                                .colorCode("#E31E24")
-                                .build()
-                ));
+                .orElseGet(() -> {
+                    try {
+                        return categoryRepository.save(
+                                Category.builder()
+                                        .userId(user.getId())
+                                        .name(trimmedName)
+                                        .nameLower(nameLower)
+                                        .colorCode("#E31E24")
+                                        .build()
+                        );
+                    } catch (DuplicateKeyException e) {
+                        return categoryRepository.findByNameLowerAndUserId(nameLower, user.getId())
+                                .orElseThrow(() -> new ConflictException("Danh mục '" + trimmedName + "' đã tồn tại."));
+                    }
+                });
     }
 }

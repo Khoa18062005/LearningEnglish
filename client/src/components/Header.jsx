@@ -20,6 +20,10 @@ export default function Header({
   isFlashcardMode = false,
   flashcardTitle = null,
   onExitFlashcard = null,
+  isQuizMode = false,
+  quizTitle = null,
+  onExitQuiz = null,
+  isCosmicMode = false,
 }) {
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const dropdownRef = useRef(null);
@@ -42,7 +46,13 @@ export default function Header({
   };
 
   return (
-    <header className="relative shrink-0 w-full h-16 bg-card-white/90 backdrop-blur-xl border-b border-slate-line/80 z-40 flex items-center justify-between px-4 sm:px-6 gap-3 sm:gap-4 transition-all duration-300 ease-in-out">
+    <header
+      className={`relative shrink-0 w-full h-16 backdrop-blur-xl border-b z-40 flex items-center justify-between px-4 sm:px-6 gap-3 sm:gap-4 ${
+        isCosmicMode
+          ? 'bg-[#091022]/95 border-slate-800/90 text-slate-100'
+          : 'bg-card-white/90 border-slate-line/80'
+      }`}
+    >
       {/* Left side: Hamburger Toggle & Clean Section Breadcrumb / App Title */}
       <div className="flex items-center gap-2.5 sm:gap-3 text-xs min-w-0">
         {/* Nút 3 gạch ngang: CHỈ xuất hiện trên header khi thanh nav bên trái ĐANG THU NHỎ */}
@@ -51,7 +61,11 @@ export default function Header({
             type="button"
             onClick={onToggleSidebar}
             title="Mở rộng thanh điều hướng (Ctrl+B)"
-            className="w-9 h-9 rounded-xl flex items-center justify-center text-text-high-contrast hover:text-crimson-primary hover:bg-surface-crimson-subtle border border-slate-200/80 bg-white shadow-2xs transition-all cursor-pointer active:scale-95 shrink-0 animate-in fade-in zoom-in-95 duration-200 group"
+            className={`w-9 h-9 rounded-xl flex items-center justify-center border shadow-2xs transition-colors cursor-pointer active:scale-95 shrink-0 animate-in fade-in zoom-in-95 duration-200 group ${
+              isCosmicMode
+                ? 'bg-slate-900 border-slate-700/90 text-slate-200 hover:text-white hover:bg-slate-800'
+                : 'text-text-high-contrast hover:text-crimson-primary hover:bg-surface-crimson-subtle border-slate-200/80 bg-white'
+            }`}
             aria-label="Mở rộng thanh điều hướng"
           >
             {/* Icon xoay 180 độ theo chiều ngang (scaleX(-1)) hướng mũi tên sang phải để mở sidebar */}
@@ -67,26 +81,53 @@ export default function Header({
         {/* Khi Sidebar bị thu nhỏ: Hiển thị thêm Logo LexiconVocab nhỏ gọn cạnh nút 3 gạch */}
         {isSidebarCollapsed && (
           <div 
-            className="hidden sm:flex items-center gap-2 cursor-pointer pr-2.5 border-r border-slate-200/80 shrink-0 animate-in fade-in duration-200"
+            className={`hidden sm:flex items-center gap-2 cursor-pointer pr-2.5 border-r shrink-0 animate-in fade-in duration-200 ${
+              isCosmicMode ? 'border-slate-800' : 'border-slate-200/80'
+            }`}
             onClick={onToggleSidebar}
             title="Mở thanh điều hướng"
           >
             <div className="w-7 h-7 rounded-lg bg-crimson-primary flex items-center justify-center text-white shadow-2xs">
               <span className="material-symbols-outlined text-[16px]">menu_book</span>
             </div>
-            <span className="font-headline font-bold text-sm text-text-high-contrast tracking-tight">
+            <span
+              className={`font-headline font-bold text-sm tracking-tight ${
+                isCosmicMode ? 'text-white' : 'text-text-high-contrast'
+              }`}
+            >
               LexiconVocab
             </span>
           </div>
         )}
 
         <div className="flex items-center gap-2 min-w-0 truncate">
-          <span className="font-bold text-text-high-contrast flex items-center gap-1.5 shrink-0">
+          <span
+            className={`font-bold flex items-center gap-1.5 shrink-0 ${
+              isCosmicMode ? 'text-white' : 'text-text-high-contrast'
+            }`}
+          >
             <span className="w-2 h-2 rounded-full bg-crimson-primary animate-pulse" />
             <span className={isSidebarCollapsed ? 'inline' : 'hidden md:inline'}>LexiconVocab LMS</span>
           </span>
-          <span className="material-symbols-outlined text-[14px] text-text-disabled shrink-0">chevron_right</span>
-          {currentView === 'folder' || currentView === 'reading-list' ? (
+          <span
+            className={`material-symbols-outlined text-[14px] shrink-0 ${
+              isCosmicMode ? 'text-slate-500' : 'text-text-disabled'
+            }`}
+          >
+            chevron_right
+          </span>
+          {isQuizMode ? (
+            <span
+              className={`flex items-center gap-1.5 min-w-0 font-semibold ${
+                isCosmicMode ? 'text-amber-300' : 'text-crimson-primary'
+              }`}
+            >
+              <span className="material-symbols-outlined text-[15px] shrink-0">quiz</span>
+              <span className="truncate">
+                Bài kiểm tra Quiz{quizTitle ? ` · ${quizTitle}` : ''}
+              </span>
+            </span>
+          ) : currentView === 'folder' || currentView === 'reading-list' ? (
             <span className="flex items-center gap-1.5 min-w-0 font-semibold">
               <button
                 type="button"
@@ -122,6 +163,8 @@ export default function Header({
               ? 'Hồ sơ người dùng & Sơ đồ năng lực'
               : currentView === 'word-families'
               ? 'Word Families (Gia đình từ)'
+              : currentView === 'phrasal-verbs'
+              ? 'Phrasal Verbs (Cụm động từ)'
               : currentView === 'list-vocabulary'
               ? 'List Vocabulary (Danh sách từ vựng)'
               : currentView === 'reading-list'
@@ -138,6 +181,32 @@ export default function Header({
 
       {/* Right Controls & User Profile */}
       <div className="flex items-center gap-2">
+        {isQuizMode && onExitQuiz && (
+          <button
+            type="button"
+            onClick={onExitQuiz}
+            title="Thoát chế độ Quiz và xóa phiên tạm (ESC)"
+            aria-label="Thoát chế độ Quiz"
+            className={`h-9 pl-3 pr-2.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 shadow-2xs transition-colors cursor-pointer active:scale-95 group/exit ${
+              isCosmicMode
+                ? 'bg-crimson-primary/20 hover:bg-crimson-primary text-rose-200 hover:text-white border-crimson-primary/50 hover:border-crimson-primary'
+                : 'bg-surface-crimson-subtle hover:bg-crimson-primary text-crimson-primary hover:text-white border-border-crimson-tint hover:border-crimson-primary'
+            }`}
+          >
+            <span className="hidden sm:inline">Thoát Quiz</span>
+            <kbd
+              className={`hidden md:inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-mono border transition-colors ${
+                isCosmicMode
+                  ? 'bg-slate-900/90 group-hover/exit:bg-white/20 text-rose-200 group-hover/exit:text-white border-rose-400/35 group-hover/exit:border-white/30'
+                  : 'bg-white/80 group-hover/exit:bg-white/20 text-crimson-primary group-hover/exit:text-white border-border-crimson-tint/80 group-hover/exit:border-white/30'
+              }`}
+            >
+              ESC
+            </kbd>
+            <span className="material-symbols-outlined text-[18px]">close</span>
+          </button>
+        )}
+
         {isFlashcardMode && onExitFlashcard && (
           <button
             type="button"
@@ -154,19 +223,25 @@ export default function Header({
           </button>
         )}
 
-        <button
-          type="button"
-          onClick={onOpenAddModal}
-          className="lg:hidden flex items-center gap-1 px-3 py-1.5 rounded-lg bg-crimson-primary text-white text-xs font-semibold"
-        >
-          <span className="material-symbols-outlined text-[16px]">add</span>
-          <span>Thêm từ</span>
-        </button>
+        {!isCosmicMode && (
+          <button
+            type="button"
+            onClick={onOpenAddModal}
+            className="lg:hidden flex items-center gap-1 px-3 py-1.5 rounded-lg bg-crimson-primary text-white text-xs font-semibold"
+          >
+            <span className="material-symbols-outlined text-[16px]">add</span>
+            <span>Thêm từ</span>
+          </button>
+        )}
 
         <button
           type="button"
           title="Thông báo"
-          className="w-9 h-9 rounded-lg flex items-center justify-center text-text-muted hover:text-crimson-primary hover:bg-surface-crimson-subtle transition-colors cursor-pointer"
+          className={`w-9 h-9 rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
+            isCosmicMode
+              ? 'text-slate-400 hover:text-white hover:bg-slate-800/80'
+              : 'text-text-muted hover:text-crimson-primary hover:bg-surface-crimson-subtle'
+          }`}
         >
           <span className="material-symbols-outlined text-[20px]">notifications</span>
         </button>
@@ -174,12 +249,16 @@ export default function Header({
         <button
           type="button"
           title="Cài đặt hệ thống"
-          className="w-9 h-9 rounded-lg flex items-center justify-center text-text-muted hover:text-crimson-primary hover:bg-surface-crimson-subtle transition-colors cursor-pointer"
+          className={`w-9 h-9 rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
+            isCosmicMode
+              ? 'text-slate-400 hover:text-white hover:bg-slate-800/80'
+              : 'text-text-muted hover:text-crimson-primary hover:bg-surface-crimson-subtle'
+          }`}
         >
           <span className="material-symbols-outlined text-[20px]">settings</span>
         </button>
 
-        <div className="h-5 w-px bg-slate-line mx-1"></div>
+        <div className={`h-5 w-px mx-1 ${isCosmicMode ? 'bg-slate-800' : 'bg-slate-line'}`}></div>
 
         {/* User Profile / Auth Action */}
         {currentUser ? (
@@ -187,36 +266,60 @@ export default function Header({
             <button
               type="button"
               onClick={() => setIsDropdownOpen(!isDropdownOpen)}
-              className="flex items-center gap-2 pl-1 py-1 pr-2 rounded-xl hover:bg-slate-100 transition-colors cursor-pointer group"
+              className={`flex items-center gap-2 pl-1 py-1 pr-2 rounded-xl transition-colors cursor-pointer group ${
+                isCosmicMode ? 'hover:bg-slate-800/80' : 'hover:bg-slate-100'
+              }`}
               title="Thông tin tài khoản"
             >
               <div className="w-8 h-8 rounded-full bg-crimson-primary text-white flex items-center justify-center shadow-xs font-bold text-xs ring-2 ring-transparent group-hover:ring-crimson-primary/20 transition-all">
                 {getUserInitial()}
               </div>
               <div className="hidden sm:flex flex-col text-left">
-                <span className="text-xs font-bold text-text-high-contrast max-w-[120px] truncate leading-tight">
+                <span
+                  className={`text-xs font-bold max-w-[120px] truncate leading-tight ${
+                    isCosmicMode ? 'text-white' : 'text-text-high-contrast'
+                  }`}
+                >
                   {currentUser.fullName}
                 </span>
-                <span className="text-[10px] text-text-muted max-w-[120px] truncate leading-tight">
+                <span
+                  className={`text-[10px] max-w-[120px] truncate leading-tight ${
+                    isCosmicMode ? 'text-slate-400' : 'text-text-muted'
+                  }`}
+                >
                   {currentUser.email}
                 </span>
               </div>
-              <span className="material-symbols-outlined text-text-muted text-[16px]">
+              <span
+                className={`material-symbols-outlined text-[16px] ${
+                  isCosmicMode ? 'text-slate-400' : 'text-text-muted'
+                }`}
+              >
                 {isDropdownOpen ? 'expand_less' : 'expand_more'}
               </span>
             </button>
 
             {/* Profile Dropdown Menu */}
             {isDropdownOpen && (
-              <div className="absolute right-0 mt-2 w-56 bg-white rounded-2xl shadow-[0_12px_32px_rgba(15,23,42,0.15)] border border-slate-200/90 py-2 z-50 animate-in fade-in zoom-in-95 duration-150">
-                <div className="px-2 py-1 border-b border-slate-100">
+              <div
+                className={`absolute right-0 mt-2 w-56 rounded-2xl shadow-[0_12px_32px_rgba(15,23,42,0.35)] border py-2 z-50 animate-in fade-in zoom-in-95 duration-150 ${
+                  isCosmicMode
+                    ? 'bg-[#0F1A34] border-slate-700/90'
+                    : 'bg-white border-slate-200/90'
+                }`}
+              >
+                <div className={`px-2 py-1 border-b ${isCosmicMode ? 'border-slate-800' : 'border-slate-100'}`}>
                   <button
                     type="button"
                     onClick={() => {
                       setIsDropdownOpen(false);
                       if (onNavigateProfile) { onNavigateProfile(); } else { window.scrollTo({ top: 0, behavior: 'smooth' }); }
                     }}
-                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
+                    className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
+                      isCosmicMode
+                        ? 'text-slate-200 hover:bg-slate-800 hover:text-white'
+                        : 'text-slate-700 hover:bg-slate-100'
+                    }`}
                   >
                     <span className="material-symbols-outlined text-[18px] text-crimson-primary">account_circle</span>
                     <span>Thông tin cá nhân</span>
@@ -231,7 +334,11 @@ export default function Header({
                       setIsDropdownOpen(false);
                       onLogout();
                     }}
-                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                    className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
+                      isCosmicMode
+                        ? 'text-rose-400 hover:bg-rose-500/15'
+                        : 'text-rose-600 hover:bg-rose-50'
+                    }`}
                   >
                     <span className="material-symbols-outlined text-[18px]">logout</span>
                     <span>Đăng xuất</span>

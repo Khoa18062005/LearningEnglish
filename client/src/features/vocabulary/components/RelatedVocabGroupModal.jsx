@@ -17,6 +17,7 @@ export default function RelatedVocabGroupModal({
   onSelectRelatedWord,
   onOpenRelatedGroup,
   onSelectReadingList,
+  onMergeCollocation,
   onScrollToCard,
   onCreateVocab,
 }) {
@@ -36,9 +37,7 @@ export default function RelatedVocabGroupModal({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, onClose]);
 
-  if (!isOpen || !data) return null;
-
-  const { words = [], sourceWord = '', type = 'close' } = data;
+  const { words = [], sourceWord = '', type = 'close' } = data || {};
   const isClose = type === 'close';
 
   // Tự động mở rộng cụm từ bắc cầu hoàn chỉnh (Transitive Closure)
@@ -51,6 +50,8 @@ export default function RelatedVocabGroupModal({
       .filter((w) => (w || '').trim().toLowerCase() !== cleanSource);
     return combined.length > 0 ? combined : words;
   }, [data, vocabList, sourceWord, words, type]);
+
+  if (!isOpen || !data) return null;
 
   return (
     <div
@@ -134,6 +135,7 @@ export default function RelatedVocabGroupModal({
                           }
                         : undefined
                     }
+                    onMergeCollocation={onMergeCollocation}
                     showReadingList={true}
                   />
                 </div>

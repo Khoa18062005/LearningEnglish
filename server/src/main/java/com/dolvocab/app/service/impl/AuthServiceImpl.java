@@ -20,12 +20,19 @@ import com.dolvocab.app.service.GoogleTokenVerifier;
 import com.dolvocab.app.service.RefreshTokenService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.bson.types.ObjectId;
+import org.springframework.data.mongodb.core.FindAndModifyOptions;
+import org.springframework.data.mongodb.core.MongoTemplate;
+import org.springframework.data.mongodb.core.query.Criteria;
+import org.springframework.data.mongodb.core.query.Query;
+import org.springframework.data.mongodb.core.query.Update;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.LocalDateTime;
@@ -44,6 +51,7 @@ public class AuthServiceImpl implements AuthService {
     private final RefreshTokenService refreshTokenService;
     private final RequestRateLimiter rateLimiter;
     private final GoogleTokenVerifier googleTokenVerifier;
+    private final MongoTemplate mongoTemplate;
 
     // Giới hạn chống dò mật khẩu và spam OTP
     private static final int LOGIN_MAX_FAILS_PER_EMAIL = 5;
@@ -51,6 +59,12 @@ public class AuthServiceImpl implements AuthService {
     private static final Duration LOGIN_WINDOW = Duration.ofMinutes(15);
     private static final int OTP_MAX_SENDS_PER_IP = 10;
     private static final Duration OTP_IP_WINDOW = Duration.ofHours(1);
+    private static final int OTP_MAX_SENDS_PER_EMAIL_DAY = 10;
+    private static final Duration OTP_EMAIL_DAY_WINDOW = Duration.ofHours(24);
+
+    // Hash BCrypt giả hợp lệ (60 ký tự) để giữ thời gian phản hồi đăng nhập đồng đều khi email không tồn tại (chống timing attack)
+    private static final String DUMMY_BCRYPT_HASH =
+            "$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy";
 
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
 
@@ -58,21 +72,33 @@ public class AuthServiceImpl implements AuthService {
     private static final int OTP_RESEND_COOLDOWN_SECONDS = 60;
     private static final int OTP_MAX_ATTEMPTS = 5;
 
-    /** Cấp access token + refresh token cho user */
+    /** Cấp access token + refresh token cho user (tạo familyId mới khi đăng nhập) */
     private AuthResponse buildAuthResponse(User user) {
+        return buildAuthResponse(user, null);
+    }
+
+    /** Cấp access token + refresh token trong cùng familyId (dùng khi xoay vòng refresh token) */
+    private AuthResponse buildAuthResponse(User user, String familyId) {
+        String refreshToken = (familyId != null && !familyId.isBlank())
+                ? refreshTokenService.issueInFamily(user.getId(), familyId)
+                : refreshTokenService.issue(user.getId());
         return AuthResponse.builder()
                 .accessToken(jwtProvider.generateToken(user.getEmail()))
-                .refreshToken(refreshTokenService.issue(user.getId()))
+                .refreshToken(refreshToken)
                 .expiresIn(jwtProvider.getExpirationSeconds())
                 .tokenType("Bearer")
                 .user(UserResponse.fromEntity(user))
                 .build();
     }
 
-    private void checkOtpSendLimit(String clientIp) {
-        String key = "otp-send-ip:" + clientIp;
-        rateLimiter.check(key, OTP_MAX_SENDS_PER_IP, OTP_IP_WINDOW, "Bạn đã yêu cầu gửi mã OTP quá nhiều lần.");
-        rateLimiter.record(key, OTP_IP_WINDOW);
+    private void checkOtpSendLimit(String clientIp, String normalizedEmail) {
+        String ipKey = "otp-send-ip:" + clientIp;
+        String emailKey = "otp-send-email-day:" + normalizedEmail;
+        rateLimiter.check(ipKey, OTP_MAX_SENDS_PER_IP, OTP_IP_WINDOW, "Bạn đã yêu cầu gửi mã OTP quá nhiều lần.");
+        rateLimiter.check(emailKey, OTP_MAX_SENDS_PER_EMAIL_DAY, OTP_EMAIL_DAY_WINDOW,
+                "Email này đã nhận quá số lượng mã OTP cho phép trong ngày. Vui lòng thử lại sau.");
+        rateLimiter.record(ipKey, OTP_IP_WINDOW);
+        rateLimiter.record(emailKey, OTP_EMAIL_DAY_WINDOW);
     }
 
     private static String normalizeEmail(String rawEmail) {
@@ -127,10 +153,27 @@ public class AuthServiceImpl implements AuthService {
         }
 
         if (!otp.getOtpCode().equals(otpCode)) {
-            otp.setAttempts(attempts + 1);
-            otpVerificationRepository.save(otp);
+            // Tăng số lần thử nguyên tử ($inc) có điều kiện attempts < 5 để tránh vượt giới hạn khi gửi request song song
+            Criteria attemptGuard = new Criteria().orOperator(
+                    Criteria.where("attempts").lt(OTP_MAX_ATTEMPTS),
+                    Criteria.where("attempts").is(null)
+            );
+            Query incQuery = Query.query(new Criteria().andOperator(
+                    Criteria.where("_id").is(new ObjectId(otp.getId())),
+                    attemptGuard
+            ));
+            OtpVerification updated = mongoTemplate.findAndModify(
+                    incQuery,
+                    new Update().inc("attempts", 1),
+                    FindAndModifyOptions.options().returnNew(true),
+                    OtpVerification.class
+            );
+            if (updated == null || (updated.getAttempts() != null && updated.getAttempts() >= OTP_MAX_ATTEMPTS)) {
+                otpVerificationRepository.deleteById(otp.getId());
+                throw new IllegalArgumentException("Mã OTP đã bị khóa do nhập sai quá 5 lần. Vui lòng yêu cầu gửi lại mã mới.");
+            }
             throw new IllegalArgumentException("Mã OTP không chính xác. Vui lòng kiểm tra lại email (lần thử "
-                    + otp.getAttempts() + "/" + OTP_MAX_ATTEMPTS + ").");
+                    + updated.getAttempts() + "/" + OTP_MAX_ATTEMPTS + ").");
         }
     }
 
@@ -138,7 +181,7 @@ public class AuthServiceImpl implements AuthService {
     @Transactional
     public void sendRegistrationOtp(String rawEmail, String clientIp) {
         String normalizedEmail = normalizeEmail(rawEmail);
-        checkOtpSendLimit(clientIp);
+        checkOtpSendLimit(clientIp, normalizedEmail);
 
         if (userRepository.existsByEmail(normalizedEmail)) {
             throw new IllegalArgumentException("Email '" + normalizedEmail + "' đã được sử dụng. Vui lòng chọn email khác.");
@@ -167,7 +210,8 @@ public class AuthServiceImpl implements AuthService {
         // 2. Xác thực mã OTP 6 số (cùng giới hạn 5 lần thử như bước xác thực)
         checkOtp(normalizedEmail, OtpPurpose.REGISTER, request.getOtpCode());
 
-        // 3. Kiểm tra định dạng mật khẩu
+        // 3. Kiểm tra định dạng mật khẩu và giới hạn 72 byte UTF-8 của BCrypt (CVE-2025-22228)
+        validatePasswordByteLength(request.getPassword());
         if (request.getPassword() == null || request.getPassword().length() < 8
                 || !request.getPassword().matches(".*[A-Z].*")
                 || !request.getPassword().matches(".*[0-9].*")
@@ -214,8 +258,13 @@ public class AuthServiceImpl implements AuthService {
         rateLimiter.check(emailKey, LOGIN_MAX_FAILS_PER_EMAIL, LOGIN_WINDOW, limitMessage);
         rateLimiter.check(ipKey, LOGIN_MAX_FAILS_PER_IP, LOGIN_WINDOW, limitMessage);
 
+        validatePasswordByteLength(request.getPassword());
+
         User user = userRepository.findByEmail(normalizedEmail).orElse(null);
-        if (user == null || !passwordEncoder.matches(request.getPassword(), user.getPassword())) {
+        // Luôn chạy BCrypt kể cả khi email không tồn tại để thời gian phản hồi đồng đều (chống dò email theo thời gian)
+        String hashToCheck = (user != null && user.getPassword() != null) ? user.getPassword() : DUMMY_BCRYPT_HASH;
+        boolean passwordMatched = passwordEncoder.matches(request.getPassword(), hashToCheck);
+        if (user == null || !passwordMatched) {
             rateLimiter.record(emailKey, LOGIN_WINDOW);
             rateLimiter.record(ipKey, LOGIN_WINDOW);
             throw new BadCredentialsException("Email hoặc mật khẩu không chính xác");
@@ -259,10 +308,10 @@ public class AuthServiceImpl implements AuthService {
     @Override
     @Transactional
     public AuthResponse refresh(String rawRefreshToken) {
-        String userId = refreshTokenService.consume(rawRefreshToken);
-        User user = userRepository.findById(userId)
+        RefreshTokenService.ConsumedToken consumed = refreshTokenService.consumeAndTrackFamily(rawRefreshToken);
+        User user = userRepository.findById(consumed.userId())
                 .orElseThrow(() -> new BadCredentialsException("Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại."));
-        return buildAuthResponse(user);
+        return buildAuthResponse(user, consumed.familyId());
     }
 
     @Override
@@ -275,11 +324,11 @@ public class AuthServiceImpl implements AuthService {
     @Transactional
     public void sendPasswordResetOtp(String rawEmail, String clientIp) {
         String normalizedEmail = normalizeEmail(rawEmail);
-        checkOtpSendLimit(clientIp);
+        checkOtpSendLimit(clientIp, normalizedEmail);
 
         // Không báo email có tồn tại hay không, để tránh dò danh sách tài khoản
         if (!userRepository.existsByEmail(normalizedEmail)) {
-            log.info("Yêu cầu đặt lại mật khẩu cho email chưa đăng ký: {}", normalizedEmail);
+            log.debug("Bỏ qua yêu cầu đặt lại mật khẩu cho địa chỉ email chưa tồn tại.");
             return;
         }
 
@@ -303,6 +352,7 @@ public class AuthServiceImpl implements AuthService {
         User user = userRepository.findByEmail(normalizedEmail)
                 .orElseThrow(() -> new IllegalArgumentException("Mã OTP không tồn tại hoặc đã hết hạn. Vui lòng yêu cầu gửi mã mới."));
 
+        validatePasswordByteLength(request.getNewPassword());
         if (passwordEncoder.matches(request.getNewPassword(), user.getPassword())) {
             throw new IllegalArgumentException("Mật khẩu mới phải khác mật khẩu hiện tại.");
         }
@@ -341,15 +391,29 @@ public class AuthServiceImpl implements AuthService {
             user.setGender(request.getGender());
         }
 
-        user.setProvinceCode(request.getProvinceCode());
-        user.setProvinceName(request.getProvinceName() != null ? request.getProvinceName().trim() : null);
-        user.setWardCode(request.getWardCode());
-        user.setWardName(request.getWardName() != null ? request.getWardName().trim() : null);
+        if (request.getProvinceCode() != null) {
+            user.setProvinceCode(request.getProvinceCode());
+        }
+        if (request.getProvinceName() != null) {
+            user.setProvinceName(request.getProvinceName().trim());
+        }
+        if (request.getWardCode() != null) {
+            user.setWardCode(request.getWardCode());
+        }
+        if (request.getWardName() != null) {
+            user.setWardName(request.getWardName().trim());
+        }
         if (request.getAddressDetail() != null) {
             user.setAddressDetail(request.getAddressDetail().trim());
         }
 
         User updatedUser = userRepository.save(user);
         return UserResponse.fromEntity(updatedUser);
+    }
+
+    private void validatePasswordByteLength(String password) {
+        if (password != null && password.getBytes(StandardCharsets.UTF_8).length > 72) {
+            throw new IllegalArgumentException("Mật khẩu không được vượt quá 72 byte UTF-8.");
+        }
     }
 }

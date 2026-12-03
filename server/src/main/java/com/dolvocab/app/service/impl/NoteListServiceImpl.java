@@ -17,9 +17,11 @@ import com.dolvocab.app.repository.NoteListRepository;
 import com.dolvocab.app.repository.VocabularyRepository;
 import com.dolvocab.app.security.SecurityUtils;
 import com.dolvocab.app.service.NoteListService;
+import com.dolvocab.app.utils.HtmlSanitizer;
 import com.dolvocab.app.utils.ObjectIdValidator;
 import lombok.RequiredArgsConstructor;
 import org.bson.types.ObjectId;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.data.mongodb.core.BulkOperations;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.query.Criteria;
@@ -148,19 +150,23 @@ public class NoteListServiceImpl implements NoteListService {
         return toResponse(list, count, folder);
     }
 
+    private String generateNextAvailableCode(String userId) {
+        long counter = 1;
+        String candidate = String.format("LIST %02d", counter);
+        while (noteListRepository.findByCodeIgnoreCaseAndUserId(candidate, userId).isPresent()) {
+            counter++;
+            candidate = String.format("LIST %02d", counter);
+        }
+        return candidate;
+    }
+
     @Override
     @Transactional
     public NoteListResponse createNoteList(NoteListCreateRequest request) {
         User currentUser = securityUtils.getCurrentUser();
         String code = request.getCode();
         if (code == null || code.trim().isEmpty()) {
-            long counter = 1;
-            String candidate = String.format("LIST %02d", counter);
-            while (noteListRepository.findByCodeIgnoreCaseAndUserId(candidate, currentUser.getId()).isPresent()) {
-                counter++;
-                candidate = String.format("LIST %02d", counter);
-            }
-            code = candidate;
+            code = generateNextAvailableCode(currentUser.getId());
         } else {
             code = code.trim();
             if (noteListRepository.findByCodeIgnoreCaseAndUserId(code, currentUser.getId()).isPresent()) {
@@ -187,7 +193,7 @@ public class NoteListServiceImpl implements NoteListService {
                 .code(code)
                 .codeLower(code.toLowerCase())
                 .sourceReference(request.getSourceReference() != null ? request.getSourceReference().trim() : null)
-                .passage(request.getPassage() != null ? request.getPassage().trim() : null)
+                .passage(request.getPassage() != null ? HtmlSanitizer.sanitizeTipTapHtml(request.getPassage()) : null)
                 .note(request.getNote() != null ? request.getNote().trim() : null)
                 .sortOrder((int) count)
                 .build();
@@ -199,7 +205,7 @@ public class NoteListServiceImpl implements NoteListService {
                 boolean hasContent = pr.getContent() != null && !pr.getContent().trim().isEmpty();
                 if (hasTitle || hasContent) {
                     String pTitle = hasTitle ? pr.getTitle().trim() : ("Bài đọc " + (order + 1));
-                    String pContent = pr.getContent() != null ? pr.getContent() : "";
+                    String pContent = pr.getContent() != null ? HtmlSanitizer.sanitizeTipTapHtml(pr.getContent()) : "";
                     int wc = (pr.getWordCount() != null && pr.getWordCount() > 0) ? pr.getWordCount() : countWords(pContent);
                     String pid = (pr.getId() != null && ObjectId.isValid(pr.getId())) ? pr.getId() : new ObjectId().toHexString();
 
@@ -216,7 +222,12 @@ public class NoteListServiceImpl implements NoteListService {
             }
         }
 
-        NoteList saved = noteListRepository.save(list);
+        NoteList saved;
+        try {
+            saved = noteListRepository.save(list);
+        } catch (DuplicateKeyException e) {
+            throw new ConflictException("Mã danh sách '" + code + "' đã tồn tại!");
+        }
         return toResponse(saved, 0, folder);
     }
 
@@ -239,7 +250,7 @@ public class NoteListServiceImpl implements NoteListService {
             list.setCodeLower(newCode.toLowerCase());
         }
         list.setSourceReference(request.getSourceReference() != null ? request.getSourceReference().trim() : null);
-        list.setPassage(request.getPassage() != null ? request.getPassage().trim() : null);
+        list.setPassage(request.getPassage() != null ? HtmlSanitizer.sanitizeTipTapHtml(request.getPassage()) : null);
         list.setNote(request.getNote() != null ? request.getNote().trim() : null);
 
         NoteFolder folder = null;
@@ -265,7 +276,7 @@ public class NoteListServiceImpl implements NoteListService {
                 boolean hasContent = pr.getContent() != null && !pr.getContent().trim().isEmpty();
                 if (hasTitle || hasContent) {
                     String pTitle = hasTitle ? pr.getTitle().trim() : ("Bài đọc " + (order + 1));
-                    String pContent = pr.getContent() != null ? pr.getContent() : "";
+                    String pContent = pr.getContent() != null ? HtmlSanitizer.sanitizeTipTapHtml(pr.getContent()) : "";
                     int wc = (pr.getWordCount() != null && pr.getWordCount() > 0) ? pr.getWordCount() : countWords(pContent);
                     // Chỉ giữ ID nếu bài đọc đó thực sự thuộc danh sách này; ngược lại sinh ID mới
                     ReadingPassage previous = pr.getId() != null ? existingById.get(pr.getId()) : null;
@@ -287,7 +298,12 @@ public class NoteListServiceImpl implements NoteListService {
             }
         }
 
-        NoteList saved = noteListRepository.save(list);
+        NoteList saved;
+        try {
+            saved = noteListRepository.save(list);
+        } catch (DuplicateKeyException e) {
+            throw new ConflictException("Mã danh sách '" + list.getCode() + "' đã tồn tại!");
+        }
         Map<String, Long> countMap = vocabularyRepository.countVocabulariesGroupedByNoteListIds(currentUser.getId());
         long count = countMap.getOrDefault(saved.getId(), 0L);
 
@@ -345,19 +361,36 @@ public class NoteListServiceImpl implements NoteListService {
         }
 
         if (title != null && !title.trim().isEmpty()) {
-            return noteListRepository.findByTitleIgnoreCaseAndUserId(title.trim(), user.getId())
+            String trimmedTitle = title.trim();
+            return noteListRepository.findByTitleIgnoreCaseAndUserId(trimmedTitle, user.getId())
                     .orElseGet(() -> {
                         long count = noteListRepository.countByUserId(user.getId());
-                        String code = String.format("LIST %02d", count + 1);
-                        return noteListRepository.save(
-                                NoteList.builder()
-                                        .userId(user.getId())
-                                        .title(title.trim())
-                                        .code(code)
-                                        .codeLower(code.toLowerCase())
-                                        .sortOrder((int) count)
-                                        .build()
-                        );
+                        String code = generateNextAvailableCode(user.getId());
+                        try {
+                            return noteListRepository.save(
+                                    NoteList.builder()
+                                            .userId(user.getId())
+                                            .title(trimmedTitle)
+                                            .code(code)
+                                            .codeLower(code.toLowerCase())
+                                            .sortOrder((int) count)
+                                            .build()
+                            );
+                        } catch (DuplicateKeyException e) {
+                            return noteListRepository.findByTitleIgnoreCaseAndUserId(trimmedTitle, user.getId())
+                                    .orElseGet(() -> {
+                                        String retryCode = generateNextAvailableCode(user.getId());
+                                        return noteListRepository.save(
+                                                NoteList.builder()
+                                                        .userId(user.getId())
+                                                        .title(trimmedTitle)
+                                                        .code(retryCode)
+                                                        .codeLower(retryCode.toLowerCase())
+                                                        .sortOrder((int) count)
+                                                        .build()
+                                        );
+                                    });
+                        }
                     });
         }
 

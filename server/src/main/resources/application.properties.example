@@ -1,18 +1,19 @@
 spring.application.name=learning-english-backend
 server.port=8080
+# Bật xử lý X-Forwarded-For/X-Forwarded-Proto khi chạy sau reverse proxy (Nginx, Cloudflare, Render...)
+server.forward-headers-strategy=native
 
 # Đọc bí mật (SMTP, MongoDB, JWT...) từ file .env trong thư mục server/ (chạy từ server/ hoặc từ thư mục gốc dự án)
 spring.config.import=optional:file:.env[.properties],optional:file:server/.env[.properties]
 
 # MongoDB Configuration
+# Lưu ý: dự án dùng @Transactional với MongoTransactionManager nên MongoDB cần chạy dạng Replica Set
+# (ví dụ MongoDB Atlas hoặc local: mongod --replSet rs0 kèm ?replicaSet=rs0 trong MONGODB_URI).
 spring.data.mongodb.uri=${MONGODB_URI}
 spring.data.mongodb.auto-index-creation=false
 
-# MySQL DataSource configuration (Tuỳ chọn: dùng khi chạy profile migrate để chuyển dữ liệu từ MySQL)
-# spring.datasource.url=jdbc:mysql://localhost:3306/dol_vocab_db?createDatabaseIfNotExist=true&useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true&characterEncoding=UTF-8
-# spring.datasource.username=${MYSQL_USERNAME}
-# spring.datasource.password=${MYSQL_PASSWORD}
-# spring.datasource.driver-class-name=com.mysql.cj.jdbc.Driver
+# CORS: danh sách origin được phép (phân tách bằng dấu phẩy); đặt APP_CORS_ALLOWED_ORIGIN_PATTERNS khi deploy domain thật
+app.cors.allowed-origin-patterns=${APP_CORS_ALLOWED_ORIGIN_PATTERNS:http://localhost:5173,http://127.0.0.1:5173,http://localhost:4173}
 
 # =======================================================
 # Spring Mail Configuration (Gmail SMTP)
@@ -37,6 +38,5 @@ app.jwt.secret=${APP_JWT_SECRET}
 app.jwt.expiration-ms=900000
 app.jwt.refresh-expiration-days=30
 
-# Logging
-logging.level.com.dolvocab.app=DEBUG
-logging.level.org.hibernate.SQL=DEBUG
+# Logging (Production nên dùng INFO)
+logging.level.com.dolvocab.app=INFO

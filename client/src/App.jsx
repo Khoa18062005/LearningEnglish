@@ -1,11 +1,13 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { getVocabNoteListIds } from './utils/vocabLists';
+import { extractCollocationContent } from './utils/collocationMergePrefs';
 import Sidebar from './components/Sidebar';
 import Header from './components/Header';
 import MasterListPage from './features/vocabulary/pages/MasterListPage';
 import ReadingListView from './features/reading-lists/pages/ReadingListView';
 import ListVocabularyPage from './features/reading-lists/pages/ListVocabularyPage';
 import WordFamiliesPage from './features/vocabulary/pages/WordFamiliesPage';
+import PhrasalVerbsPage from './features/vocabulary/pages/PhrasalVerbsPage';
 import CategoryView from './features/categories/pages/CategoryView';
 import TopicVocabularyPage from './features/categories/pages/TopicVocabularyPage';
 import AddVocabModal from './features/vocabulary/components/AddVocabModal';
@@ -13,6 +15,18 @@ import VocabDetailModal from './features/vocabulary/components/VocabDetailModal'
 import RelatedVocabGroupModal from './features/vocabulary/components/RelatedVocabGroupModal';
 import FlashcardStage from './features/vocabulary/components/FlashcardStage';
 import FlashcardGatherOverlay from './features/vocabulary/components/FlashcardGatherOverlay';
+import {
+  getFlashcardVocabKey,
+  loadFlashcardSessionFromStorage,
+  clearFlashcardSessionFromStorage,
+} from './features/vocabulary/utils/flashcardStorage';
+import { speakVocabVoice, preloadVoices, stopVoicePlayback } from './utils/voiceEngine';
+import QuizStage from './features/quiz/components/QuizStage';
+import QuizPortalOverlay from './features/quiz/components/QuizPortalOverlay';
+import {
+  loadQuizSessionFromStorage,
+  clearQuizSessionFromStorage,
+} from './features/quiz/utils/quizEngine';
 import AddReadingListModal from './features/reading-lists/components/AddReadingListModal';
 import AddNoteFolderModal from './features/reading-lists/components/AddNoteFolderModal';
 import CategoryModal from './components/CategoryModal';
@@ -151,6 +165,9 @@ export default function App() {
       if (tab === 'word-families' || tab === 'families') {
         return { view: 'word-families', listId: null, category: null };
       }
+      if (tab === 'phrasal-verbs' || tab === 'phrasal') {
+        return { view: 'phrasal-verbs', listId: null, category: null };
+      }
       if (tab === 'list-vocabulary' || tab === 'list vocabulary' || tab === 'lists' || tab === 'reading-lists') {
         return { view: 'list-vocabulary', listId: null, category: null };
       }
@@ -181,6 +198,9 @@ export default function App() {
         if (savedView === 'word-families') {
           return { view: 'word-families', listId: null, category: null };
         }
+        if (savedView === 'phrasal-verbs') {
+          return { view: 'phrasal-verbs', listId: null, category: null };
+        }
         if (savedView === 'list-vocabulary') {
           return { view: 'list-vocabulary', listId: null, category: null };
         }
@@ -207,16 +227,71 @@ export default function App() {
   // Ref cho vùng cuộn chính (<main>) để đưa về đầu trang khi chuyển view
   const mainScrollRef = React.useRef(null);
 
-  // Trạng thái chế độ Luyện Flashcard (gathering -> active -> exiting)
-  const [flashcardSession, setFlashcardSession] = useState(null);
+  // Trạng thái chế độ Luyện Flashcard (gathering -> active -> exiting; lưu tạm localStorage để F5 không bị thoát)
+  const [flashcardSession, setFlashcardSession] = useState(() => {
+    const authViews = new Set(['home', 'login', 'register', 'forgot-password', 'verify-otp']);
+    if (authViews.has(initialNav.view)) return null;
+    if (loadQuizSessionFromStorage()) return null;
+    const saved = loadFlashcardSessionFromStorage();
+    if (!saved) return null;
+    return {
+      phase: 'active',
+      words: Array.isArray(saved.words) ? saved.words : [],
+      wordIds: Array.isArray(saved.wordIds) ? saved.wordIds : [],
+      title: saved.title || 'Luyện Flashcard',
+      restoredSession: saved,
+      snapshots: [],
+      targetRect: null,
+    };
+  });
   const flashcardExitTimerRef = React.useRef(null);
 
+  // Trạng thái chế độ Bài kiểm tra Quiz 2D Vũ trụ (chỉ lưu tạm ở localStorage, xóa khi thoát)
+  const [quizSession, setQuizSession] = useState(() => {
+    const authViews = new Set(['home', 'login', 'register', 'forgot-password', 'verify-otp']);
+    if (authViews.has(initialNav.view)) return null;
+    const saved = loadQuizSessionFromStorage();
+    if (!saved) return null;
+    return {
+      phase: 'active',
+      isViewSwitched: true,
+      sourceWords: Array.isArray(saved.sourceWords) ? saved.sourceWords : [],
+      sourceWordIds: Array.isArray(saved.sourceWordIds) ? saved.sourceWordIds : [],
+      title: saved.title || 'Bài kiểm tra từ vựng',
+      restoredSession: saved,
+      targetRect: null,
+      originPoint: null,
+    };
+  });
+
+  const prevNavKeyRef = React.useRef(
+    `${initialNav.view}|${initialNav.listId || ''}|${initialNav.category || ''}|${initialNav.folderId || ''}`
+  );
+
   useEffect(() => {
+    const navKey = `${currentView}|${selectedReadingListId || ''}|${selectedCategory || ''}|${selectedFolderId || ''}`;
     if (mainScrollRef.current) {
       mainScrollRef.current.scrollTop = 0;
     }
-    // Tự động thoát chế độ Flashcard nếu người dùng chuyển sang trang khác qua Sidebar
-    setFlashcardSession(null);
+    // Chỉ thoát Flashcard & Quiz khi người dùng chủ động điều hướng sang trang khác sau lần mount đầu tiên
+    if (prevNavKeyRef.current !== navKey) {
+      prevNavKeyRef.current = navKey;
+      const nonLmsViews = new Set(['home', 'login', 'register', 'forgot-password', 'verify-otp']);
+      setFlashcardSession((prev) => {
+        if (!prev) return null;
+        clearFlashcardSessionFromStorage();
+        return null;
+      });
+      setQuizSession((prev) => {
+        if (!prev) return null;
+        clearQuizSessionFromStorage();
+        if (nonLmsViews.has(currentView) || prev.phase !== 'active') {
+          return null;
+        }
+        // Chạy hiệu ứng Cổng Hút Không Gian 2D hút sạch bóng tối về trắng rồi hạ cánh sang tab mới
+        return { ...prev, phase: 'exiting', isViewSwitched: true };
+      });
+    }
   }, [currentView, selectedReadingListId, selectedCategory, selectedFolderId]);
 
   useEffect(() => {
@@ -258,10 +333,14 @@ export default function App() {
       });
     }
 
+    clearFlashcardSessionFromStorage();
+    preloadVoices(words.slice(0, 4), 4);
     setFlashcardSession({
       phase: 'gathering',
       words: [...words],
+      wordIds: words.map(getFlashcardVocabKey).filter(Boolean),
       title: title || 'Luyện Flashcard',
+      restoredSession: null,
       snapshots,
       targetRect: {
         left: targetRect.left,
@@ -285,6 +364,7 @@ export default function App() {
   }, []);
 
   const handleExitFlashcard = useCallback(() => {
+    clearFlashcardSessionFromStorage();
     setFlashcardSession((prev) => {
       if (!prev || prev.phase === 'exiting') return prev;
       if (prev.phase === 'gathering') return null;
@@ -297,6 +377,117 @@ export default function App() {
       setFlashcardSession(null);
       flashcardExitTimerRef.current = null;
     }, 200);
+  }, []);
+
+  const handleStartQuiz = useCallback((words, title, triggerEvent = null) => {
+    const cleanWords = Array.isArray(words) ? words.filter((w) => w && w.word && w.word.trim()) : [];
+    if (cleanWords.length === 0) return;
+
+    const mainEl = mainScrollRef.current || document.getElementById('app-main-scroll');
+    const rawRect = mainEl
+      ? mainEl.getBoundingClientRect()
+      : {
+          left: 0,
+          top: 64,
+          right: window.innerWidth,
+          bottom: window.innerHeight,
+          width: window.innerWidth,
+          height: window.innerHeight - 64,
+        };
+    const targetRect = {
+      left: rawRect.left,
+      top: rawRect.top,
+      right: rawRect.right,
+      bottom: rawRect.bottom,
+      width: rawRect.width,
+      height: rawRect.height,
+    };
+
+    // Ghi nhận tọa độ tâm nút "Làm bài Quiz" vừa bấm để bắn tia năng lượng khai mở Cổng Không Gian 2D
+    let originPoint = null;
+    try {
+      const btnEl = triggerEvent?.currentTarget;
+      if (btnEl && typeof btnEl.getBoundingClientRect === 'function') {
+        const bRect = btnEl.getBoundingClientRect();
+        originPoint = { x: bRect.left + bRect.width / 2, y: bRect.top + bRect.height / 2 };
+      } else if (Number.isFinite(triggerEvent?.clientX) && Number.isFinite(triggerEvent?.clientY)) {
+        originPoint = { x: triggerEvent.clientX, y: triggerEvent.clientY };
+      }
+    } catch {
+      originPoint = null;
+    }
+
+    // Xóa phiên tạm cũ (nếu có) trước khi mở Cổng Không Gian 2D cho phiên Quiz mới
+    clearQuizSessionFromStorage();
+    clearFlashcardSessionFromStorage();
+    setFlashcardSession(null);
+    setQuizSession({
+      phase: 'portal',
+      isViewSwitched: false,
+      sourceWords: [...cleanWords],
+      title: title || 'Bài kiểm tra từ vựng',
+      restoredSession: null,
+      targetRect,
+      originPoint,
+    });
+  }, []);
+
+  const handleQuizPortalSwitch = useCallback(() => {
+    setQuizSession((prev) => {
+      if (!prev || prev.isViewSwitched) return prev;
+      return { ...prev, isViewSwitched: true };
+    });
+    if (mainScrollRef.current) {
+      mainScrollRef.current.scrollTop = 0;
+    }
+  }, []);
+
+  const handleQuizPortalComplete = useCallback(() => {
+    setQuizSession((prev) => {
+      if (!prev) return prev;
+      return { ...prev, phase: 'active', isViewSwitched: true };
+    });
+  }, []);
+
+  const [quizExitRequestToken, setQuizExitRequestToken] = useState(0);
+
+  const handleExitQuiz = useCallback(() => {
+    clearQuizSessionFromStorage();
+    setQuizSession((prev) => {
+      if (!prev) return null;
+      if (prev.phase === 'portal') return null;
+      if (prev.phase === 'exiting') return null;
+      return { ...prev, phase: 'exiting', isViewSwitched: true };
+    });
+  }, []);
+
+  const handleRequestExitQuiz = useCallback(() => {
+    if (!quizSession) return;
+    if (quizSession.phase === 'portal') {
+      clearQuizSessionFromStorage();
+      setQuizSession(null);
+      return;
+    }
+    if (quizSession.phase === 'active') {
+      setQuizExitRequestToken((prev) => prev + 1);
+    }
+  }, [quizSession]);
+
+  const handleCancelQuizPortal = useCallback(() => {
+    clearQuizSessionFromStorage();
+    setQuizSession(null);
+  }, []);
+
+  const handleQuizExitSwitch = useCallback(() => {
+    setQuizSession((prev) => {
+      if (!prev || prev.phase !== 'exiting') return prev;
+      return { ...prev, isViewSwitched: false };
+    });
+  }, []);
+
+  const handleQuizExitComplete = useCallback(() => {
+    clearQuizSessionFromStorage();
+    setQuizSession(null);
   }, []);
 
   // Modal state
@@ -598,14 +789,21 @@ export default function App() {
             localStorage.setItem('current_user', JSON.stringify(user));
           }
         } catch (err) {
-          console.warn('Phiên đăng nhập hết hạn hoặc token không hợp lệ:', err.message);
-          authApi.logout();
-          setCurrentUser(null);
-          setVocabList([]);
-          setReadingLists([]);
-          setNoteFolders([]);
-          setCategories([]);
-          setWordFamilies([]);
+          const status = err?.response?.status;
+          // Chỉ đăng xuất khi máy chủ xác nhận token không hợp lệ/hết hạn (401/403).
+          // Lỗi mạng hoặc backend đang khởi động lại -> giữ nguyên phiên để người dùng không bị văng oan.
+          if (status === 401 || status === 403) {
+            console.warn('Phiên đăng nhập hết hạn hoặc token không hợp lệ:', err.message);
+            authApi.logout();
+            setCurrentUser(null);
+            setVocabList([]);
+            setReadingLists([]);
+            setNoteFolders([]);
+            setCategories([]);
+            setWordFamilies([]);
+          } else {
+            console.warn('Không thể kết nối máy chủ để xác thực phiên (giữ nguyên trạng thái cục bộ):', err?.message);
+          }
           setIsBackendConnected(false);
         }
       }
@@ -677,6 +875,14 @@ export default function App() {
       params.set('tab', 'word-families');
       try {
         sessionStorage.setItem('last_vocab_view', 'word-families');
+        sessionStorage.removeItem('last_vocab_list_id');
+        sessionStorage.removeItem('last_vocab_category');
+      } catch (e) {}
+    } else if (currentView === 'phrasal-verbs') {
+      targetPath = '/vocab';
+      params.set('tab', 'phrasal-verbs');
+      try {
+        sessionStorage.setItem('last_vocab_view', 'phrasal-verbs');
         sessionStorage.removeItem('last_vocab_list_id');
         sessionStorage.removeItem('last_vocab_category');
       } catch (e) {}
@@ -865,6 +1071,10 @@ export default function App() {
       setNoteFolders([]);
       setCategories([]);
       setWordFamilies([]);
+      clearQuizSessionFromStorage();
+      setQuizSession(null);
+      clearFlashcardSessionFromStorage();
+      setFlashcardSession(null);
       setIsBackendConnected(false);
       setCurrentView('login');
       showToast({
@@ -892,6 +1102,11 @@ export default function App() {
     setNoteFolders([]);
     setCategories([]);
     setWordFamilies([]);
+    clearQuizSessionFromStorage();
+    setQuizSession(null);
+    clearFlashcardSessionFromStorage();
+    setFlashcardSession(null);
+    stopVoicePlayback();
     setIsBackendConnected(false);
 
     // 3. Trở về trang Home ngay lập tức và đồng bộ URL về '/'
@@ -908,35 +1123,11 @@ export default function App() {
     });
   };
 
-  // Audio Pronunciation: Native Human Audio (.mp3) with Web Speech API fallback
-  const handlePronounce = (word, audioUrl) => {
-    if (audioUrl) {
-      try {
-        const audio = new Audio(audioUrl);
-        audio.play().catch((err) => {
-          console.warn('Audio MP3 không phát được, chuyển sang Web Speech API:', err);
-          fallbackSpeech(word);
-        });
-        return;
-      } catch (e) {
-        fallbackSpeech(word);
-        return;
-      }
-    }
-    fallbackSpeech(word);
-  };
-
-  const fallbackSpeech = (word) => {
-    if ('speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
-      const utterance = new SpeechSynthesisUtterance(word);
-      utterance.lang = 'en-US';
-      utterance.rate = 0.9;
-      window.speechSynthesis.speak(utterance);
-    } else {
-      alert(`Phát âm cho từ: ${word}`);
-    }
-  };
+  // Audio Pronunciation: 1 giọng Mỹ chuẩn duy nhất (Youdao US) + Preload/Cache RAM + fallback TTS cố định
+  const handlePronounce = useCallback((word, _audioUrl, options = {}) => {
+    if (!word) return;
+    speakVocabVoice(word, options);
+  }, []);
 
   // Helper to safely merge updated server response without wiping out local rich meaning details
   const safeMergeVocab = (local, remote) => {
@@ -953,9 +1144,219 @@ export default function App() {
     };
   };
 
+  // Gom một thẻ Collocation độc lập (hoặc bản nháp mới) vào thẳng bên trong thẻ từ gốc (an toàn, không mất dữ liệu)
+  const handleMergeCollocationIntoVocab = async (targetVocab, collocationVocab) => {
+    if (!targetVocab || !collocationVocab) return false;
+    const latestTarget =
+      (vocabList || []).find((v) => targetVocab.id && String(v.id) === String(targetVocab.id)) ||
+      targetVocab;
+
+    const extracted = extractCollocationContent(collocationVocab);
+    if (!extracted.phrase) return false;
+
+    const targetPos = (latestTarget.pos || latestTarget.forms?.[0]?.pos || 'n').toLowerCase();
+    const targetPosLabel =
+      latestTarget.posLabel ||
+      latestTarget.forms?.[0]?.posLabel ||
+      (targetPos === 'n' ? 'Noun' : targetPos === 'v' ? 'Verb' : targetPos === 'adj' ? 'Adjective' : targetPos === 'adv' ? 'Adverb' : 'Noun');
+    const targetCountability =
+      targetPos === 'n' ? latestTarget.countability || latestTarget.forms?.[0]?.countability || '[C]' : null;
+
+    const existingForms = Array.isArray(latestTarget.forms) ? [...latestTarget.forms] : [];
+    // Bỏ form base rỗng nếu chỉ dùng làm placeholder ban đầu
+    const cleanedForms = existingForms.filter(
+      (f) =>
+        !(
+          f.type === 'base' &&
+          !f.pattern &&
+          !f.collocation &&
+          !f.example &&
+          !f.note
+        )
+    );
+
+    const phraseLower = extracted.phrase.toLowerCase();
+    const dupIdx = cleanedForms.findIndex(
+      (f) => (f.collocation || '').trim().toLowerCase() === phraseLower && f.type !== 'phrasal_verb'
+    );
+
+    const newColForm = {
+      type: 'collocation',
+      pos: targetPos,
+      posLabel: targetPosLabel,
+      countability: targetCountability,
+      pattern: '',
+      collocation: extracted.phrase,
+      synonym: latestTarget.synonyms || '',
+      closeMeanings: latestTarget.closeMeanings || '',
+      meaning: extracted.meaning || latestTarget.meaning || '',
+      example: extracted.example || '',
+      note: extracted.note || '',
+    };
+
+    if (dupIdx !== -1) {
+      cleanedForms[dupIdx] = {
+        ...cleanedForms[dupIdx],
+        ...newColForm,
+        meaning: newColForm.meaning || cleanedForms[dupIdx].meaning,
+        example: newColForm.example || cleanedForms[dupIdx].example,
+        note: newColForm.note || cleanedForms[dupIdx].note,
+      };
+    } else {
+      cleanedForms.push(newColForm);
+    }
+
+    // Gộp danh sách bài đọc & chủ đề từ thẻ collocation sang từ gốc để không bị mất khỏi bài đọc
+    const mergedListIds = Array.from(
+      new Set([...getVocabNoteListIds(latestTarget), ...extracted.noteListIds].map(String))
+    );
+    const existingCats = Array.isArray(latestTarget.categories)
+      ? latestTarget.categories.map((c) => (typeof c === 'string' ? c : c?.name)).filter(Boolean)
+      : [];
+    const mergedCategories = Array.from(new Set([...existingCats, ...extracted.categories]));
+
+    const updatedTargetPayload = {
+      ...latestTarget,
+      noteListIds: mergedListIds,
+      readingListId: latestTarget.readingListId || mergedListIds[0] || null,
+      categories: mergedCategories,
+      forms: cleanedForms,
+    };
+
+    const isExistingStandalone = Boolean(collocationVocab.id && !collocationVocab.isNewDraft);
+
+    try {
+      let finalTarget = updatedTargetPayload;
+      if (latestTarget.id && isBackendConnected) {
+        // 1. Cập nhật từ gốc trước — chỉ xóa thẻ lẻ sau khi bước này thành công
+        const updated = await vocabApi.update(latestTarget.id, updatedTargetPayload);
+        finalTarget = safeMergeVocab(updatedTargetPayload, updated);
+
+        if (isExistingStandalone) {
+          await vocabApi.delete(collocationVocab.id);
+        }
+      }
+
+      // 2. Đồng bộ state cục bộ ngay lập tức
+      setVocabList((prev) => {
+        const filtered = isExistingStandalone
+          ? prev.filter((v) => String(v.id) !== String(collocationVocab.id))
+          : prev;
+        return filtered.map((v) =>
+          String(v.id) === String(latestTarget.id) ? finalTarget : v
+        );
+      });
+
+      setLastMutation({ type: 'update', data: finalTarget, timestamp: Date.now() });
+      if (isExistingStandalone) {
+        setTimeout(() => {
+          setLastMutation({ type: 'delete', data: collocationVocab.id, timestamp: Date.now() });
+        }, 0);
+      }
+
+      setSelectedDetailVocab((prev) => {
+        if (!prev) return null;
+        if (String(prev.id) === String(latestTarget.id)) return { ...prev, ...finalTarget };
+        if (isExistingStandalone && String(prev.id) === String(collocationVocab.id)) return finalTarget;
+        return prev;
+      });
+
+      if (isBackendConnected) {
+        loadBackendData();
+      }
+
+      showToast({
+        title: 'Đã gom Collocation',
+        message: isExistingStandalone
+          ? `Đã gom "${extracted.phrase}" vào từ "${latestTarget.word}" và gỡ thẻ lẻ.`
+          : `Đã thêm trực tiếp "${extracted.phrase}" vào từ "${latestTarget.word}".`,
+        type: 'success',
+        duration: 3200,
+      });
+
+      return true;
+    } catch (err) {
+      console.error('Gom Collocation vào từ gốc thất bại:', err);
+      showToast({
+        title: 'Không thể gom Collocation',
+        message: err?.message || 'Vui lòng thử lại sau.',
+        type: 'error',
+      });
+      return false;
+    }
+  };
+
   // Add or update vocabulary (syncs to Spring Boot if available)
   const handleSaveVocab = async (vocabData, editId) => {
-    const { companionVocabIdsToGroup = [], ...cleanVocabData } = vocabData || {};
+    const {
+      companionVocabIdsToGroup = [],
+      linkedCollocationUpdates = [],
+      ...cleanVocabData
+    } = vocabData || {};
+
+    // Đồng bộ ngược thay đổi của các thẻ Collocation độc lập nếu người dùng sửa trực tiếp trong modal từ gốc
+    const syncLinkedCollocations = async () => {
+      if (!Array.isArray(linkedCollocationUpdates) || linkedCollocationUpdates.length === 0) return;
+      for (const upd of linkedCollocationUpdates) {
+        const orig = upd.originalVocab;
+        if (!orig || !upd.id) continue;
+        const firstForm = orig.forms?.[0] || {};
+        const nextMeaning = upd.meaning || orig.meaning || '';
+        const nextDetails = [
+          {
+            id: 1,
+            text: nextMeaning,
+            meaning: nextMeaning,
+            exampleList: upd.example ? [upd.example] : [],
+            noteList: upd.note ? [upd.note] : [],
+            example: upd.example || '',
+            note: upd.note || '',
+            synonyms: orig.synonyms || '',
+            closeMeanings: orig.closeMeanings || '',
+          },
+        ];
+        const nextPayload = {
+          ...orig,
+          word: upd.word,
+          meaning: nextMeaning,
+          meanings: nextMeaning ? [nextMeaning] : [],
+          meaningDetails: nextDetails,
+          meaningDetailsJson: JSON.stringify(nextDetails),
+          example: upd.example || '',
+          note: upd.note || '',
+          noteListIds: getVocabNoteListIds(orig),
+          forms: [
+            {
+              ...firstForm,
+              type: 'collocation',
+              pos: 'collocation',
+              posLabel: 'Collocation',
+              phrase: upd.word,
+              collocation: firstForm.keywords || firstForm.collocation || cleanVocabData.word || upd.word,
+              meaning: nextMeaning,
+              example: upd.example || '',
+              note: upd.note || '',
+            },
+          ],
+        };
+        try {
+          if (isBackendConnected) {
+            const savedLinked = await vocabApi.update(upd.id, nextPayload);
+            const mergedLinked = safeMergeVocab(nextPayload, savedLinked);
+            setVocabList((prev) =>
+              prev.map((v) => (String(v.id) === String(upd.id) ? mergedLinked : v))
+            );
+            setLastMutation({ type: 'update', data: mergedLinked, timestamp: Date.now() });
+          } else {
+            setVocabList((prev) =>
+              prev.map((v) => (String(v.id) === String(upd.id) ? { ...v, ...nextPayload } : v))
+            );
+          }
+        } catch (colErr) {
+          console.warn('Đồng bộ thẻ Collocation độc lập thất bại:', colErr);
+        }
+      }
+    };
 
     // Một từ chỉ có một thẻ: thêm mới không bao giờ ghi đè thẻ có sẵn (modal đã chặn từ trùng)
     const targetId = editId || editingVocab?.id;
@@ -979,6 +1380,7 @@ export default function App() {
             console.warn('Gom các từ cùng họ vào Word Family thất bại:', wfErr);
           }
         }
+        await syncLinkedCollocations();
         setLastMutation({ type: 'update', data: mergedUpdated, timestamp: Date.now() });
         setVocabList((prev) =>
           prev.map((v) => (v.id === targetId ? mergedUpdated : v))
@@ -1012,6 +1414,7 @@ export default function App() {
             console.warn('Gom các từ cùng họ vào Word Family thất bại:', wfErr);
           }
         }
+        await syncLinkedCollocations();
         setLastMutation({ type: 'create', data: mergedCreated, timestamp: Date.now() });
         if (selectedPos !== 'all' && created.pos && created.pos !== selectedPos) {
           setSelectedPos('all');
@@ -1048,6 +1451,7 @@ export default function App() {
     }
 
     // Local fallback (when offline or backend not running)
+    await syncLinkedCollocations();
     setVocabList((prev) => {
       const exists = prev.some((v) => (targetId && v.id === targetId) || (v.id === vocabData.id));
       if (exists) {
@@ -1241,7 +1645,7 @@ export default function App() {
 
     // Local fallback
     const localNewList = {
-      id: Date.now(),
+      id: `local-list-${++eventSeqRef.current}`,
       code: newListPayload.code || `LIST ${readingLists.length + 1}`,
       title: newListPayload.title,
       shortTitle: newListPayload.code || newListPayload.title,
@@ -1330,8 +1734,46 @@ export default function App() {
   };
 
   // Hộp thoại xóa thư mục / danh sách có nhiều lựa chọn
+  const eventSeqRef = useRef(0);
   const [deleteDialog, setDeleteDialog] = useState(null);
   const [isDeleting, setIsDeleting] = useState(false);
+
+  // Phím ESC thoát chế độ Quiz (chỉ khi đang ở pha active và không có modal nào cao hơn đang mở)
+  useEffect(() => {
+    if (quizSession?.phase !== 'active') return undefined;
+    const handleEscQuiz = (e) => {
+      if (e.key !== 'Escape') return;
+      if (
+        isAddModalOpen ||
+        selectedDetailVocab ||
+        peekVocab ||
+        relatedGroupModalData ||
+        notification.isOpen ||
+        deleteDialog ||
+        isAddReadingListModalOpen ||
+        isNoteFolderModalOpen ||
+        isCategoryModalOpen
+      ) {
+        return;
+      }
+      e.preventDefault();
+      handleRequestExitQuiz();
+    };
+    window.addEventListener('keydown', handleEscQuiz);
+    return () => window.removeEventListener('keydown', handleEscQuiz);
+  }, [
+    quizSession?.phase,
+    isAddModalOpen,
+    selectedDetailVocab,
+    peekVocab,
+    relatedGroupModalData,
+    notification.isOpen,
+    deleteDialog,
+    isAddReadingListModalOpen,
+    isNoteFolderModalOpen,
+    isCategoryModalOpen,
+    handleRequestExitQuiz,
+  ]);
 
   const handleDeleteFolder = (folderId) => {
     const folder = noteFolders.find((f) => String(f.id) === String(folderId));
@@ -1340,7 +1782,7 @@ export default function App() {
     const keptCount = linked.length - exclusive.length;
 
     setDeleteDialog({
-      key: Date.now(),
+      key: ++eventSeqRef.current,
       kind: 'folder',
       targetId: folderId,
       title: folder?.name ? `Xóa thư mục "${folder.name}"` : 'Xóa thư mục',
@@ -1380,7 +1822,7 @@ export default function App() {
     const listName = list?.shortTitle || list?.code || list?.title;
 
     setDeleteDialog({
-      key: Date.now(),
+      key: ++eventSeqRef.current,
       kind: 'list',
       targetId: id,
       title: listName ? `Xóa danh sách "${listName}"` : 'Xóa danh sách',
@@ -1525,7 +1967,7 @@ export default function App() {
     } else {
       if (isBackendConnected) await vocabApi.delete(id);
       setVocabList((prev) => prev.filter((v) => String(v.id) !== String(id)));
-      setLastMutation({ type: 'delete', data: id, timestamp: Date.now() });
+      setLastMutation({ type: 'delete', data: id, timestamp: ++eventSeqRef.current });
       setSelectedDetailVocab((prev) => (prev?.id === id ? null : prev));
       showToast('Đã xóa vĩnh viễn từ vựng.');
     }
@@ -2188,10 +2630,16 @@ export default function App() {
     );
   }
 
+  const isCosmicDark = Boolean(quizSession?.isViewSwitched);
+
   return (
-    <div className="h-screen overflow-hidden bg-canvas-slate text-text-body font-body antialiased">
-      {/* Nút Floating Action Button (FAB) thêm từ vựng mới (ẩn khi đang ở chế độ Flashcard) */}
-      {!flashcardSession && (
+    <div
+      className={`h-screen overflow-hidden font-body antialiased ${
+        isCosmicDark ? 'bg-[#091022] text-slate-100' : 'bg-canvas-slate text-text-body'
+      }`}
+    >
+      {/* Nút Floating Action Button (FAB) thêm từ vựng mới (ẩn khi đang ở chế độ Flashcard hoặc Quiz Vũ trụ) */}
+      {!flashcardSession && !isCosmicDark && (
       <button
         type="button"
         onClick={handleOpenAddModal}
@@ -2216,6 +2664,7 @@ export default function App() {
 
       {/* Sidebar Navigation */}
       <Sidebar
+        isCosmicMode={isCosmicDark}
         currentView={currentView}
         setCurrentView={setCurrentView}
         selectedReadingListId={selectedReadingListId}
@@ -2300,6 +2749,10 @@ export default function App() {
           isFlashcardMode={Boolean(flashcardSession)}
           flashcardTitle={flashcardSession?.title || null}
           onExitFlashcard={handleExitFlashcard}
+          isQuizMode={Boolean(quizSession?.isViewSwitched)}
+          quizTitle={quizSession?.title || null}
+          onExitQuiz={handleRequestExitQuiz}
+          isCosmicMode={isCosmicDark}
         />
 
         {/* Hiệu ứng Cơn lốc bài 3D + Sóng hạt Crimson thu gom từ vựng vào bộ thẻ Flashcard */}
@@ -2314,13 +2767,76 @@ export default function App() {
           />
         )}
 
+        {/* Hiệu ứng Cổng Không Gian 2D Toàn Màn Hình (Vào: lan vũ trụ đen phủ kín | Ra: hút toàn bộ màu đen về trắng) */}
+        {quizSession?.phase === 'portal' && (
+          <QuizPortalOverlay
+            mode="enter"
+            title={quizSession.title}
+            originPoint={quizSession.originPoint}
+            onSwitchView={handleQuizPortalSwitch}
+            onComplete={handleQuizPortalComplete}
+            onCancel={handleCancelQuizPortal}
+          />
+        )}
+
+        {quizSession?.phase === 'exiting' && (
+          <QuizPortalOverlay
+            mode="exit"
+            title={quizSession.title}
+            onSwitchView={handleQuizExitSwitch}
+            onComplete={handleQuizExitComplete}
+            onCancel={handleQuizExitComplete}
+          />
+        )}
+
         {/* Dynamic Page Views */}
-        <main id="app-main-scroll" ref={mainScrollRef} className="flex-1 min-h-0 overflow-y-auto">
-          {flashcardSession && (flashcardSession.phase === 'active' || flashcardSession.phase === 'exiting') ? (
+        <main id="app-main-scroll" ref={mainScrollRef} className="flex-1 min-h-0 stable-scroll-y">
+          {quizSession && quizSession.isViewSwitched ? (
+            <div
+              className={`min-h-full transition-all duration-350 ease-in ${
+                quizSession.phase === 'exiting'
+                  ? 'scale-[0.93] opacity-75 pointer-events-none select-none'
+                  : 'opacity-100'
+              }`}
+            >
+              <QuizStage
+                sourceWords={
+                  quizSession.sourceWords.length > 0
+                    ? quizSession.sourceWords
+                    : Array.isArray(quizSession.sourceWordIds) && quizSession.sourceWordIds.length > 0 && vocabList.length > 0
+                    ? vocabList.filter((v) =>
+                        quizSession.sourceWordIds.includes(String(v.id ?? v.word))
+                      )
+                    : vocabList
+                }
+                allVocabs={vocabList.length > 0 ? vocabList : quizSession.sourceWords}
+                title={quizSession.title}
+                restoredSession={quizSession.restoredSession}
+                isExiting={quizSession.phase === 'exiting'}
+                exitRequestToken={quizExitRequestToken}
+                onExit={handleExitQuiz}
+                onInspectVocab={(vocabItem) => {
+                  setDetailSourceWord(null);
+                  setSelectedDetailVocab(vocabItem);
+                }}
+              />
+            </div>
+          ) : flashcardSession && (flashcardSession.phase === 'active' || flashcardSession.phase === 'exiting') ? (
             <FlashcardStage
-              words={flashcardSession.words}
-              allVocabs={vocabList}
+              words={
+                flashcardSession.words.length > 0
+                  ? flashcardSession.words
+                  : Array.isArray(flashcardSession.wordIds) &&
+                    flashcardSession.wordIds.length > 0 &&
+                    vocabList.length > 0
+                  ? vocabList.filter((v) =>
+                      flashcardSession.wordIds.includes(getFlashcardVocabKey(v))
+                    )
+                  : vocabList
+              }
+              allVocabs={vocabList.length > 0 ? vocabList : flashcardSession.words}
               title={flashcardSession.title}
+              restoredSession={flashcardSession.restoredSession}
               onPronounce={handlePronounce}
               onExit={handleExitFlashcard}
               isExiting={flashcardSession.phase === 'exiting'}
@@ -2330,6 +2846,8 @@ export default function App() {
               className={`transition-all duration-350 ease-out ${
                 flashcardSession?.phase === 'gathering'
                   ? 'opacity-0 scale-[0.96] blur-[3px] pointer-events-none select-none'
+                  : quizSession?.phase === 'portal'
+                  ? 'scale-[0.98] pointer-events-none select-none'
                   : 'opacity-100 scale-100 blur-0'
               }`}
             >
@@ -2360,6 +2878,7 @@ export default function App() {
               onSelectRelatedWord={handleSelectRelatedWord}
               onOpenRelatedGroup={handleOpenRelatedGroup}
               onSelectReadingList={handleSelectReadingList}
+              onMergeCollocation={handleMergeCollocationIntoVocab}
               searchTerm={searchTerm}
               setSearchTerm={setSearchTerm}
               selectedPos={selectedPos}
@@ -2368,6 +2887,7 @@ export default function App() {
               lastMutation={lastMutation}
               sortBy={sortBy}
               setSortBy={setSortBy}
+              onStartQuiz={handleStartQuiz}
             />
           )}
 
@@ -2388,6 +2908,7 @@ export default function App() {
                 showNotification={showNotification}
                 onSelectRelatedWord={handleSelectRelatedWord}
                 onOpenRelatedGroup={handleOpenRelatedGroup}
+                onMergeCollocation={handleMergeCollocationIntoVocab}
                 onBackToListVocabulary={() => {
                   setCurrentView('list-vocabulary');
                   setSelectedReadingListId(null);
@@ -2400,6 +2921,7 @@ export default function App() {
                 sortBy={sortBy}
                 setSortBy={setSortBy}
                 onStartFlashcard={handleStartFlashcard}
+                onStartQuiz={handleStartQuiz}
               />
             ) : loading ? (
               <div className="p-16 max-w-lg mx-auto text-center flex flex-col items-center justify-center gap-3">
@@ -2457,6 +2979,7 @@ export default function App() {
                 onSelectRelatedWord={handleSelectRelatedWord}
                 onOpenRelatedGroup={handleOpenRelatedGroup}
                 onSelectReadingList={handleSelectReadingList}
+                onMergeCollocation={handleMergeCollocationIntoVocab}
                 onEditCategory={handleEditCategory}
                 onDeleteCategory={handleDeleteCategory}
                 onBackToTopicVocabulary={() => {
@@ -2471,6 +2994,7 @@ export default function App() {
                 sortBy={sortBy}
                 setSortBy={setSortBy}
                 onStartFlashcard={handleStartFlashcard}
+                onStartQuiz={handleStartQuiz}
               />
             ) : loading ? (
               <div className="p-16 max-w-lg mx-auto text-center flex flex-col items-center justify-center gap-3">
@@ -2548,6 +3072,20 @@ export default function App() {
               onGroupWordFamily={handleGroupWordFamily}
               onUpdateWordFamily={handleUpdateWordFamily}
               onDeleteWordFamily={handleDeleteWordFamily}
+              onStartQuiz={handleStartQuiz}
+            />
+          )}
+
+          {currentView === 'phrasal-verbs' && (
+            <PhrasalVerbsPage
+              vocabList={vocabList}
+              onOpenAddModal={() => handleOpenAddModal()}
+              onSelectVocab={(vocabItem) => {
+                setDetailSourceWord(null);
+                setSelectedDetailVocab(vocabItem);
+              }}
+              onStartFlashcard={handleStartFlashcard}
+              onStartQuiz={handleStartQuiz}
             />
           )}
 
@@ -2649,6 +3187,11 @@ export default function App() {
         onOpenAddReadingListModal={handleOpenAddReadingListModal}
         onOpenAddCategoryModal={handleOpenAddCategoryModal}
         onPreviewVocab={setPeekVocab}
+        onMergeCollocation={handleMergeCollocationIntoVocab}
+        onEditLinkedVocab={(linkedVocab) => {
+          setEditingVocab(linkedVocab);
+          setIsAddModalOpen(true);
+        }}
         onViewExistingVocab={(vocab) => {
           setIsAddModalOpen(false);
           setEditingVocab(null);
@@ -2703,6 +3246,7 @@ export default function App() {
         onSelectRelatedWord={handleSelectRelatedWord}
         onOpenRelatedGroup={handleOpenRelatedGroup}
         onSelectReadingList={handleSelectReadingList}
+        onMergeCollocation={handleMergeCollocationIntoVocab}
         onScrollToCard={handleScrollToCard}
       />
 
@@ -2736,6 +3280,7 @@ export default function App() {
         onSelectRelatedWord={handleSelectRelatedWord}
         onOpenRelatedGroup={handleOpenRelatedGroup}
         onSelectReadingList={handleSelectReadingList}
+        onMergeCollocation={handleMergeCollocationIntoVocab}
         onScrollToCard={handleScrollToCard}
         onCreateVocab={(newWord) => {
           setEditingVocab({ word: newWord });

@@ -1,7 +1,10 @@
+import { getCanonicalVoiceUrl } from './voiceEngine.js';
+
 const phoneticCache = new Map();
 
 /**
- * Tra cứu phiên âm IPA và link audio cho một từ đơn lẻ qua Free Dictionary API (fallback sang Datamuse).
+ * Tra cứu phiên âm IPA cho một từ đơn lẻ qua Free Dictionary API (fallback sang Datamuse).
+ * Audio luôn chuẩn hóa về 1 nguồn giọng Mỹ duy nhất qua voiceEngine để đồng bộ giọng & âm lượng.
  */
 export async function fetchSingleWordPhonetic(word) {
   const clean = (word || '').trim().toLowerCase();
@@ -12,9 +15,8 @@ export async function fetchSingleWordPhonetic(word) {
   }
 
   let foundPhonetic = '';
-  let foundAudio = '';
 
-  // 1. Thử Free Dictionary API
+  // 1. Thử Free Dictionary API để lấy phiên âm IPA chuẩn
   try {
     const res = await fetch(`https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(clean)}`);
     if (res.ok) {
@@ -30,22 +32,6 @@ export async function fetchSingleWordPhonetic(word) {
             if (withText) {
               foundPhonetic = withText.text.trim();
               break;
-            }
-          }
-        }
-
-        for (const item of data) {
-          if (item.phonetics && item.phonetics.length > 0) {
-            const preferred = item.phonetics.find(
-              (p) => p.audio && (p.audio.includes('-us.mp3') || p.audio.includes('-uk.mp3'))
-            );
-            if (preferred) {
-              foundAudio = preferred.audio;
-              break;
-            }
-            if (!foundAudio) {
-              const anyAudio = item.phonetics.find((p) => p.audio && p.audio.trim().endsWith('.mp3'));
-              if (anyAudio) foundAudio = anyAudio.audio;
             }
           }
         }
@@ -79,7 +65,7 @@ export async function fetchSingleWordPhonetic(word) {
     }
   }
 
-  const result = { phonetic: foundPhonetic, audio: foundAudio };
+  const result = { phonetic: foundPhonetic, audio: getCanonicalVoiceUrl(clean) };
   phoneticCache.set(clean, result);
   return result;
 }
@@ -93,18 +79,15 @@ export async function fetchPhoneticAndAudio(phrase) {
   const query = (phrase || '').trim();
   if (!query) return { phonetic: '', audio: '' };
 
+  const canonicalAudio = getCanonicalVoiceUrl(query);
   const tokens = query.split(/\s+/).filter(Boolean);
 
   // Nếu là từ đơn lẻ không chứa dấu cách
   if (tokens.length <= 1) {
     const single = await fetchSingleWordPhonetic(tokens[0] || query);
-    let finalAudio = single.audio;
-    if (!finalAudio && query) {
-      finalAudio = `https://dict.youdao.com/dictvoice?audio=${encodeURIComponent(query)}&type=2`;
-    }
     return {
       phonetic: single.phonetic,
-      audio: finalAudio,
+      audio: canonicalAudio,
     };
   }
 
@@ -115,7 +98,7 @@ export async function fetchPhoneticAndAudio(phrase) {
 
   const cleanedIpaTokens = tokenResults.map((r) => {
     if (r && r.phonetic) {
-      return r.phonetic.replace(/^[\/\[]+|[\/\]]+$/g, '').trim();
+      return r.phonetic.replace(/^[/[]+|[/\]]+$/g, '').trim();
     }
     return '';
   });
@@ -128,11 +111,8 @@ export async function fetchPhoneticAndAudio(phrase) {
     combinedPhonetic = `/${finalTokens.join(' ')}/`;
   }
 
-  // Audio phát âm toàn bộ cụm từ chuẩn bản xứ
-  const phraseAudio = `https://dict.youdao.com/dictvoice?audio=${encodeURIComponent(query)}&type=2`;
-
   return {
     phonetic: combinedPhonetic,
-    audio: phraseAudio,
+    audio: canonicalAudio,
   };
 }

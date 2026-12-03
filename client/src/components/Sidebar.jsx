@@ -32,6 +32,7 @@ export default function Sidebar({
   onToggleSidebar,
   selectedFolderId = null,
   onOpenFolder,
+  isCosmicMode = false,
 }) {
   const activeReadingListRef = useRef(null);
   const activeCategoryRef = useRef(null);
@@ -805,15 +806,41 @@ export default function Sidebar({
     }
   }, [selectedCategory, currentView]);
 
+  const navItemIdle = isCosmicMode
+    ? 'text-slate-300 font-medium hover:bg-slate-800/80 hover:text-white'
+    : 'text-slate-700 font-medium hover:bg-slate-100 hover:text-slate-950';
+  const subItemIdle = isCosmicMode
+    ? 'text-slate-300 hover:bg-slate-800/80 hover:text-white'
+    : 'text-slate-700 hover:bg-slate-100 hover:text-slate-950';
+  const countPillIdle = isCosmicMode
+    ? 'bg-slate-800/90 text-slate-300 border border-slate-700/60'
+    : 'bg-slate-100 text-text-muted';
+  const iconBtnIdle = isCosmicMode
+    ? 'text-slate-400 hover:text-white hover:bg-slate-700/80'
+    : 'text-slate-400 hover:text-slate-900 hover:bg-white';
+  const deleteBtnIdle = isCosmicMode
+    ? 'text-slate-400 hover:text-rose-400 hover:bg-slate-700/80'
+    : 'text-slate-400 hover:text-red-600 hover:bg-white';
+  const treeBorderCls = isCosmicMode ? 'border-slate-800/90' : 'border-slate-100';
+  const innerTreeBorderCls = isCosmicMode ? 'border-slate-800' : 'border-slate-200/90';
+
   return (
     <aside
-      className={`fixed left-0 top-0 h-full w-[260px] bg-card-white shadow-[0_1px_8px_rgba(0,0,0,0.04)] z-50 flex flex-col justify-between overflow-hidden border-r border-slate-line transition-transform duration-300 ease-in-out ${
+      className={`fixed left-0 top-0 h-full w-[260px] z-50 flex flex-col justify-between overflow-hidden border-r transition-transform duration-300 ease-in-out ${
+        isCosmicMode
+          ? 'bg-[#091022] border-slate-800/90 shadow-[1px_0_24px_rgba(0,0,0,0.45)] text-slate-200'
+          : 'bg-card-white border-slate-line shadow-[0_1px_8px_rgba(0,0,0,0.04)]'
+      } ${
         isSidebarCollapsed ? '-translate-x-full' : 'translate-x-0'
       }`}
     >
       <div ref={sidebarNavScrollRef} className="flex flex-col flex-1 overflow-y-auto">
         {/* Brand Header */}
-        <div className="h-16 px-4 flex items-center justify-between border-b border-slate-line/60 shrink-0">
+        <div
+          className={`h-16 px-4 flex items-center justify-between border-b shrink-0 ${
+            isCosmicMode ? 'border-slate-800/90' : 'border-slate-line/60'
+          }`}
+        >
           <div 
             className="flex items-center gap-2.5 cursor-pointer" 
             onClick={() => {
@@ -826,10 +853,18 @@ export default function Sidebar({
             }}
             title="Về trang chủ"
           >
-            <div className="w-9 h-9 rounded-xl bg-crimson-primary flex items-center justify-center text-white shadow-sm shadow-red-200">
+            <div
+              className={`w-9 h-9 rounded-xl bg-crimson-primary flex items-center justify-center text-white shadow-sm ${
+                isCosmicMode ? 'shadow-crimson-primary/30' : 'shadow-red-200'
+              }`}
+            >
               <span className="material-symbols-outlined text-[20px]">menu_book</span>
             </div>
-            <span className="font-headline font-bold text-base text-text-high-contrast leading-none tracking-tight">
+            <span
+              className={`font-headline font-bold text-base leading-none tracking-tight ${
+                isCosmicMode ? 'text-white' : 'text-text-high-contrast'
+              }`}
+            >
               <span className="text-crimson-primary">Lexicon</span>Vocab
             </span>
           </div>
@@ -840,7 +875,11 @@ export default function Sidebar({
               type="button"
               onClick={onToggleSidebar}
               title="Thu nhỏ thanh điều hướng (Ctrl+B)"
-              className="w-8 h-8 rounded-lg flex items-center justify-center text-text-muted hover:text-crimson-primary hover:bg-surface-crimson-subtle transition-all cursor-pointer active:scale-95 group"
+              className={`w-8 h-8 rounded-lg flex items-center justify-center transition-all cursor-pointer active:scale-95 group ${
+                isCosmicMode
+                  ? 'text-slate-400 hover:text-white hover:bg-slate-800/80'
+                  : 'text-text-muted hover:text-slate-900 hover:bg-slate-100'
+              }`}
               aria-label="Thu nhỏ thanh điều hướng"
             >
               <span className="material-symbols-outlined text-[20px] transition-transform duration-300 inline-block group-hover:-translate-x-0.5">
@@ -851,178 +890,238 @@ export default function Sidebar({
         </div>
 
         {/* Navigation Sections */}
-        <div className="px-3.5 py-4 flex flex-col gap-5">
-          {/* Section: VIEWS */}
-          <div className="flex flex-col gap-1">
-            <div className="px-2 py-1">
-              <span className="text-[11px] font-bold tracking-wider text-text-muted uppercase">VIEWS</span>
-            </div>
-            <nav className="flex flex-col gap-1">
-              <button
-                type="button"
-                onClick={() => {
-                  setCurrentView('profile');
-                  setSelectedReadingListId(null);
-                  setSelectedCategory(null);
-                }}
-                className={`flex items-center gap-2.5 px-3 py-2 rounded-lg transition-colors text-left text-sm font-medium ${
-                  currentView === 'profile'
-                    ? 'bg-surface-crimson-subtle text-crimson-primary font-semibold'
-                    : 'text-text-body hover:bg-surface-crimson-subtle hover:text-crimson-primary'
-                }`}
-              >
-                <span className="material-symbols-outlined text-[18px]">account_circle</span>
-                <span>Profile</span>
-              </button>
+        <div className="px-3 py-3.5 flex flex-col">
+          <nav className="flex flex-col gap-1">
+            <button
+              type="button"
+              onClick={() => {
+                setCurrentView('profile');
+                setSelectedReadingListId(null);
+                setSelectedCategory(null);
+              }}
+              className={`flex items-center gap-2.5 px-3 py-2 rounded-lg transition-all text-left text-sm cursor-pointer ${
+                currentView === 'profile'
+                  ? 'bg-crimson-primary text-white font-semibold shadow-[0_2px_8px_rgba(227,30,36,0.22)]'
+                  : navItemIdle
+              }`}
+            >
+              <span className="material-symbols-outlined text-[18px]">account_circle</span>
+              <span>Profile</span>
+            </button>
 
-              <button
-                type="button"
-                onClick={() => {
-                  setCurrentView('master');
-                  setSelectedReadingListId(null);
-                  setSelectedCategory(null);
-                }}
-                className={`flex items-center gap-2.5 px-3 py-2 rounded-lg transition-colors text-left text-sm font-medium ${
-                  currentView === 'master' && !selectedReadingListId && !selectedCategory
-                    ? 'bg-surface-crimson-subtle text-crimson-primary font-semibold'
-                    : 'text-text-body hover:bg-surface-crimson-subtle hover:text-crimson-primary'
-                }`}
-              >
-                <span className="material-symbols-outlined text-[18px]">library_books</span>
-                <span>All Vocabulary</span>
-              </button>
+            <button
+              type="button"
+              onClick={() => {
+                setCurrentView('master');
+                setSelectedReadingListId(null);
+                setSelectedCategory(null);
+              }}
+              className={`flex items-center gap-2.5 px-3 py-2 rounded-lg transition-all text-left text-sm cursor-pointer ${
+                currentView === 'master' && !selectedReadingListId && !selectedCategory
+                  ? 'bg-crimson-primary text-white font-semibold shadow-[0_2px_8px_rgba(227,30,36,0.22)]'
+                  : navItemIdle
+              }`}
+            >
+              <span className="material-symbols-outlined text-[18px]">library_books</span>
+              <span>All Vocabulary</span>
+            </button>
 
-              <button
-                type="button"
-                onClick={() => {
-                  setCurrentView('word-families');
-                  setSelectedReadingListId(null);
-                  setSelectedCategory(null);
-                }}
-                className={`flex items-center justify-between px-3 py-2 rounded-lg transition-colors text-left text-sm font-medium ${
-                  currentView === 'word-families'
-                    ? 'bg-surface-crimson-subtle text-crimson-primary font-semibold'
-                    : 'text-text-body hover:bg-surface-crimson-subtle hover:text-crimson-primary'
-                }`}
-              >
-                <div className="flex items-center gap-2.5">
-                  <span className="material-symbols-outlined text-[18px]">account_tree</span>
-                  <span>Word Families</span>
-                </div>
-              </button>
+            <button
+              type="button"
+              onClick={() => {
+                setCurrentView('word-families');
+                setSelectedReadingListId(null);
+                setSelectedCategory(null);
+              }}
+              className={`flex items-center justify-between px-3 py-2 rounded-lg transition-all text-left text-sm cursor-pointer ${
+                currentView === 'word-families'
+                  ? 'bg-crimson-primary text-white font-semibold shadow-[0_2px_8px_rgba(227,30,36,0.22)]'
+                  : navItemIdle
+              }`}
+            >
+              <div className="flex items-center gap-2.5">
+                <span className="material-symbols-outlined text-[18px]">home</span>
+                <span>Word Families</span>
+              </div>
+            </button>
 
-              <div className="flex flex-col">
-                <div
-                  ref={addMenuRef}
-                  className={`group relative flex items-center justify-between px-3 py-2 rounded-lg transition-colors text-left text-sm font-medium ${
-                    currentView === 'list-vocabulary' && !selectedReadingListId
-                      ? 'bg-surface-crimson-subtle text-crimson-primary font-semibold'
-                      : 'text-text-body hover:bg-surface-crimson-subtle hover:text-crimson-primary'
-                  }`}
-                >
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setCurrentView('list-vocabulary');
-                      setSelectedReadingListId(null);
-                      setSelectedCategory(null);
-                    }}
-                    className="flex items-center gap-2.5 flex-1 min-w-0 text-left cursor-pointer"
+            <button
+              type="button"
+              onClick={() => {
+                setCurrentView('phrasal-verbs');
+                setSelectedReadingListId(null);
+                setSelectedCategory(null);
+              }}
+              className={`flex items-center justify-between px-3 py-2 rounded-lg transition-all text-left text-sm cursor-pointer ${
+                currentView === 'phrasal-verbs'
+                  ? 'bg-crimson-primary text-white font-semibold shadow-[0_2px_8px_rgba(227,30,36,0.22)]'
+                  : navItemIdle
+              }`}
+            >
+              <div className="flex items-center gap-2.5">
+                <span className="material-symbols-outlined text-[18px]">extension</span>
+                <span>Phrasal Verbs</span>
+              </div>
+            </button>
+
+            <div className="flex flex-col">
+              {(() => {
+                const isListVocabActive = currentView === 'list-vocabulary' && !selectedReadingListId;
+                return (
+                  <div
+                    ref={addMenuRef}
+                    className={`group relative flex items-center justify-between px-3 py-2 rounded-lg transition-all text-left text-sm ${
+                      isListVocabActive
+                        ? 'bg-crimson-primary text-white font-semibold shadow-[0_2px_8px_rgba(227,30,36,0.22)]'
+                        : navItemIdle
+                    }`}
                   >
-                    <span className="material-symbols-outlined text-[18px]">auto_stories</span>
-                    <span className="truncate">List Vocabulary</span>
-                  </button>
-
-                  <div className="flex items-center gap-1 shrink-0">
-                    {/* Nút + duy nhất */}
                     <button
                       type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setIsAddMenuOpen((prev) => !prev);
+                      onClick={() => {
+                        setCurrentView('list-vocabulary');
+                        setSelectedReadingListId(null);
+                        setSelectedCategory(null);
                       }}
-                      title="Thêm Thư mục hoặc Danh sách từ vựng"
-                      className={`w-5 h-5 rounded flex items-center justify-center transition-colors cursor-pointer ${
-                        isAddMenuOpen
-                          ? 'bg-crimson-primary text-white shadow-xs'
-                          : 'text-text-muted hover:text-crimson-primary hover:bg-white'
-                      }`}
+                      className="flex items-center gap-2.5 flex-1 min-w-0 text-left cursor-pointer"
                     >
-                      <span className="material-symbols-outlined text-[16px]">add</span>
+                      <span className="material-symbols-outlined text-[18px]">auto_stories</span>
+                      <span className="truncate">List Vocabulary</span>
                     </button>
 
-                    {/* Nút toggle thu gọn / mở rộng */}
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setIsReadingListOpen((prev) => !prev);
-                      }}
-                      className="w-5 h-5 rounded flex items-center justify-center text-text-muted hover:text-crimson-primary hover:bg-white transition-colors cursor-pointer"
-                      title={isReadingListOpen ? "Thu gọn danh sách" : "Mở rộng danh sách"}
-                    >
-                      <span className={`material-symbols-outlined text-[16px] transition-transform duration-200 ${isReadingListOpen ? 'rotate-90' : ''}`}>
-                        chevron_right
-                      </span>
-                    </button>
-                  </div>
-
-                  {/* Popover Menu hỏi Thêm Thư mục hay Danh sách từ vựng - Cân đối hoàn hảo ngay dưới thanh List Vocabulary */}
-                  {isAddMenuOpen && (
-                    <div
-                      onClick={(e) => e.stopPropagation()}
-                      className="absolute left-0 right-0 top-full mt-1.5 bg-white rounded-2xl shadow-2xl border border-slate-200/95 p-1.5 z-50 animate-in fade-in zoom-in-95 duration-150 flex flex-col gap-1 ring-1 ring-black/5"
-                    >
-                      {/* Mũi tên chỉ thẳng vào tâm nút dấu cộng */}
-                      <div className="absolute right-[40px] -top-1.5 w-3 h-3 bg-white border-l border-t border-slate-200/90 rotate-45 shadow-[-2px_-2px_4px_rgba(0,0,0,0.02)]" />
-
-                      <div className="relative px-2.5 pt-1.5 pb-1 text-[10.5px] font-bold uppercase tracking-wider text-slate-400 border-b border-slate-100">
-                        <span>Thêm mới</span>
-                      </div>
-
-                      {/* Tùy chọn 1: Thêm thư mục mới */}
+                    <div className="flex items-center gap-1 shrink-0">
+                      {/* Nút + duy nhất */}
                       <button
                         type="button"
-                        onClick={() => {
-                          setIsAddMenuOpen(false);
-                          if (onOpenAddFolderModal) onOpenAddFolderModal();
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setIsAddMenuOpen((prev) => !prev);
                         }}
-                        className="relative w-full px-2.5 py-2 rounded-xl flex items-center gap-2.5 text-left text-xs font-medium text-slate-700 hover:bg-amber-50/80 hover:text-amber-900 transition-colors cursor-pointer group"
+                        title="Thêm Thư mục hoặc Danh sách từ vựng"
+                        className={`w-5 h-5 rounded flex items-center justify-center transition-colors cursor-pointer ${
+                          isListVocabActive
+                            ? isAddMenuOpen
+                              ? 'bg-white text-crimson-primary shadow-xs'
+                              : 'text-white/80 hover:text-white hover:bg-white/20'
+                            : isAddMenuOpen
+                            ? isCosmicMode
+                              ? 'bg-white text-slate-900 shadow-xs'
+                              : 'bg-slate-900 text-white shadow-xs'
+                            : iconBtnIdle
+                        }`}
                       >
-                        <div className="w-6 h-6 rounded-lg bg-amber-100/80 border border-amber-200 flex items-center justify-center text-amber-700 group-hover:scale-105 transition-transform shrink-0 shadow-2xs">
-                          <span className="material-symbols-outlined text-[15px]">folder_open</span>
-                        </div>
-                        <span className="leading-tight text-slate-800 group-hover:text-amber-900 font-semibold">
-                          Thêm thư mục mới
-                        </span>
+                        <span className="material-symbols-outlined text-[16px]">add</span>
                       </button>
 
-                      {/* Tùy chọn 2: Thêm danh sách từ vựng */}
+                      {/* Nút toggle thu gọn / mở rộng */}
                       <button
                         type="button"
-                        onClick={() => {
-                          setIsAddMenuOpen(false);
-                          if (onOpenAddReadingListModal) onOpenAddReadingListModal();
-                          else if (onOpenAddModal) onOpenAddModal();
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setIsReadingListOpen((prev) => !prev);
                         }}
-                        className="relative w-full px-2.5 py-2 rounded-xl flex items-center gap-2.5 text-left text-xs font-medium text-slate-700 hover:bg-red-50/80 hover:text-crimson-primary transition-colors cursor-pointer group"
+                        className={`w-5 h-5 rounded flex items-center justify-center transition-colors cursor-pointer ${
+                          isListVocabActive
+                            ? 'text-white/80 hover:text-white hover:bg-white/20'
+                            : iconBtnIdle
+                        }`}
+                        title={isReadingListOpen ? "Thu gọn danh sách" : "Mở rộng danh sách"}
                       >
-                        <div className="w-6 h-6 rounded-lg bg-red-100/80 border border-red-200 flex items-center justify-center text-crimson-primary group-hover:scale-105 transition-transform shrink-0 shadow-2xs">
-                          <span className="material-symbols-outlined text-[15px]">article</span>
-                        </div>
-                        <span className="leading-tight text-slate-800 group-hover:text-crimson-primary font-semibold">
-                          Thêm danh sách từ vựng
+                        <span className={`material-symbols-outlined text-[16px] transition-transform duration-200 ${isReadingListOpen ? 'rotate-90' : ''}`}>
+                          chevron_right
                         </span>
                       </button>
                     </div>
-                  )}
-                </div>
+
+                    {/* Popover Menu hỏi Thêm Thư mục hay Danh sách từ vựng */}
+                    {isAddMenuOpen && (
+                      <div
+                        onClick={(e) => e.stopPropagation()}
+                        className={`absolute left-0 right-0 top-full mt-1.5 rounded-2xl shadow-2xl border p-1.5 z-50 animate-in fade-in zoom-in-95 duration-150 flex flex-col gap-1 ring-1 ring-black/5 ${
+                          isCosmicMode
+                            ? 'bg-[#0F1A34] border-slate-700 text-slate-200'
+                            : 'bg-white border-slate-200/95 text-slate-800'
+                        }`}
+                      >
+                        <div
+                          className={`absolute right-[40px] -top-1.5 w-3 h-3 border-l border-t rotate-45 shadow-[-2px_-2px_4px_rgba(0,0,0,0.02)] ${
+                            isCosmicMode
+                              ? 'bg-[#0F1A34] border-slate-700'
+                              : 'bg-white border-slate-200/90'
+                          }`}
+                        />
+
+                        <div
+                          className={`relative px-2.5 pt-1.5 pb-1 text-[10.5px] font-bold uppercase tracking-wider text-slate-400 border-b ${
+                            isCosmicMode ? 'border-slate-800' : 'border-slate-100'
+                          }`}
+                        >
+                          <span>Thêm mới</span>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsAddMenuOpen(false);
+                            if (onOpenAddFolderModal) onOpenAddFolderModal();
+                          }}
+                          className={`relative w-full px-2.5 py-2 rounded-xl flex items-center gap-2.5 text-left text-xs font-medium transition-colors cursor-pointer group ${
+                            isCosmicMode
+                              ? 'text-slate-200 hover:bg-slate-800 hover:text-white'
+                              : 'text-slate-700 hover:bg-slate-100 hover:text-slate-950'
+                          }`}
+                        >
+                          <div
+                            className={`w-6 h-6 rounded-lg border flex items-center justify-center group-hover:scale-105 transition-transform shrink-0 shadow-2xs ${
+                              isCosmicMode
+                                ? 'bg-slate-800 border-slate-700 text-slate-200'
+                                : 'bg-slate-100 border-slate-200 text-slate-700'
+                            }`}
+                          >
+                            <span className="material-symbols-outlined text-[15px]">folder_open</span>
+                          </div>
+                          <span className={`leading-tight font-semibold ${isCosmicMode ? 'text-slate-100' : 'text-slate-800'}`}>
+                            Thêm thư mục mới
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsAddMenuOpen(false);
+                            if (onOpenAddReadingListModal) onOpenAddReadingListModal();
+                            else if (onOpenAddModal) onOpenAddModal();
+                          }}
+                          className={`relative w-full px-2.5 py-2 rounded-xl flex items-center gap-2.5 text-left text-xs font-medium transition-colors cursor-pointer group ${
+                            isCosmicMode
+                              ? 'text-slate-200 hover:bg-slate-800 hover:text-white'
+                              : 'text-slate-700 hover:bg-slate-100 hover:text-slate-950'
+                          }`}
+                        >
+                          <div
+                            className={`w-6 h-6 rounded-lg border flex items-center justify-center group-hover:scale-105 transition-transform shrink-0 shadow-2xs ${
+                              isCosmicMode
+                                ? 'bg-slate-800 border-slate-700 text-slate-200'
+                                : 'bg-slate-100 border-slate-200 text-slate-700'
+                            }`}
+                          >
+                            <span className="material-symbols-outlined text-[15px]">article</span>
+                          </div>
+                          <span className={`leading-tight font-semibold ${isCosmicMode ? 'text-slate-100' : 'text-slate-800'}`}>
+                            Thêm danh sách từ vựng
+                          </span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
 
                 {/* Sub-items: Phân cấp Thư mục (Cấp 2) & Bài đọc con (Cấp 3) */}
                 {isReadingListOpen && (
                   <div 
                     ref={readingListScrollRef}
-                    className="ml-2.5 pl-2 my-1 border-l-2 border-slate-100 flex flex-col gap-1 max-h-[300px] overflow-y-auto pr-2 custom-scrollbar"
+                    className={`ml-2.5 pl-2 my-1 border-l-2 ${treeBorderCls} flex flex-col gap-1 max-h-[300px] overflow-y-auto pr-2 custom-scrollbar`}
                   >
                     {/* 1. Danh sách các THƯ MỤC / BỘ ĐỀ (Cấp 2) */}
                     {noteFolders.map((folder) => {
@@ -1045,6 +1144,9 @@ export default function Sidebar({
                       const isFolderDropTargetForList =
                         dragType === 'reading-list' &&
                         String(dragOverFolderTargetId) === String(folder.id);
+
+                      const isFolderActive =
+                        currentView === 'folder' && String(selectedFolderId) === String(folder.id);
 
                       return (
                         <div key={folder.id} className="flex flex-col gap-0.5">
@@ -1090,12 +1192,14 @@ export default function Sidebar({
                                 toggleFolder(folder.id);
                               }
                             }}
-                            className={`group/folder relative flex items-center justify-between px-2 py-1.5 rounded-lg hover:bg-slate-100/90 transition-all text-xs cursor-grab active:cursor-grabbing select-none ${
+                            className={`group/folder relative flex items-center justify-between px-2 py-1.5 rounded-lg transition-all text-xs cursor-grab active:cursor-grabbing select-none ${
                               isFolderBeingDragged ? 'opacity-35' : ''
                             } ${
-                              currentView === 'folder' && String(selectedFolderId) === String(folder.id)
-                                ? 'bg-surface-crimson-subtle ring-1 ring-inset ring-crimson-primary/25'
-                                : ''
+                              isFolderActive
+                                ? 'bg-crimson-primary text-white shadow-[0_2px_8px_rgba(227,30,36,0.22)]'
+                                : isCosmicMode
+                                ? 'hover:bg-slate-800/80'
+                                : 'hover:bg-slate-100/90'
                             } ${
                               isFolderDropTargetForList
                                 ? 'ring-2 ring-[#E31E24] bg-red-50/80 shadow-xs'
@@ -1122,7 +1226,13 @@ export default function Sidebar({
                                   e.stopPropagation();
                                   toggleFolder(folder.id);
                                 }}
-                                className="w-4 h-4 rounded flex items-center justify-center text-text-muted hover:text-crimson-primary cursor-pointer shrink-0"
+                                className={`w-4 h-4 rounded flex items-center justify-center cursor-pointer shrink-0 transition-colors ${
+                                  isFolderActive
+                                    ? 'text-white/80 hover:text-white'
+                                    : isCosmicMode
+                                    ? 'text-slate-400 hover:text-white'
+                                    : 'text-text-muted hover:text-slate-900'
+                                }`}
                               >
                                 <span
                                   className={`material-symbols-outlined text-[15px] transition-transform duration-200 ${
@@ -1133,11 +1243,28 @@ export default function Sidebar({
                                 </span>
                               </button>
 
-                              <span className="material-symbols-outlined text-[17px] text-amber-500 shrink-0">
+                              <span
+                                className={`material-symbols-outlined text-[17px] shrink-0 ${
+                                  isFolderActive
+                                    ? 'text-white'
+                                    : isCosmicMode
+                                    ? 'text-slate-300'
+                                    : 'text-slate-700'
+                                }`}
+                              >
                                 folder_open
                               </span>
 
-                              <span className="font-bold text-slate-700 truncate text-[12px]" title={folder.name}>
+                              <span
+                                className={`font-bold truncate text-[12px] ${
+                                  isFolderActive
+                                    ? 'text-white'
+                                    : isCosmicMode
+                                    ? 'text-slate-200'
+                                    : 'text-slate-700'
+                                }`}
+                                title={folder.name}
+                              >
                                 {folder.name}
                               </span>
                             </div>
@@ -1159,7 +1286,11 @@ export default function Sidebar({
                                           onOpenAddReadingListModal({ defaultFolderId: folder.id });
                                         }}
                                         title="Thêm danh sách mới vào thư mục này"
-                                        className="w-4 h-4 rounded flex items-center justify-center text-slate-400 hover:text-crimson-primary hover:bg-white transition-colors cursor-pointer"
+                                        className={`w-4 h-4 rounded flex items-center justify-center transition-colors cursor-pointer ${
+                                          isFolderActive
+                                            ? 'text-white/80 hover:text-white hover:bg-white/20'
+                                            : iconBtnIdle
+                                        }`}
                                       >
                                         <span className="material-symbols-outlined text-[13px]">add</span>
                                       </button>
@@ -1172,7 +1303,11 @@ export default function Sidebar({
                                           onEditFolder(folder);
                                         }}
                                         title="Chỉnh sửa thư mục"
-                                        className="w-4 h-4 rounded flex items-center justify-center text-slate-400 hover:text-crimson-primary hover:bg-white transition-colors cursor-pointer"
+                                        className={`w-4 h-4 rounded flex items-center justify-center transition-colors cursor-pointer ${
+                                          isFolderActive
+                                            ? 'text-white/80 hover:text-white hover:bg-white/20'
+                                            : iconBtnIdle
+                                        }`}
                                       >
                                         <span className="material-symbols-outlined text-[13px]">edit</span>
                                       </button>
@@ -1185,14 +1320,24 @@ export default function Sidebar({
                                           onDeleteFolder(folder.id);
                                         }}
                                         title="Xóa thư mục"
-                                        className="w-4 h-4 rounded flex items-center justify-center text-slate-400 hover:text-red-600 hover:bg-white transition-colors cursor-pointer"
+                                        className={`w-4 h-4 rounded flex items-center justify-center transition-colors cursor-pointer ${
+                                          isFolderActive
+                                            ? 'text-white/80 hover:text-white hover:bg-white/20'
+                                            : deleteBtnIdle
+                                        }`}
                                       >
                                         <span className="material-symbols-outlined text-[13px]">delete</span>
                                       </button>
                                     )}
                                   </div>
 
-                                  <span className="text-[10px] font-medium px-1.5 py-0.5 rounded-full bg-slate-100 text-text-muted">
+                                  <span
+                                    className={`text-[10px] font-medium px-1.5 py-0.5 rounded-full tabular-nums ${
+                                      isFolderActive
+                                        ? 'bg-white/20 text-white font-semibold'
+                                        : countPillIdle
+                                    }`}
+                                  >
                                     {folderWordCount}
                                   </span>
                                 </>
@@ -1202,7 +1347,7 @@ export default function Sidebar({
 
                           {/* Sub-items: Danh sách bài đọc con trong Thư mục (Cấp 3) */}
                           {isFolderExpanded && (
-                            <div className="ml-4 pl-2 border-l border-slate-200/90 flex flex-col gap-0.5 my-0.5">
+                            <div className={`ml-4 pl-2 border-l ${innerTreeBorderCls} flex flex-col gap-0.5 my-0.5`}>
                               {listsInFolder.length === 0 ? (
                                 <div
                                   onDragOver={(e) => handleFolderHeaderDragOverForList(e, folder.id)}
@@ -1211,6 +1356,8 @@ export default function Sidebar({
                                   className={`px-2 py-1.5 rounded-lg border border-dashed transition-all ${
                                     isFolderDropTargetForList
                                       ? 'border-crimson-primary bg-red-50/50 text-crimson-primary font-semibold'
+                                      : isCosmicMode
+                                      ? 'border-slate-700 text-slate-400 hover:border-slate-600'
                                       : 'border-slate-200 text-text-muted hover:border-slate-300'
                                   }`}
                                 >
@@ -1282,8 +1429,8 @@ export default function Sidebar({
                                         isListBeingDragged ? 'opacity-35' : ''
                                       } ${
                                         isActive
-                                          ? 'bg-surface-crimson-subtle text-crimson-primary font-semibold ring-1 ring-inset ring-crimson-primary/20'
-                                          : 'text-text-body hover:bg-surface-crimson-subtle hover:text-crimson-primary'
+                                          ? 'bg-crimson-primary text-white font-semibold shadow-[0_2px_8px_rgba(227,30,36,0.22)]'
+                                          : subItemIdle
                                       }`}
                                     >
                                       {/* Đường kẻ ngang màu đỏ phía bên trên khi kéo thả vị trí mới */}
@@ -1302,7 +1449,7 @@ export default function Sidebar({
                                       <div className={`flex items-center gap-1.5 truncate flex-1 min-w-0 pr-1 text-left ${dragType ? 'pointer-events-none' : ''}`}>
                                         <span
                                           className={`material-symbols-outlined text-[15px] shrink-0 ${
-                                            isActive ? 'text-crimson-primary' : 'text-text-muted'
+                                            isActive ? 'text-white' : 'text-slate-400'
                                           }`}
                                         >
                                           article
@@ -1322,7 +1469,11 @@ export default function Sidebar({
                                                 onEditReadingList(list);
                                               }}
                                               title="Chỉnh sửa bài đọc"
-                                              className="w-4 h-4 rounded flex items-center justify-center text-slate-400 hover:text-crimson-primary hover:bg-white transition-colors cursor-pointer"
+                                              className={`w-4 h-4 rounded flex items-center justify-center transition-colors cursor-pointer ${
+                                                isActive
+                                                  ? 'text-white/80 hover:text-white hover:bg-white/20'
+                                                  : iconBtnIdle
+                                              }`}
                                             >
                                               <span className="material-symbols-outlined text-[13px]">edit</span>
                                             </button>
@@ -1335,17 +1486,21 @@ export default function Sidebar({
                                                 onDeleteReadingList(list.id);
                                               }}
                                               title="Xóa bài đọc"
-                                              className="w-4 h-4 rounded flex items-center justify-center text-slate-400 hover:text-red-600 hover:bg-white transition-colors cursor-pointer"
+                                              className={`w-4 h-4 rounded flex items-center justify-center transition-colors cursor-pointer ${
+                                                isActive
+                                                  ? 'text-white/80 hover:text-white hover:bg-white/20'
+                                                  : deleteBtnIdle
+                                              }`}
                                             >
                                               <span className="material-symbols-outlined text-[13px]">delete</span>
                                             </button>
                                           )}
                                         </div>
                                         <span
-                                          className={`text-[10px] font-medium px-1.5 py-0.5 rounded-full ${
+                                          className={`text-[10px] font-medium px-1.5 py-0.5 rounded-full tabular-nums ${
                                             isActive
-                                              ? 'bg-surface-crimson-soft text-crimson-dark font-bold'
-                                              : 'bg-slate-100 text-text-muted'
+                                              ? 'bg-white/20 text-white font-semibold'
+                                              : countPillIdle
                                           }`}
                                         >
                                           {getReadingListWordCount(list)}
@@ -1454,8 +1609,8 @@ export default function Sidebar({
                                   isListBeingDragged ? 'opacity-35' : ''
                                 } ${
                                   isActive
-                                    ? 'bg-surface-crimson-subtle text-crimson-primary font-semibold ring-1 ring-inset ring-crimson-primary/20'
-                                    : 'text-text-body hover:bg-surface-crimson-subtle hover:text-crimson-primary'
+                                    ? 'bg-crimson-primary text-white font-semibold shadow-[0_2px_8px_rgba(227,30,36,0.22)]'
+                                    : subItemIdle
                                 }`}
                               >
                                 {/* Đường kẻ ngang màu đỏ phía bên trên khi kéo thả vị trí mới */}
@@ -1474,7 +1629,7 @@ export default function Sidebar({
                                 <div className={`flex items-center gap-2 truncate flex-1 min-w-0 pr-1 text-left ${dragType ? 'pointer-events-none' : ''}`}>
                                   <span
                                     className={`material-symbols-outlined text-[16px] shrink-0 ${
-                                      isActive ? 'text-crimson-primary' : 'text-text-muted'
+                                      isActive ? 'text-white' : 'text-slate-400'
                                     }`}
                                   >
                                     article
@@ -1485,7 +1640,15 @@ export default function Sidebar({
                                       {displayCode}
                                     </span>
                                     {displayTitle && displayTitle !== displayCode && (
-                                      <span className="text-[10px] text-text-muted truncate leading-tight mt-0.5">
+                                      <span
+                                        className={`text-[10px] truncate leading-tight mt-0.5 ${
+                                          isActive
+                                            ? 'text-white/80'
+                                            : isCosmicMode
+                                            ? 'text-slate-400'
+                                            : 'text-text-muted'
+                                        }`}
+                                      >
                                         {displayTitle}
                                       </span>
                                     )}
@@ -1502,7 +1665,11 @@ export default function Sidebar({
                                           onEditReadingList(list);
                                         }}
                                         title="Chỉnh sửa bài đọc"
-                                        className="w-4 h-4 rounded flex items-center justify-center text-slate-400 hover:text-crimson-primary hover:bg-white transition-colors cursor-pointer"
+                                        className={`w-4 h-4 rounded flex items-center justify-center transition-colors cursor-pointer ${
+                                          isActive
+                                            ? 'text-white/80 hover:text-white hover:bg-white/20'
+                                            : iconBtnIdle
+                                        }`}
                                       >
                                         <span className="material-symbols-outlined text-[13px]">edit</span>
                                       </button>
@@ -1515,17 +1682,21 @@ export default function Sidebar({
                                           onDeleteReadingList(list.id);
                                         }}
                                         title="Xóa bài đọc"
-                                        className="w-4 h-4 rounded flex items-center justify-center text-slate-400 hover:text-red-600 hover:bg-white transition-colors cursor-pointer"
+                                        className={`w-4 h-4 rounded flex items-center justify-center transition-colors cursor-pointer ${
+                                          isActive
+                                            ? 'text-white/80 hover:text-white hover:bg-white/20'
+                                            : deleteBtnIdle
+                                        }`}
                                       >
                                         <span className="material-symbols-outlined text-[13px]">delete</span>
                                       </button>
                                     )}
                                   </div>
                                   <span
-                                    className={`text-[10px] font-medium px-1.5 py-0.5 rounded-full ${
+                                    className={`text-[10px] font-medium px-1.5 py-0.5 rounded-full tabular-nums ${
                                       isActive
-                                        ? 'bg-surface-crimson-soft text-crimson-dark font-bold'
-                                        : 'bg-slate-100 text-text-muted'
+                                        ? 'bg-white/20 text-white font-semibold'
+                                        : countPillIdle
                                     }`}
                                   >
                                     {getReadingListWordCount(list)}
@@ -1543,9 +1714,13 @@ export default function Sidebar({
                       <button
                         type="button"
                         onClick={onOpenAddFolderModal || onOpenAddReadingListModal}
-                        className="px-2 py-1.5 text-xs text-text-muted hover:text-crimson-primary hover:bg-surface-crimson-subtle rounded-md flex items-center gap-1.5 transition-colors group text-left w-full cursor-pointer"
+                        className={`px-2 py-1.5 text-xs rounded-md flex items-center gap-1.5 transition-colors group text-left w-full cursor-pointer ${
+                          isCosmicMode
+                            ? 'text-slate-400 hover:text-white hover:bg-slate-800/80'
+                            : 'text-text-muted hover:text-slate-900 hover:bg-slate-100'
+                        }`}
                       >
-                        <span className="material-symbols-outlined text-[14px] text-text-muted group-hover:text-crimson-primary">create_new_folder</span>
+                        <span className="material-symbols-outlined text-[14px]">create_new_folder</span>
                         <span className="italic text-[11px]">Chưa có thư mục (Bấm để tạo)</span>
                       </button>
                     )}
@@ -1556,68 +1731,85 @@ export default function Sidebar({
               </div>
 
               <div className="flex flex-col">
-                <div
-                  className={`group flex items-center justify-between px-3 py-2 rounded-lg transition-colors text-left text-sm font-medium ${
-                    currentView === 'topic-vocabulary' && !selectedCategory
-                      ? 'bg-surface-crimson-subtle text-crimson-primary font-semibold'
-                      : 'text-text-body hover:bg-surface-crimson-subtle hover:text-crimson-primary'
-                  }`}
-                >
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setCurrentView('topic-vocabulary');
-                      setSelectedReadingListId(null);
-                      setSelectedCategory(null);
-                    }}
-                    className="flex items-center gap-2.5 flex-1 min-w-0 text-left cursor-pointer"
-                  >
-                    <span className="material-symbols-outlined text-[18px]">category</span>
-                    <span className="truncate">Topic Vocabulary</span>
-                  </button>
-
-                  <div className="flex items-center gap-1 shrink-0">
-                    {/* Nút + tạo chủ đề mới */}
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        if (onOpenAddCategoryModal) onOpenAddCategoryModal();
-                        else if (onOpenAddModal) onOpenAddModal();
-                      }}
-                      title="Thêm chủ đề mới"
-                      className="w-5 h-5 rounded flex items-center justify-center text-text-muted hover:text-crimson-primary hover:bg-white transition-colors cursor-pointer"
+                {(() => {
+                  const isTopicHeaderActive = currentView === 'topic-vocabulary' && !selectedCategory;
+                  return (
+                    <div
+                      className={`group flex items-center justify-between px-3 py-2 rounded-lg transition-all text-left text-sm ${
+                        isTopicHeaderActive
+                          ? 'bg-crimson-primary text-white font-semibold shadow-[0_2px_8px_rgba(227,30,36,0.22)]'
+                          : navItemIdle
+                      }`}
                     >
-                      <span className="material-symbols-outlined text-[15px]">add</span>
-                    </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCurrentView('topic-vocabulary');
+                          setSelectedReadingListId(null);
+                          setSelectedCategory(null);
+                        }}
+                        className="flex items-center gap-2.5 flex-1 min-w-0 text-left cursor-pointer"
+                      >
+                        <span className="material-symbols-outlined text-[18px]">category</span>
+                        <span className="truncate">Topic Vocabulary</span>
+                      </button>
 
-                    {/* Nút toggle thu gọn / mở rộng */}
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setIsTopicVocabularyOpen((prev) => !prev);
-                      }}
-                      className="w-5 h-5 rounded flex items-center justify-center text-text-muted hover:text-crimson-primary hover:bg-white transition-colors cursor-pointer"
-                      title={isTopicVocabularyOpen ? "Thu gọn danh sách chủ đề" : "Mở rộng danh sách chủ đề"}
-                    >
-                      <span className={`material-symbols-outlined text-[16px] transition-transform duration-200 ${isTopicVocabularyOpen ? 'rotate-90' : ''}`}>
-                        chevron_right
-                      </span>
-                    </button>
-                  </div>
-                </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        {/* Nút + tạo chủ đề mới */}
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (onOpenAddCategoryModal) onOpenAddCategoryModal();
+                            else if (onOpenAddModal) onOpenAddModal();
+                          }}
+                          title="Thêm chủ đề mới"
+                          className={`w-5 h-5 rounded flex items-center justify-center transition-colors cursor-pointer ${
+                            isTopicHeaderActive
+                              ? 'text-white/80 hover:text-white hover:bg-white/20'
+                              : iconBtnIdle
+                          }`}
+                        >
+                          <span className="material-symbols-outlined text-[15px]">add</span>
+                        </button>
+
+                        {/* Nút toggle thu gọn / mở rộng */}
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setIsTopicVocabularyOpen((prev) => !prev);
+                          }}
+                          className={`w-5 h-5 rounded flex items-center justify-center transition-colors cursor-pointer ${
+                            isTopicHeaderActive
+                              ? 'text-white/80 hover:text-white hover:bg-white/20'
+                              : iconBtnIdle
+                          }`}
+                          title={isTopicVocabularyOpen ? "Thu gọn danh sách chủ đề" : "Mở rộng danh sách chủ đề"}
+                        >
+                          <span className={`material-symbols-outlined text-[16px] transition-transform duration-200 ${isTopicVocabularyOpen ? 'rotate-90' : ''}`}>
+                            chevron_right
+                          </span>
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 {/* Sub-items: Danh sách các chủ đề con */}
                 {isTopicVocabularyOpen && (
-                  <div className="ml-4 pl-2.5 my-1 border-l-2 border-slate-100 flex flex-col gap-0.5 max-h-[220px] overflow-y-auto pr-2 custom-scrollbar">
+                  <div className={`ml-4 pl-2.5 my-1 border-l-2 ${treeBorderCls} flex flex-col gap-0.5 max-h-[220px] overflow-y-auto pr-2 custom-scrollbar`}>
                     {categories.length === 0 ? (
                       <button
                         type="button"
                         onClick={onOpenAddCategoryModal || onOpenAddModal}
-                        className="px-2 py-1.5 text-xs text-text-muted hover:text-crimson-primary hover:bg-surface-crimson-subtle rounded-md flex items-center gap-1.5 transition-colors group text-left w-full"
+                        className={`px-2 py-1.5 text-xs rounded-md flex items-center gap-1.5 transition-colors group text-left w-full cursor-pointer ${
+                          isCosmicMode
+                            ? 'text-slate-400 hover:text-white hover:bg-slate-800/80'
+                            : 'text-text-muted hover:text-slate-900 hover:bg-slate-100'
+                        }`}
                       >
-                        <span className="material-symbols-outlined text-[14px] text-text-muted group-hover:text-crimson-primary">add_circle</span>
+                        <span className="material-symbols-outlined text-[14px]">add_circle</span>
                         <span className="italic text-[11px]">Chưa có chủ đề (Bấm để thêm)</span>
                       </button>
                     ) : (
@@ -1627,10 +1819,10 @@ export default function Sidebar({
                           <div
                             key={cat.id || cat.name}
                             ref={isSelected ? activeCategoryRef : null}
-                            className={`group relative flex items-center justify-between px-2 py-1.5 rounded-md transition-colors text-left text-xs ${
+                            className={`group relative flex items-center justify-between px-2 py-1.5 rounded-lg transition-all text-left text-xs ${
                               isSelected
-                                ? 'bg-surface-crimson-subtle text-crimson-primary font-semibold'
-                                : 'text-text-body hover:bg-surface-crimson-subtle hover:text-crimson-primary'
+                                ? 'bg-crimson-primary text-white font-semibold shadow-[0_2px_8px_rgba(227,30,36,0.22)]'
+                                : subItemIdle
                             }`}
                           >
                             <button
@@ -1644,7 +1836,7 @@ export default function Sidebar({
                             >
                               <span
                                 className={`material-symbols-outlined text-[16px] shrink-0 ${
-                                  isSelected ? 'text-crimson-primary' : 'text-text-muted'
+                                  isSelected ? 'text-white' : 'text-slate-400'
                                 }`}
                                 style={!isSelected && cat.colorCode ? { color: cat.colorCode } : {}}
                               >
@@ -1664,7 +1856,11 @@ export default function Sidebar({
                                       onEditCategory(cat);
                                     }}
                                     title="Chỉnh sửa chủ đề"
-                                    className="w-4 h-4 rounded flex items-center justify-center text-slate-400 hover:text-crimson-primary hover:bg-white transition-colors cursor-pointer"
+                                    className={`w-4 h-4 rounded flex items-center justify-center transition-colors cursor-pointer ${
+                                      isSelected
+                                        ? 'text-white/80 hover:text-white hover:bg-white/20'
+                                        : iconBtnIdle
+                                    }`}
                                   >
                                     <span className="material-symbols-outlined text-[13px]">edit</span>
                                   </button>
@@ -1677,17 +1873,21 @@ export default function Sidebar({
                                       onDeleteCategory(cat);
                                     }}
                                     title="Xóa chủ đề"
-                                    className="w-4 h-4 rounded flex items-center justify-center text-slate-400 hover:text-red-600 hover:bg-white transition-colors cursor-pointer"
+                                    className={`w-4 h-4 rounded flex items-center justify-center transition-colors cursor-pointer ${
+                                      isSelected
+                                        ? 'text-white/80 hover:text-white hover:bg-white/20'
+                                        : deleteBtnIdle
+                                    }`}
                                   >
                                     <span className="material-symbols-outlined text-[13px]">delete</span>
                                   </button>
                                 )}
                               </div>
                               <span
-                                className={`text-[10px] font-medium px-1.5 py-0.5 rounded-full ${
+                                className={`text-[10px] font-medium px-1.5 py-0.5 rounded-full tabular-nums ${
                                   isSelected
-                                    ? 'bg-surface-crimson-soft text-crimson-dark font-bold'
-                                    : 'bg-slate-100 text-text-muted'
+                                    ? 'bg-white/20 text-white font-semibold'
+                                    : countPillIdle
                                 }`}
                               >
                                 {getCategoryWordCount(cat)}
@@ -1701,7 +1901,6 @@ export default function Sidebar({
                 )}
               </div>
             </nav>
-          </div>
         </div>
       </div>
 

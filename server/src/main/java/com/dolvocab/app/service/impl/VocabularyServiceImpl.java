@@ -21,7 +21,9 @@ import com.dolvocab.app.service.VocabularyService;
 import com.dolvocab.app.service.WordFamilyService;
 import com.dolvocab.app.utils.ObjectIdValidator;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.bson.types.ObjectId;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.data.mongodb.core.query.Query;
@@ -32,6 +34,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.*;
 import java.util.stream.Collectors;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class VocabularyServiceImpl implements VocabularyService {
@@ -53,13 +56,24 @@ public class VocabularyServiceImpl implements VocabularyService {
 
     private String serializeMeaningDetails(VocabCreateRequest request) {
         if (request.getMeaningDetailsJson() != null && !request.getMeaningDetailsJson().trim().isEmpty()) {
-            return request.getMeaningDetailsJson().trim();
+            String trimmed = request.getMeaningDetailsJson().trim();
+            try {
+                // Kiểm tra hợp lệ cấu trúc JSON mảng trước khi lưu
+                objectMapper.readValue(
+                        trimmed,
+                        new com.fasterxml.jackson.core.type.TypeReference<List<VocabDetailResponse.MeaningDetailResponse>>() {}
+                );
+                return trimmed;
+            } catch (Exception e) {
+                throw new IllegalArgumentException("Dữ liệu chi tiết nét nghĩa (meaningDetailsJson) không đúng định dạng JSON hợp lệ.");
+            }
         }
         if (request.getMeaningDetails() != null && !request.getMeaningDetails().isEmpty()) {
             try {
                 return objectMapper.writeValueAsString(request.getMeaningDetails());
             } catch (Exception e) {
-                return null;
+                log.warn("Lỗi tuần tự hóa meaningDetails: {}", e.getMessage());
+                throw new IllegalArgumentException("Không thể xử lý dữ liệu chi tiết nét nghĩa.");
             }
         }
         return null;
@@ -82,7 +96,7 @@ public class VocabularyServiceImpl implements VocabularyService {
                 currentUser.getId(), null, keyword, categoryIds, categoryName, noteListId, pos, wordFamilyId, 0
         );
 
-        return list.stream().map(v -> mapToDetailResponse(v, currentUser.getId())).toList();
+        return mapToDetailResponses(list, currentUser.getId());
     }
 
     @Override
@@ -113,15 +127,12 @@ public class VocabularyServiceImpl implements VocabularyService {
             nextCursor = actualItems.get(actualItems.size() - 1).getId();
         }
 
-        // Count total matching items
-        List<Vocabulary> allMatching = vocabularyRepository.findVocabulariesWithFilter(
-                currentUser.getId(), null, keyword, categoryIds, categoryName, noteListId, pos, wordFamilyId, 0
+        // Đếm tổng bằng mongoTemplate.count thay vì tải toàn bộ tài liệu về bộ nhớ
+        long totalCount = vocabularyRepository.countVocabulariesWithFilter(
+                currentUser.getId(), keyword, categoryIds, categoryName, noteListId, pos, wordFamilyId
         );
-        long totalCount = allMatching.size();
 
-        List<VocabDetailResponse> itemResponses = actualItems.stream()
-                .map(v -> mapToDetailResponse(v, currentUser.getId()))
-                .toList();
+        List<VocabDetailResponse> itemResponses = mapToDetailResponses(actualItems, currentUser.getId());
 
         return CursorResponse.<VocabDetailResponse>builder()
                 .items(itemResponses)
@@ -151,7 +162,7 @@ public class VocabularyServiceImpl implements VocabularyService {
         if ((requestPos == null || requestPos.trim().isEmpty()) && request.getForms() != null && !request.getForms().isEmpty()) {
             requestPos = request.getForms().get(0).getPos();
         }
-        PartOfSpeech parsed = parsePos(requestPos);
+        PartOfSpeech parsed = parsePosStrict(requestPos);
         final PartOfSpeech targetPos = (parsed != null) ? parsed : PartOfSpeech.V;
         String posBadge = formatPosBadge(targetPos);
 
@@ -186,8 +197,8 @@ public class VocabularyServiceImpl implements VocabularyService {
         vocab.setWordLower(cleanWord.toLowerCase());
         vocab.setPos(posBadge);
         vocab.setPhonetic(request.getPhonetic());
-        vocab.setAudioUrl(request.getAudioUrl());
-        vocab.setImageUrl(normalizeImageUrl(request.getImageUrl()));
+        vocab.setAudioUrl(normalizeHttpUrl(request.getAudioUrl()));
+        vocab.setImageUrl(normalizeHttpUrl(request.getImageUrl()));
         vocab.setGeneralNote(request.getGeneralNote());
         vocab.setMeaning(request.getMeaning());
         vocab.setCloseMeanings(request.getCloseMeanings());
@@ -206,7 +217,13 @@ public class VocabularyServiceImpl implements VocabularyService {
         // 4. Forms & Senses
         handleFormsAndSenses(vocab, request);
 
-        Vocabulary saved = vocabularyRepository.save(vocab);
+        Vocabulary saved;
+        try {
+            saved = vocabularyRepository.save(vocab);
+        } catch (DuplicateKeyException e) {
+            throw new ConflictException("Từ vựng '" + cleanWord + "' với dạng từ này đã có trong kho. "
+                    + "Hãy mở thẻ có sẵn để chỉnh sửa hoặc gắn vào danh sách.");
+        }
         createMissingRelatedVocabs(request, saved.getWord(), currentUser.getId());
         return mapToDetailResponse(saved, currentUser.getId());
     }
@@ -225,7 +242,7 @@ public class VocabularyServiceImpl implements VocabularyService {
         if ((requestPos == null || requestPos.trim().isEmpty()) && request.getForms() != null && !request.getForms().isEmpty()) {
             requestPos = request.getForms().get(0).getPos();
         }
-        PartOfSpeech parsedUpdatePos = parsePos(requestPos);
+        PartOfSpeech parsedUpdatePos = parsePosStrict(requestPos);
         final PartOfSpeech targetPos = (parsedUpdatePos != null) ? parsedUpdatePos : PartOfSpeech.V;
         String posBadge = formatPosBadge(targetPos);
 
@@ -250,8 +267,8 @@ public class VocabularyServiceImpl implements VocabularyService {
         vocab.setWordLower(newWord.toLowerCase());
         vocab.setPos(posBadge);
         vocab.setPhonetic(request.getPhonetic());
-        vocab.setAudioUrl(request.getAudioUrl());
-        vocab.setImageUrl(normalizeImageUrl(request.getImageUrl()));
+        vocab.setAudioUrl(normalizeHttpUrl(request.getAudioUrl()));
+        vocab.setImageUrl(normalizeHttpUrl(request.getImageUrl()));
         vocab.setGeneralNote(request.getGeneralNote());
         vocab.setMeaning(request.getMeaning());
         vocab.setCloseMeanings(request.getCloseMeanings());
@@ -265,7 +282,12 @@ public class VocabularyServiceImpl implements VocabularyService {
         vocab.getForms().clear();
         handleFormsAndSenses(vocab, request);
 
-        Vocabulary saved = vocabularyRepository.save(vocab);
+        Vocabulary saved;
+        try {
+            saved = vocabularyRepository.save(vocab);
+        } catch (DuplicateKeyException e) {
+            throw new ConflictException("Từ vựng '" + newWord + "' với dạng từ này đã tồn tại trong danh sách của bạn!");
+        }
         createMissingRelatedVocabs(request, saved.getWord(), currentUser.getId());
         return mapToDetailResponse(saved, currentUser.getId());
     }
@@ -349,7 +371,7 @@ public class VocabularyServiceImpl implements VocabularyService {
     // --- Private Helper Handlers ---
 
     /** Chỉ nhận link http(s), tối đa 2000 ký tự; còn lại coi như không có ảnh */
-    private String normalizeImageUrl(String url) {
+    private String normalizeHttpUrl(String url) {
         if (url == null) return null;
         String trimmed = url.trim();
         if (trimmed.isEmpty() || trimmed.length() > 2000) return null;
@@ -496,7 +518,7 @@ public class VocabularyServiceImpl implements VocabularyService {
     private void handleFormsAndSenses(Vocabulary vocab, VocabCreateRequest request) {
         if (request.getForms() == null || request.getForms().isEmpty()) {
             if (request.getPos() != null || request.getMeaning() != null) {
-                PartOfSpeech pos = parsePos(request.getPos());
+                PartOfSpeech pos = parsePosStrict(request.getPos());
                 if (pos == null) pos = PartOfSpeech.V;
                 Countability countability = parseCountability(request.getCountability());
                 VocabForm vocabForm = VocabForm.builder()
@@ -521,7 +543,7 @@ public class VocabularyServiceImpl implements VocabularyService {
 
         for (VocabCreateRequest.VocabFormItemRequest item : request.getForms()) {
             String posString = item.getPos() != null ? item.getPos() : request.getPos();
-            PartOfSpeech pos = parsePos(posString);
+            PartOfSpeech pos = parsePosStrict(posString);
             if (pos == null) pos = PartOfSpeech.V;
 
             String countabilityString = item.getCountability() != null ? item.getCountability() : request.getCountability();
@@ -597,7 +619,90 @@ public class VocabularyServiceImpl implements VocabularyService {
         }
     }
 
+    /**
+     * Nạp hàng loạt category, noteList và wordFamily trong tối đa 4 truy vấn cho cả danh sách
+     * (loại bỏ hoàn toàn lỗi hiệu năng N+1 truy vấn khi trả hàng trăm/nghìn từ vựng).
+     */
+    private List<VocabDetailResponse> mapToDetailResponses(List<Vocabulary> vocabs, String userId) {
+        if (vocabs == null || vocabs.isEmpty()) {
+            return Collections.emptyList();
+        }
+
+        Set<String> allCategoryIds = new LinkedHashSet<>();
+        Set<String> allNoteListIds = new LinkedHashSet<>();
+        Set<String> allWordFamilyIds = new LinkedHashSet<>();
+
+        for (Vocabulary v : vocabs) {
+            if (v.getCategoryIds() != null) allCategoryIds.addAll(v.getCategoryIds());
+            if (v.getNoteListIds() != null) allNoteListIds.addAll(v.getNoteListIds());
+            if (v.getWordFamilyId() != null && ObjectId.isValid(v.getWordFamilyId())) {
+                allWordFamilyIds.add(v.getWordFamilyId());
+            }
+        }
+
+        Map<String, Category> categoryMap = new HashMap<>();
+        if (!allCategoryIds.isEmpty()) {
+            for (Category c : categoryRepository.findAllById(allCategoryIds)) {
+                if (c.getId() != null && userId.equals(c.getUserId())) {
+                    categoryMap.put(c.getId(), c);
+                }
+            }
+        }
+
+        Map<String, NoteList> noteListMap = new HashMap<>();
+        if (!allNoteListIds.isEmpty()) {
+            for (NoteList nl : noteListRepository.findAllById(allNoteListIds)) {
+                if (nl.getId() != null && userId.equals(nl.getUserId())) {
+                    noteListMap.put(nl.getId(), nl);
+                }
+            }
+        }
+
+        Map<String, WordFamily> wordFamilyMap = new HashMap<>();
+        Map<String, List<String>> familyWordsMap = new HashMap<>();
+        if (!allWordFamilyIds.isEmpty()) {
+            for (WordFamily wf : wordFamilyRepository.findAllById(allWordFamilyIds)) {
+                if (wf.getId() != null && userId.equals(wf.getUserId())) {
+                    wordFamilyMap.put(wf.getId(), wf);
+                }
+            }
+            if (!wordFamilyMap.isEmpty() && ObjectId.isValid(userId)) {
+                List<ObjectId> validWfObjectIds = wordFamilyMap.keySet().stream()
+                        .filter(ObjectId::isValid)
+                        .map(ObjectId::new)
+                        .toList();
+                if (!validWfObjectIds.isEmpty()) {
+                    Query wfQuery = Query.query(Criteria.where("userId").is(new ObjectId(userId))
+                            .and("wordFamilyId").in(validWfObjectIds));
+                    wfQuery.fields().include("word").include("wordFamilyId");
+                    List<Vocabulary> familyVocabs = mongoTemplate.find(wfQuery, Vocabulary.class);
+                    for (Vocabulary fv : familyVocabs) {
+                        if (fv.getWordFamilyId() != null && fv.getWord() != null) {
+                            familyWordsMap.computeIfAbsent(fv.getWordFamilyId(), k -> new ArrayList<>())
+                                    .add(fv.getWord());
+                        }
+                    }
+                }
+            }
+        }
+
+        List<VocabDetailResponse> results = new ArrayList<>(vocabs.size());
+        for (Vocabulary v : vocabs) {
+            results.add(mapToDetailResponseWithCaches(v, categoryMap, noteListMap, wordFamilyMap, familyWordsMap));
+        }
+        return results;
+    }
+
     private VocabDetailResponse mapToDetailResponse(Vocabulary vocab, String userId) {
+        return mapToDetailResponses(Collections.singletonList(vocab), userId).get(0);
+    }
+
+    private VocabDetailResponse mapToDetailResponseWithCaches(
+            Vocabulary vocab,
+            Map<String, Category> categoryMap,
+            Map<String, NoteList> noteListMap,
+            Map<String, WordFamily> wordFamilyMap,
+            Map<String, List<String>> familyWordsMap) {
         String primaryPos = vocab.getPos();
         if (primaryPos == null || primaryPos.trim().isEmpty()) {
             if (vocab.getForms() != null && !vocab.getForms().isEmpty()) {
@@ -620,15 +725,17 @@ public class VocabularyServiceImpl implements VocabularyService {
         List<String> categoryNames = new ArrayList<>();
         List<CategoryResponse> catResponses = new ArrayList<>();
         if (vocab.getCategoryIds() != null && !vocab.getCategoryIds().isEmpty()) {
-            Iterable<Category> cats = categoryRepository.findAllById(vocab.getCategoryIds());
-            for (Category c : cats) {
-                categoryNames.add(c.getName());
-                catResponses.add(CategoryResponse.builder()
-                        .id(c.getId())
-                        .name(c.getName())
-                        .colorCode(c.getColorCode())
-                        .description(c.getDescription())
-                        .build());
+            for (String catId : vocab.getCategoryIds()) {
+                Category c = categoryMap.get(catId);
+                if (c != null) {
+                    categoryNames.add(c.getName());
+                    catResponses.add(CategoryResponse.builder()
+                            .id(c.getId())
+                            .name(c.getName())
+                            .colorCode(c.getColorCode())
+                            .description(c.getDescription())
+                            .build());
+                }
             }
         }
 
@@ -637,31 +744,22 @@ public class VocabularyServiceImpl implements VocabularyService {
         String readingListName = null;
         List<NoteListResponse> noteListResponses = new ArrayList<>();
         if (vocab.getNoteListIds() != null && !vocab.getNoteListIds().isEmpty()) {
-            Iterable<NoteList> lists = noteListRepository.findAllById(vocab.getNoteListIds());
-            Iterator<NoteList> it = lists.iterator();
-            if (it.hasNext()) {
-                NoteList first = it.next();
-                readingListId = first.getId();
-                readingListName = first.getTitle();
-                noteListResponses.add(NoteListResponse.builder()
-                        .id(first.getId())
-                        .title(first.getTitle())
-                        .code(first.getCode())
-                        .shortTitle(first.getCode() != null ? first.getCode() : first.getTitle())
-                        .fullTitle(first.getTitle())
-                        .sourceReference(first.getSourceReference())
-                        .build());
-            }
-            while (it.hasNext()) {
-                NoteList nl = it.next();
-                noteListResponses.add(NoteListResponse.builder()
-                        .id(nl.getId())
-                        .title(nl.getTitle())
-                        .code(nl.getCode())
-                        .shortTitle(nl.getCode() != null ? nl.getCode() : nl.getTitle())
-                        .fullTitle(nl.getTitle())
-                        .sourceReference(nl.getSourceReference())
-                        .build());
+            for (String nlId : vocab.getNoteListIds()) {
+                NoteList nl = noteListMap.get(nlId);
+                if (nl != null) {
+                    if (readingListId == null) {
+                        readingListId = nl.getId();
+                        readingListName = nl.getTitle();
+                    }
+                    noteListResponses.add(NoteListResponse.builder()
+                            .id(nl.getId())
+                            .title(nl.getTitle())
+                            .code(nl.getCode())
+                            .shortTitle(nl.getCode() != null ? nl.getCode() : nl.getTitle())
+                            .fullTitle(nl.getTitle())
+                            .sourceReference(nl.getSourceReference())
+                            .build());
+                }
             }
         }
 
@@ -669,19 +767,14 @@ public class VocabularyServiceImpl implements VocabularyService {
         String wfId = null;
         String rootWord = null;
         List<String> wfList = new ArrayList<>();
-        if (vocab.getWordFamilyId() != null && ObjectId.isValid(vocab.getWordFamilyId())) {
-            Optional<WordFamily> wfOpt = wordFamilyRepository.findByIdAndUserId(vocab.getWordFamilyId(), userId);
-            if (wfOpt.isPresent()) {
-                WordFamily wf = wfOpt.get();
+        if (vocab.getWordFamilyId() != null) {
+            WordFamily wf = wordFamilyMap.get(vocab.getWordFamilyId());
+            if (wf != null) {
                 wfId = wf.getId();
                 rootWord = wf.getRootWord();
-
-                // Find words in same word family
-                Query wfQuery = Query.query(Criteria.where("userId").is(new ObjectId(userId))
-                        .and("wordFamilyId").is(new ObjectId(wf.getId())));
-                List<Vocabulary> familyVocabs = mongoTemplate.find(wfQuery, Vocabulary.class);
-                for (Vocabulary fv : familyVocabs) {
-                    wfList.add(fv.getWord());
+                List<String> cachedWords = familyWordsMap.get(wf.getId());
+                if (cachedWords != null) {
+                    wfList.addAll(cachedWords);
                 }
             }
         }
@@ -785,7 +878,9 @@ public class VocabularyServiceImpl implements VocabularyService {
                 if (parsed != null) {
                     meaningDetailResponses.addAll(parsed);
                 }
-            } catch (Exception ignored) {}
+            } catch (Exception e) {
+                log.warn("Không thể phân tích meaningDetailsJson cho từ vựng id={}: {}", vocab.getId(), e.getMessage());
+            }
         }
 
         return VocabDetailResponse.builder()
@@ -817,6 +912,15 @@ public class VocabularyServiceImpl implements VocabularyService {
                 .createdAt(vocab.getCreatedAt())
                 .updatedAt(vocab.getUpdatedAt())
                 .build();
+    }
+
+    private PartOfSpeech parsePosStrict(String pos) {
+        if (pos == null || pos.trim().isEmpty() || pos.equalsIgnoreCase("all")) return null;
+        PartOfSpeech parsed = parsePos(pos);
+        if (parsed == null) {
+            throw new IllegalArgumentException("Từ loại (pos) không hợp lệ: '" + pos.trim() + "'.");
+        }
+        return parsed;
     }
 
     private PartOfSpeech parsePos(String pos) {

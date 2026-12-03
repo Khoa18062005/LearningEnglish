@@ -2,6 +2,7 @@ package com.dolvocab.app.controller;
 
 import com.dolvocab.app.dto.request.NoteListCreateRequest;
 import com.dolvocab.app.dto.request.NoteListDeleteMode;
+import com.dolvocab.app.dto.request.ReorderRequest;
 import com.dolvocab.app.dto.response.ApiResponse;
 import com.dolvocab.app.dto.response.DeleteResultResponse;
 import com.dolvocab.app.dto.response.NoteListResponse;
@@ -12,9 +13,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
-import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 
 @RestController
 @RequestMapping("/api/v1/note-lists")
@@ -44,9 +43,8 @@ public class NoteListController {
     }
 
     @PutMapping("/reorder")
-    public ResponseEntity<ApiResponse<Void>> reorderNoteLists(@RequestBody Object body) {
-        List<String> ids = parseIds(body);
-        noteListService.reorderNoteLists(ids);
+    public ResponseEntity<ApiResponse<Void>> reorderNoteLists(@Valid @RequestBody ReorderRequest request) {
+        noteListService.reorderNoteLists(request.getIds());
         return ResponseEntity.ok(ApiResponse.success("Cập nhật thứ tự danh sách thành công", null));
     }
 
@@ -64,23 +62,5 @@ public class NoteListController {
             @RequestParam(required = false) String mode) {
         DeleteResultResponse result = noteListService.deleteNoteList(id, NoteListDeleteMode.from(mode));
         return ResponseEntity.ok(ApiResponse.success("Xóa danh sách bài đọc thành công", result));
-    }
-
-    private List<String> parseIds(Object body) {
-        List<String> ids = new ArrayList<>();
-        if (body instanceof List<?> rawList) {
-            for (Object item : rawList) {
-                if (item != null) ids.add(item.toString());
-            }
-        } else if (body instanceof Map<?, ?> map) {
-            Object rawIds = map.get("ids");
-            if (rawIds == null) rawIds = map.get("listIds");
-            if (rawIds instanceof List<?> rawList) {
-                for (Object item : rawList) {
-                    if (item != null) ids.add(item.toString());
-                }
-            }
-        }
-        return ids;
     }
 }

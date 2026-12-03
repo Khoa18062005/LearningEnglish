@@ -11,6 +11,7 @@ import org.springframework.stereotype.Component;
 import javax.crypto.SecretKey;
 import java.nio.charset.StandardCharsets;
 import java.util.Date;
+import java.util.Optional;
 
 @Slf4j
 @Component
@@ -89,16 +90,28 @@ public class JwtProvider {
                 .getIssuedAt();
     }
 
-    public boolean validateToken(String token) {
+    /**
+     * Giải mã và xác thực chữ ký JWT đúng một lần, trả về Claims nếu hợp lệ.
+     */
+    public Optional<Claims> parseClaims(String token) {
+        if (token == null || token.isBlank()) {
+            return Optional.empty();
+        }
         try {
-            Jwts.parser()
+            Claims claims = Jwts.parser()
                     .verifyWith(key)
                     .build()
-                    .parseSignedClaims(token);
-            return true;
+                    .parseSignedClaims(token)
+                    .getPayload();
+            return Optional.of(claims);
         } catch (JwtException | IllegalArgumentException e) {
-            log.error("JWT validation error: {}", e.getMessage());
-            return false;
+            // Token hết hạn hoặc sai định dạng là tình huống thường gặp, không spam log ERROR
+            log.debug("JWT validation failed: {}", e.getMessage());
+            return Optional.empty();
         }
+    }
+
+    public boolean validateToken(String token) {
+        return parseClaims(token).isPresent();
     }
 }

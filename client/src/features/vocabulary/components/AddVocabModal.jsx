@@ -4,8 +4,15 @@ import { resolveVocabRelations } from '../../../utils/vocabRelations';
 import { toDisplayImageUrl } from '../../../utils/imageUrl';
 import { getVocabNoteListIds } from '../../../utils/vocabLists';
 import { fetchPhoneticAndAudio } from '../../../utils/phoneticUtils';
+import { speakVocabVoice, preloadVoice, getCanonicalVoiceUrl } from '../../../utils/voiceEngine';
 import { commitActiveInputThen } from '../../../utils/submitShortcut';
 import { findWordFamilySuggestionsForWord } from '../../../utils/wordFamilyMatcher';
+import {
+  PHRASAL_PARTICLES,
+  getSameRootPhrasalVerbs,
+  normalizePhrasalKey,
+  splitPhrasalVerbDisplay,
+} from '../../../utils/phrasalVerbGrouper';
 
 // Danh sách ví dụ / ghi chú của một nét nghĩa (exampleList / noteList), tương thích dữ liệu cũ chỉ có example / note.
 // Luôn trả về ít nhất một phần tử để giao diện có một ô nhập.
@@ -19,12 +26,6 @@ const getTextList = (item, listKey, singleKey) => {
 
 const cleanTextList = (list) =>
   Array.from(new Set((list || []).map((t) => (typeof t === 'string' ? t.trim() : '')).filter(Boolean)));
-
-// Tiểu từ thường gặp trong phrasal verb (pick up, give away, carry out...)
-const PHRASAL_PARTICLES = new Set([
-  'up', 'down', 'out', 'off', 'in', 'on', 'over', 'away', 'back', 'through', 'along', 'around',
-  'about', 'into', 'across', 'by', 'forward', 'apart', 'aside', 'ahead', 'together', 'onto', 'after',
-]);
 
 // Đoán từ loại cho thẻ tự tạo từ Từ đồng nghĩa / Nghĩa tương đương, dựa trên từ gốc
 const guessRelatedPos = (relatedWord, sourcePos) => {
@@ -119,6 +120,89 @@ const PREPOSITIONS = new Set([
 ]);
 const STOP_ARTICLES = new Set(['a', 'an', 'the']);
 
+const normalizeCollocationPhrase = (raw) =>
+  (raw || '').trim().toLowerCase().replace(/\s+/g, ' ');
+
+// Trích xuất thông tin gọn của một thẻ Collocation độc lập trong kho
+const extractStandaloneCollocationMeta = (rc) => {
+  const firstForm = rc.forms?.[0] || {};
+  let mdFirst = null;
+  if (Array.isArray(rc.meaningDetails) && rc.meaningDetails.length > 0) {
+    mdFirst = rc.meaningDetails[0];
+  } else if (rc.meaningDetailsJson) {
+    try {
+      const parsed = JSON.parse(rc.meaningDetailsJson);
+      if (Array.isArray(parsed) && parsed.length > 0) mdFirst = parsed[0];
+    } catch {}
+  }
+
+  const meaning =
+    rc.meaning ||
+    (Array.isArray(rc.meanings)
+      ? typeof rc.meanings[0] === 'string'
+        ? rc.meanings[0]
+        : rc.meanings[0]?.text
+      : '') ||
+    mdFirst?.text ||
+    mdFirst?.meaning ||
+    firstForm.meaning ||
+    '';
+  const example =
+    firstForm.example ||
+    mdFirst?.exampleList?.[0] ||
+    mdFirst?.example ||
+    rc.example ||
+    '';
+  const note =
+    firstForm.note ||
+    mdFirst?.noteList?.[0] ||
+    mdFirst?.note ||
+    rc.note ||
+    '';
+
+  return {
+    raw: rc,
+    id: rc.id || rc.word,
+    phrase: (rc.word || '').trim(),
+    meaning,
+    example,
+    note,
+  };
+};
+
+// Quét kho vocabList tìm các thẻ Collocation độc lập liên kết với từ gốc targetWord
+const findLinkedStandaloneCollocations = (targetWord, allVocabs = []) => {
+  const cleanWord = (targetWord || '').trim().toLowerCase();
+  if (!cleanWord) return [];
+
+  return (allVocabs || [])
+    .filter((v) => {
+      if (!v) return false;
+      const vPos = (v.pos || v.forms?.[0]?.pos || '').toLowerCase();
+      if (vPos !== 'collocation' && vPos !== 'collocations') return false;
+
+      const f = v.forms?.[0] || {};
+      const fAnchor = (v.anchorWord || f.anchorWord || '').trim().toLowerCase();
+      const fKeywordList = (f.keywords || f.collocation || '')
+        .toLowerCase()
+        .split(/[,;\n]/)
+        .map((k) => k.trim())
+        .filter(Boolean);
+      const tokensInWord = (v.word || '')
+        .toLowerCase()
+        .replace(/[^a-zA-Z\s'-]/g, ' ')
+        .split(/\s+/)
+        .filter(Boolean);
+
+      return (
+        fAnchor === cleanWord ||
+        fKeywordList.includes(cleanWord) ||
+        tokensInWord.includes(cleanWord)
+      );
+    })
+    .map(extractStandaloneCollocationMeta);
+};
+
 export default function AddVocabModal({
   isOpen,
   initialVocab = null,
@@ -134,6 +218,8 @@ export default function AddVocabModal({
   onOpenAddCategoryModal,
   onViewExistingVocab,
   onPreviewVocab,
+  onEditLinkedVocab,
+  onMergeCollocation,
   onLinkExisting,
 }) {
   // SECTION 1: Core Word & Metadata
@@ -449,6 +535,7 @@ export default function AddVocabModal({
       }
       if (foundAudio) {
         setAudioUrl(foundAudio);
+        preloadVoice(query);
       }
     } catch (err) {
       console.warn('Fetch dictionary error:', err);
@@ -515,6 +602,44 @@ export default function AddVocabModal({
   const [collocationKeywords, setCollocationKeywords] = useState([]);
   const [customKeywordInput, setCustomKeywordInput] = useState('');
   const [collocationNote, setCollocationNote] = useState('');
+  const [mergingTargetId, setMergingTargetId] = useState(null);
+
+  // Bản đồ các thẻ Collocation độc lập theo cụm từ (chuẩn hóa khoảng trắng)
+  const standaloneCollocationMap = useMemo(() => {
+    const map = new Map();
+    (vocabList || []).forEach((v) => {
+      if (!v) return;
+      const vPos = (v.pos || v.forms?.[0]?.pos || '').toLowerCase();
+      if (vPos !== 'collocation' && vPos !== 'collocations') return;
+      const key = normalizeCollocationPhrase(v.word);
+      if (key && !map.has(key)) {
+        map.set(key, v);
+      }
+    });
+    return map;
+  }, [vocabList]);
+
+  // Bản đồ toàn bộ các collocation nằm bên trong forms của các thẻ từ đơn khác (Noun/Verb/Adj/Adv)
+  const embeddedCollocationMap = useMemo(() => {
+    const map = new Map();
+    (vocabList || []).forEach((v) => {
+      if (!v) return;
+      const vPos = (v.pos || v.forms?.[0]?.pos || '').toLowerCase();
+      if (vPos === 'collocation' || vPos === 'collocations') return;
+      (v.forms || []).forEach((f) => {
+        if (!f || f.type === 'phrasal_verb' || f.pos === 'phrasal_verb') return;
+        const phrase = (f.collocation || '').trim();
+        const key = normalizeCollocationPhrase(phrase);
+        if (!key) return;
+        if (!map.has(key)) map.set(key, []);
+        const bucket = map.get(key);
+        if (!bucket.some((entry) => String(entry.hostVocab.id) === String(v.id))) {
+          bucket.push({ hostVocab: v, form: f, phrase });
+        }
+      });
+    });
+    return map;
+  }, [vocabList]);
 
   // 1. Quét kho từ vựng hiện tại (vocabList) theo thời gian thực để tìm các từ và nhận diện từ loại (POS)
   const scannedVocabDetails = useMemo(() => {
@@ -599,6 +724,82 @@ export default function AddVocabModal({
 
     return results;
   }, [word, pos, vocabList]);
+
+  // Các thẻ từ gốc có sẵn trong kho (Noun/Verb/Adj/Adv) có thể gom thẳng collocation này vào
+  const mergeableRootTargets = useMemo(() => {
+    if (pos !== 'collocation') return [];
+    const seen = new Set();
+    const targets = [];
+
+    const tryAdd = (v) => {
+      if (!v || !v.id) return;
+      if (initialVocab?.id && String(v.id) === String(initialVocab.id)) return;
+      const vPos = (v.pos || v.forms?.[0]?.pos || '').toLowerCase();
+      if (vPos === 'collocation' || vPos === 'collocations' || vPos === 'idiom' || vPos === 'idioms' || vPos === 'phrasal_verb') {
+        return;
+      }
+      if (seen.has(String(v.id))) return;
+      seen.add(String(v.id));
+      targets.push(v);
+    };
+
+    scannedVocabDetails.forEach((item) => {
+      if (item.inStore && item.vocabId) {
+        const found = (vocabList || []).find((v) => String(v.id) === String(item.vocabId));
+        if (found) tryAdd(found);
+      }
+    });
+
+    (collocationKeywords || []).forEach((kw) => {
+      const clean = (kw || '').trim().toLowerCase();
+      if (!clean) return;
+      const found = (vocabList || []).find((v) => (v.word || '').trim().toLowerCase() === clean);
+      if (found) tryAdd(found);
+    });
+
+    return targets;
+  }, [pos, scannedVocabDetails, collocationKeywords, vocabList, initialVocab?.id]);
+
+  const handleMergeDirectlyIntoRoot = async (targetVocab) => {
+    if (!onMergeCollocation || !targetVocab) return;
+    const phraseClean = word.trim();
+    if (!phraseClean) {
+      setModalAlert({
+        isOpen: true,
+        title: 'Thiếu cụm Collocation',
+        message: 'Vui lòng nhập cụm Collocation trước khi gom vào từ gốc.',
+        type: 'warning',
+      });
+      return;
+    }
+
+    const validMeaningTexts = meanings
+      .map((m) => (typeof m === 'string' ? m : m.text || '').trim())
+      .filter(Boolean);
+    const compiledMeaning = validMeaningTexts.join('; ');
+    const firstEx = (meanings[0]?.exampleList?.[0] || meanings[0]?.example || '').trim();
+    const firstNote = (collocationNote || meanings[0]?.noteList?.[0] || meanings[0]?.note || '').trim();
+
+    setMergingTargetId(targetVocab.id);
+    try {
+      const ok = await onMergeCollocation(targetVocab, {
+        ...(initialVocab?.id ? initialVocab : {}),
+        id: initialVocab?.id || null,
+        isNewDraft: !initialVocab?.id,
+        word: phraseClean,
+        meaning: compiledMeaning,
+        example: firstEx,
+        note: firstNote,
+        noteListIds: selectedReadingLists,
+        categories: selectedCategories || [],
+      });
+      if (ok && onClose) {
+        onClose();
+      }
+    } finally {
+      setMergingTargetId(null);
+    }
+  };
 
   const removedKeywordsRef = useRef(new Set());
 
@@ -1007,16 +1208,61 @@ export default function AddVocabModal({
       const rawCollocations = (initialVocab.forms || []).filter(
         (f) => Boolean(f.collocation && f.collocation.trim() && f.type !== 'phrasal_verb')
       );
-      if (rawCollocations.length > 0) {
-        setCollocations(
-          rawCollocations.map((c, idx) => ({
-            id: Date.now() + 100 + idx,
-            collocation: c.collocation || '',
-            meaning: c.meaning || '',
-            example: c.example || '',
-            note: c.note || '',
-          }))
+      const linkedStandaloneList =
+        currentPos !== 'collocation' && currentPos !== 'idiom' && currentPos !== 'phrasal_verb'
+          ? findLinkedStandaloneCollocations(initialVocab.word, vocabList)
+          : [];
+
+      const mergedCols = [];
+      const seenColPhrases = new Set();
+
+      // 1. Nạp các collocation gắn trực tiếp (nếu trùng thẻ độc lập ngoài kho thì đánh dấu liên kết luôn)
+      rawCollocations.forEach((c, idx) => {
+        const phrase = (c.collocation || '').trim();
+        const key = phrase.toLowerCase();
+        if (key) seenColPhrases.add(key);
+
+        const matchedLinked = linkedStandaloneList.find(
+          (lc) => lc.phrase.toLowerCase() === key
         );
+        mergedCols.push({
+          id: Date.now() + 100 + idx,
+          collocation: phrase,
+          meaning: c.meaning || matchedLinked?.meaning || '',
+          example: c.example || matchedLinked?.example || '',
+          note: c.note || matchedLinked?.note || '',
+          linkedVocabId: matchedLinked ? matchedLinked.raw.id : null,
+          linkedVocab: matchedLinked ? matchedLinked.raw : null,
+          origPhrase: matchedLinked ? matchedLinked.phrase : null,
+          origMeaning: matchedLinked ? matchedLinked.meaning : null,
+          origExample: matchedLinked ? matchedLinked.example : null,
+          origNote: matchedLinked ? matchedLinked.note : null,
+        });
+      });
+
+      // 2. Đưa trực tiếp các thẻ Collocation độc lập liên kết vào thẳng các ô Collocation #1, #2...
+      linkedStandaloneList.forEach((lc, idx) => {
+        const key = lc.phrase.toLowerCase();
+        if (!key || seenColPhrases.has(key)) return;
+        seenColPhrases.add(key);
+
+        mergedCols.push({
+          id: `linked-${lc.id || idx}`,
+          collocation: lc.phrase,
+          meaning: lc.meaning,
+          example: lc.example,
+          note: lc.note,
+          linkedVocabId: lc.raw.id,
+          linkedVocab: lc.raw,
+          origPhrase: lc.phrase,
+          origMeaning: lc.meaning,
+          origExample: lc.example,
+          origNote: lc.note,
+        });
+      });
+
+      if (mergedCols.length > 0) {
+        setCollocations(mergedCols);
       } else {
         setCollocations([
           {
@@ -1224,6 +1470,73 @@ export default function AddVocabModal({
   // Backward compatibility alias for single check
   const duplicateMatch = exactDuplicateMatch;
 
+  // Check trùng khi tạo/sửa thẻ Collocation độc lập nhưng cụm này đã nằm bên trong 1 thẻ từ đơn khác (vd: "make a decision" đã có trong "decision")
+  const embeddedCollocationDuplicateMatch = useMemo(() => {
+    if (pos !== 'collocation' || exactDuplicateMatch) return null;
+    const norm = normalizeCollocationPhrase(word);
+    if (!norm) return null;
+    const entries = embeddedCollocationMap.get(norm) || [];
+    const match = entries.find(
+      (entry) => !(initialVocab?.id && String(entry.hostVocab.id) === String(initialVocab.id))
+    );
+    return match || null;
+  }, [pos, exactDuplicateMatch, word, embeddedCollocationMap, initialVocab?.id]);
+
+  // Check trùng cho từng dòng trong "Mục Collocations chuẩn" (trùng trong cùng form / trùng thẻ độc lập / trùng trong từ khác)
+  const inlineCollocationDuplicates = useMemo(() => {
+    if (pos === 'collocation' || pos === 'idiom' || pos === 'phrasal_verb') return {};
+    const result = {};
+    const seenInForm = new Map();
+
+    collocations.forEach((col, idx) => {
+      const norm = normalizeCollocationPhrase(col.collocation);
+      if (!norm) return;
+
+      // 1. Trùng với một dòng Collocation khác trong chính form này
+      if (seenInForm.has(norm)) {
+        result[col.id] = {
+          kind: 'same-form',
+          firstIndex: seenInForm.get(norm) + 1,
+          phrase: col.collocation.trim(),
+        };
+        return;
+      }
+      seenInForm.set(norm, idx);
+
+      // 2. Trùng với một thẻ Collocation độc lập khác trong kho (trừ chính thẻ đã liên kết sẵn của dòng này)
+      const standalone = standaloneCollocationMap.get(norm);
+      if (
+        standalone &&
+        !(col.linkedVocabId && String(standalone.id) === String(col.linkedVocabId))
+      ) {
+        result[col.id] = {
+          kind: 'standalone',
+          vocab: standalone,
+          phrase: standalone.word,
+        };
+        return;
+      }
+
+      // 3. Trùng với collocation đã gắn bên trong một thẻ từ vựng khác
+      const embeddedEntries = embeddedCollocationMap.get(norm) || [];
+      const otherHost = embeddedEntries.find((entry) => {
+        if (initialVocab?.id && String(entry.hostVocab.id) === String(initialVocab.id)) {
+          return false;
+        }
+        return true;
+      });
+      if (otherHost) {
+        result[col.id] = {
+          kind: 'embedded',
+          hostVocab: otherHost.hostVocab,
+          phrase: otherHost.phrase,
+        };
+      }
+    });
+
+    return result;
+  }, [pos, collocations, standaloneCollocationMap, embeddedCollocationMap, initialVocab?.id]);
+
   // Close dropdowns on click outside
   useEffect(() => {
     const handleClickOutside = (event) => {
@@ -1331,6 +1644,35 @@ export default function AddVocabModal({
       }),
     [word, pos, vocabList, wordFamilies, initialVocab?.id]
   );
+
+  // Tự động nhận diện cụm Phrasal Verb cùng động từ gốc khi nhập cụm động từ mới (vd: pick at -> gốc pick: pick up, pick on)
+  const phrasalClusterPreview = useMemo(() => {
+    if (pos !== 'phrasal_verb') return { rootVerb: '', siblings: [], baseVerbVocab: null };
+    const info = getSameRootPhrasalVerbs(word, vocabList);
+    const currentId = initialVocab?.id ? String(initialVocab.id) : null;
+    const currentKey = normalizePhrasalKey(word);
+    const otherSiblings = info.siblings.filter((item) => {
+      if (currentId && item.vocab?.id && String(item.vocab.id) === currentId) return false;
+      if (currentKey && normalizePhrasalKey(item.phrase) === currentKey) return false;
+      return true;
+    });
+    return {
+      rootVerb: info.rootVerb,
+      siblings: otherSiblings,
+      baseVerbVocab: info.baseVerbVocab,
+    };
+  }, [pos, word, vocabList, initialVocab?.id]);
+
+  // Chỉ giữ lại giao diện chỉnh sửa danh sách cụm con cũ nếu đang sửa một thẻ cũ có nhiều cụm con
+  const hasLegacyPhrasalGroupItems = useMemo(() => {
+    if (pos !== 'phrasal_verb' || !initialVocab) return false;
+    const initialKey = normalizePhrasalKey(initialVocab?.word || '');
+    const nonEmpty = phrasalVerbs.filter((pv) => (pv.phrase || '').trim());
+    if (nonEmpty.length > 1) return true;
+    return nonEmpty.some(
+      (pv) => initialKey && normalizePhrasalKey(pv.phrase) !== initialKey
+    );
+  }, [pos, initialVocab, phrasalVerbs]);
 
   // Tự đồng bộ tên gốc đề xuất khi từ đang nhập thay đổi
   useEffect(() => {
@@ -1672,6 +2014,33 @@ export default function AddVocabModal({
       });
       return;
     }
+    if (embeddedCollocationDuplicateMatch) {
+      const host = embeddedCollocationDuplicateMatch.hostVocab;
+      setModalAlert({
+        isOpen: true,
+        title: 'Collocation đã được ghi chú',
+        message: `Cụm collocation "${embeddedCollocationDuplicateMatch.phrase}" đã tồn tại bên trong thẻ "${host.word}". Bấm "Xem chi tiết" hoặc "Chỉnh sửa" ở dòng cảnh báo thay vì tạo thẻ trùng.`,
+        type: 'warning',
+      });
+      return;
+    }
+    const inlineDupEntries = Object.values(inlineCollocationDuplicates);
+    if (inlineDupEntries.length > 0) {
+      const firstDup = inlineDupEntries[0];
+      const dupMsg =
+        firstDup.kind === 'same-form'
+          ? `Cụm collocation "${firstDup.phrase}" đang bị nhập lặp lại với Collocation #${firstDup.firstIndex}. Vui lòng xóa dòng trùng trước khi lưu.`
+          : firstDup.kind === 'standalone'
+          ? `Cụm collocation "${firstDup.phrase}" đã có sẵn thẻ Collocation độc lập trong kho. Bạn có thể bấm "Gom thẻ lẻ vào từ này" hoặc "Xem chi tiết" ngay bên dưới ô nhập.`
+          : `Cụm collocation "${firstDup.phrase}" đã tồn tại bên trong thẻ "${firstDup.hostVocab.word}". Vui lòng đổi cụm khác hoặc xóa dòng trùng trước khi lưu.`;
+      setModalAlert({
+        isOpen: true,
+        title: 'Collocation bị trùng lặp',
+        message: dupMsg,
+        type: 'warning',
+      });
+      return;
+    }
     if (!word.trim()) {
       setModalAlert({
         isOpen: true,
@@ -1721,6 +2090,51 @@ export default function AddVocabModal({
     const compiledForms = [];
 
     // 1. Idioms: no patterns, no collocations
+    const linkedCollocationUpdates = [];
+    const collectLinkedOrInlineCollocations = (forPos, forPosLabel, forCountability) => {
+      collocations.forEach((c) => {
+        const phraseTrim = (c.collocation || '').trim();
+        const meaningTrim = (c.meaning || '').trim();
+        const exampleTrim = (c.example || '').trim();
+        const noteTrim = (c.note || '').trim();
+        if (!phraseTrim && !meaningTrim) return;
+
+        // Nếu đây là thẻ Collocation độc lập bên ngoài -> đồng bộ ngược khi có chỉnh sửa, không nhân bản vào forms của từ gốc
+        if (c.linkedVocabId && c.linkedVocab) {
+          const isModified =
+            phraseTrim !== (c.origPhrase ?? '') ||
+            meaningTrim !== (c.origMeaning ?? '') ||
+            exampleTrim !== (c.origExample ?? '') ||
+            noteTrim !== (c.origNote ?? '');
+          if (isModified && phraseTrim) {
+            linkedCollocationUpdates.push({
+              id: c.linkedVocabId,
+              originalVocab: c.linkedVocab,
+              word: phraseTrim,
+              meaning: meaningTrim || c.origMeaning || '',
+              example: exampleTrim,
+              note: noteTrim,
+            });
+          }
+          return;
+        }
+
+        compiledForms.push({
+          type: 'collocation',
+          pos: forPos,
+          posLabel: forPosLabel,
+          countability: forCountability,
+          pattern: '',
+          collocation: phraseTrim,
+          synonym: effectiveSynonym,
+          closeMeanings: effectiveCloseMeaning,
+          meaning: meaningTrim || compiledMeaning,
+          example: exampleTrim,
+          note: noteTrim,
+        });
+      });
+    };
+
     if (pos === 'idiom') {
       compiledForms.push({
         type: 'idiom',
@@ -1755,29 +2169,31 @@ export default function AddVocabModal({
         keywords: keywordsStr,
       });
     } else if (pos === 'phrasal_verb') {
-      // 2. Phrasal Verb: Synonyms + Group of Phrasal Verbs
-      phrasalVerbs.forEach((pv) => {
-        const phraseClean = pv.phrase.trim();
-        if (phraseClean) {
-          compiledForms.push({
-            type: 'phrasal_verb',
-            pos: 'phrasal_verb',
-            posLabel: 'Phrasal Verb',
-            countability: null,
-            pattern: '',
-            collocation: '',
-            phrase: phraseClean,
-            synonym: effectiveSynonym,
-            closeMeanings: effectiveCloseMeaning,
-            meaning: compiledMeaning,
-            example: (pv.example || '').trim(),
-            note: (pv.note || '').trim(),
-          });
-        }
-      });
+      // 2. Phrasal Verb: giữ nguyên cụm con nếu là thẻ cũ nhiều cụm; thẻ độc lập chuẩn luôn đồng bộ phrase = word.trim()
+      if (hasLegacyPhrasalGroupItems) {
+        phrasalVerbs.forEach((pv) => {
+          const phraseClean = pv.phrase.trim();
+          if (phraseClean) {
+            compiledForms.push({
+              type: 'phrasal_verb',
+              pos: 'phrasal_verb',
+              posLabel: 'Phrasal Verb',
+              countability: null,
+              pattern: '',
+              collocation: '',
+              phrase: phraseClean,
+              synonym: effectiveSynonym,
+              closeMeanings: effectiveCloseMeaning,
+              meaning: compiledMeaning,
+              example: (pv.example || '').trim(),
+              note: (pv.note || '').trim(),
+            });
+          }
+        });
+      }
 
-      // Fallback base form if user didn't enter specific phrasal verbs
       if (compiledForms.length === 0) {
+        const legacyFirst = phrasalVerbs[0] || {};
         compiledForms.push({
           type: 'phrasal_verb',
           pos: 'phrasal_verb',
@@ -1789,29 +2205,13 @@ export default function AddVocabModal({
           synonym: effectiveSynonym,
           closeMeanings: effectiveCloseMeaning,
           meaning: compiledMeaning,
-          example: '',
-          note: '',
+          example: (legacyFirst.example || '').trim(),
+          note: (legacyFirst.note || '').trim(),
         });
       }
     } else if (pos === 'n') {
       // 2. Noun: Countability + Collocations only
-      collocations.forEach((c) => {
-        if (c.meaning.trim() || c.collocation.trim()) {
-          compiledForms.push({
-            type: 'collocation',
-            pos: 'n',
-            posLabel: 'Noun',
-            countability: countability || '[C]',
-            pattern: '',
-            collocation: c.collocation.trim(),
-            synonym: effectiveSynonym,
-            closeMeanings: effectiveCloseMeaning,
-            meaning: c.meaning.trim() || compiledMeaning,
-            example: c.example.trim(),
-            note: c.note.trim(),
-          });
-        }
-      });
+      collectLinkedOrInlineCollocations('n', 'Noun', countability || '[C]');
 
       // Fallback base form if user didn't enter specific collocations
       if (compiledForms.length === 0) {
@@ -1849,23 +2249,7 @@ export default function AddVocabModal({
         }
       });
 
-      collocations.forEach((c) => {
-        if (c.meaning.trim() || c.collocation.trim()) {
-          compiledForms.push({
-            type: 'collocation',
-            pos: pos,
-            posLabel: posLabel,
-            countability: null,
-            pattern: '',
-            collocation: c.collocation.trim(),
-            synonym: effectiveSynonym,
-            closeMeanings: effectiveCloseMeaning,
-            meaning: c.meaning.trim() || compiledMeaning,
-            example: c.example.trim(),
-            note: c.note.trim(),
-          });
-        }
-      });
+      collectLinkedOrInlineCollocations(pos, posLabel, null);
 
       // Fallback base form if neither pattern nor collocation is filled
       if (compiledForms.length === 0) {
@@ -1933,7 +2317,7 @@ export default function AddVocabModal({
       synonyms: effectiveSynonym,
       closeMeanings: effectiveCloseMeaning,
       phonetic: hasPhonetic ? (phonetic.trim() || `/${word.trim()}/`) : '',
-      audioUrl: hasPhonetic ? audioUrl.trim() : '',
+      audioUrl: word.trim() ? (audioUrl.trim() || getCanonicalVoiceUrl(word.trim())) : '',
       imageUrl: imageUrl.trim(),
       pos: pos,
       posLabel: posLabel,
@@ -1963,6 +2347,7 @@ export default function AddVocabModal({
         selectedCategories || [],
       anchorWord: anchorWord ? anchorWord.trim() : null,
       forms: compiledForms,
+      linkedCollocationUpdates,
       newRelatedVocabs: collectNewRelatedVocabs(meanings),
     };
 
@@ -2181,7 +2566,7 @@ export default function AddVocabModal({
                         : 'Nhập từ vựng tiếng Anh...'
                     }
                     className={`w-full h-11 pl-3.5 pr-8 bg-slate-50/70 hover:bg-white focus:bg-white rounded-xl text-sm font-semibold text-text-high-contrast border transition-all outline-none ${
-                      exactDuplicateMatch
+                      exactDuplicateMatch || embeddedCollocationDuplicateMatch
                         ? 'border-amber-400 focus:border-amber-500 focus:ring-4 focus:ring-amber-500/10'
                         : 'border-slate-200 focus:border-crimson-primary focus:ring-4 focus:ring-crimson-primary/10'
                     }`}
@@ -2239,15 +2624,10 @@ export default function AddVocabModal({
                     ) : audioUrl ? (
                       <button
                         type="button"
-                        onClick={() => {
-                          try {
-                            new Audio(audioUrl).play();
-                          } catch (e) {
-                            console.error(e);
-                          }
-                        }}
+                        onPointerEnter={() => word.trim() && preloadVoice(word.trim())}
+                        onClick={() => speakVocabVoice(word.trim())}
                         className="absolute right-2 top-1/2 -translate-y-1/2 px-2.5 py-1.5 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 text-[11px] font-bold transition-colors cursor-pointer flex items-center gap-1 shadow-2xs"
-                        title="Nghe thử phát âm chuẩn người thật (.mp3)"
+                        title="Nghe thử phát âm chuẩn Mỹ"
                       >
                         <span className="material-symbols-outlined text-[14px]">volume_up</span>
                         <span>Nghe thử bản xứ</span>
@@ -2267,18 +2647,13 @@ export default function AddVocabModal({
                         )}
                         <button
                           type="button"
-                          onClick={() => {
-                            if ('speechSynthesis' in window) {
-                              const u = new SpeechSynthesisUtterance(word.trim());
-                              u.lang = 'en-US';
-                              window.speechSynthesis.speak(u);
-                            }
-                          }}
+                          onPointerEnter={() => word.trim() && preloadVoice(word.trim())}
+                          onClick={() => speakVocabVoice(word.trim())}
                           className="px-2 py-1 rounded-lg bg-slate-100 text-slate-600 hover:bg-slate-200 border border-slate-200 text-[11px] font-medium transition-colors cursor-pointer flex items-center gap-1"
-                          title="Phát âm qua giọng đọc máy (TTS)"
+                          title="Nghe thử phát âm chuẩn Mỹ"
                         >
                           <span className="material-symbols-outlined text-[13px]">volume_up</span>
-                          <span>TTS</span>
+                          <span>Nghe thử</span>
                         </button>
                       </div>
                     ) : null}
@@ -2366,7 +2741,76 @@ export default function AddVocabModal({
                 );
               })()}
 
-              {!exactDuplicateMatch && differentPosMatches.length > 0 && (
+              {!exactDuplicateMatch && embeddedCollocationDuplicateMatch && (() => {
+                const host = embeddedCollocationDuplicateMatch.hostVocab;
+                const hostListIds = getVocabNoteListIds(host);
+                const hostCategoryNames = host.categories || [];
+                const listLabel = (id) => {
+                  const rl = readingLists.find((r) => String(r.id) === String(id));
+                  return rl ? rl.code || rl.shortTitle || rl.title : null;
+                };
+                const places = [
+                  ...hostCategoryNames.map((n) => `Topic ${n}`),
+                  ...hostListIds.map(listLabel).filter(Boolean).map((n) => `List ${n}`),
+                ];
+                const shownPlaces = places.slice(0, 2).join(', ');
+                const morePlaces = places.length > 2 ? ` +${places.length - 2}` : '';
+
+                const listsToLink = selectedReadingLists.filter((id) => !hostListIds.includes(String(id)));
+                const categoryIdsToLink = selectedCategories
+                  .filter((n) => !hostCategoryNames.includes(n))
+                  .map((n) => (categories || []).find((c) => c.name === n)?.id)
+                  .filter(Boolean);
+                const linkCount = listsToLink.length + categoryIdsToLink.length;
+                const hostPosOpt = POS_OPTIONS.find((o) => o.id === (host.pos || '').toLowerCase());
+
+                return (
+                  <div className="md:col-span-12 -mt-1.5 flex items-center gap-1.5 flex-wrap text-xs animate-in fade-in">
+                    <span className="material-symbols-outlined text-[16px] text-amber-600">warning</span>
+                    <span className="text-slate-700" title={places.length > 2 ? places.join(', ') : undefined}>
+                      Collocation <span className="font-bold text-slate-900">&quot;{embeddedCollocationDuplicateMatch.phrase}&quot;</span> đã có trong thẻ{' '}
+                      <span className="font-bold text-slate-900">{host.word}</span>
+                      {hostPosOpt ? ` (${hostPosOpt.shortLabel})` : ''}
+                      {places.length > 0 ? ` — ${shownPlaces}${morePlaces}.` : '.'}
+                    </span>
+                    {onViewExistingVocab && (
+                      <button
+                        type="button"
+                        onClick={() => onViewExistingVocab(host)}
+                        className="font-bold text-slate-900 underline underline-offset-2 hover:text-crimson-primary cursor-pointer"
+                      >
+                        Xem chi tiết
+                      </button>
+                    )}
+                    {onEditLinkedVocab && (
+                      <>
+                        <span className="text-slate-300">·</span>
+                        <button
+                          type="button"
+                          onClick={() => onEditLinkedVocab(host)}
+                          className="font-bold text-indigo-700 underline underline-offset-2 hover:text-indigo-900 cursor-pointer"
+                        >
+                          Chỉnh sửa &quot;{host.word}&quot;
+                        </button>
+                      </>
+                    )}
+                    {!initialVocab && onLinkExisting && linkCount > 0 && (
+                      <>
+                        <span className="text-slate-300">·</span>
+                        <button
+                          type="button"
+                          onClick={() => onLinkExisting(host, { listIds: listsToLink, categoryIds: categoryIdsToLink })}
+                          className="font-bold text-crimson-primary underline underline-offset-2 hover:text-crimson-dark cursor-pointer"
+                        >
+                          Gắn &quot;{host.word}&quot; vào {linkCount} mục đã chọn
+                        </button>
+                      </>
+                    )}
+                  </div>
+                );
+              })()}
+
+              {!exactDuplicateMatch && !embeddedCollocationDuplicateMatch && differentPosMatches.length > 0 && (
                 <div className="md:col-span-12 -mt-1.5 flex items-center animate-in fade-in">
                   <p className="text-xs font-medium text-blue-700 flex items-center gap-1.5 leading-normal">
                     <span className="material-symbols-outlined text-[16px] shrink-0 text-blue-600">info</span>
@@ -3352,7 +3796,7 @@ export default function AddVocabModal({
                   {selectedRootWord ? (
                     <>
                       <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white text-xs font-bold text-text-high-contrast border border-slate-200/90 shadow-2xs group hover:border-slate-300 transition-colors">
-                        <span className="material-symbols-outlined text-[15px] text-crimson-primary">account_tree</span>
+                        <span className="material-symbols-outlined text-[15px] text-crimson-primary">home</span>
                         <span className="text-crimson-primary font-bold">{selectedRootWord}</span>
                         {selectedWordFamilyId && (
                           <span className="text-[10px] font-medium text-text-muted bg-slate-100 px-1.5 py-0.2 rounded">
@@ -3421,7 +3865,7 @@ export default function AddVocabModal({
                         <div className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5 bg-slate-50/70">
                           <div className="flex items-center gap-2 min-w-0 flex-wrap">
                             <span className="w-6 h-6 rounded-lg bg-surface-crimson-subtle text-crimson-primary flex items-center justify-center shrink-0">
-                              <span className="material-symbols-outlined text-[15px]">account_tree</span>
+                              <span className="material-symbols-outlined text-[15px]">home</span>
                             </span>
                             <span className="text-xs font-semibold text-slate-600">
                               Khớp gia đình từ có sẵn:
@@ -3488,7 +3932,7 @@ export default function AddVocabModal({
                             <div className="px-3.5 py-2 bg-slate-50/80 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
                               <div className="flex items-center gap-2 min-w-0 flex-wrap">
                                 <span className="w-6 h-6 rounded-lg bg-surface-crimson-subtle text-crimson-primary flex items-center justify-center shrink-0">
-                                  <span className="material-symbols-outlined text-[15px]">account_tree</span>
+                                  <span className="material-symbols-outlined text-[15px]">home</span>
                                 </span>
                                 <span className="text-xs font-bold text-slate-800">
                                   Gợi ý gom từ cùng họ
@@ -3649,7 +4093,7 @@ export default function AddVocabModal({
                               >
                                 <div className="flex items-center gap-1.5 overflow-hidden">
                                   <span className="material-symbols-outlined text-[15px] text-crimson-primary shrink-0">
-                                    account_tree
+                                    home
                                   </span>
                                   <span className="truncate">{wf.rootWord}</span>
                                   <span className="text-[10px] font-medium text-text-muted bg-slate-100 px-1.5 py-0.2 rounded shrink-0">
@@ -3770,7 +4214,7 @@ export default function AddVocabModal({
                     {pos === 'n' && 'Cấu trúc Danh từ: Tính đếm & Collocations'}
                     {pos === 'adj' && 'Cấu trúc Tính từ: Pattern & Collocations'}
                     {pos === 'adv' && 'Cấu trúc Trạng từ: Pattern & Collocations'}
-                    {pos === 'phrasal_verb' && 'Cấu trúc Phrasal Verb: Từ đồng nghĩa & Nhóm từ'}
+                    {pos === 'phrasal_verb' && 'Cụm Phrasal Verb theo động từ gốc'}
                     {pos === 'idiom' && 'Cấu trúc Idioms (Thành ngữ / Cụm từ)'}
                     {pos === 'collocation' && 'Cấu trúc Collocation'}
                   </h3>
@@ -3779,7 +4223,7 @@ export default function AddVocabModal({
                     {pos === 'n' && 'Danh từ xuất hiện mục Tính đếm (Countability) và Collocations.'}
                     {pos === 'adj' && 'Tính từ xuất hiện mục Pattern cấu trúc và Collocations.'}
                     {pos === 'adv' && 'Trạng từ xuất hiện mục Pattern cấu trúc và Collocations.'}
-                    {pos === 'phrasal_verb' && 'Cụm động từ: gồm từ đồng nghĩa và danh sách các cụm từ thuộc nhóm (ví dụ: take up, take off, take over... thuộc chữ take).'}
+                    {pos === 'phrasal_verb' && 'Mỗi Phrasal Verb là 1 thẻ độc lập và được tự động gom theo động từ gốc (vd: pick up, pick on, pick at → gốc pick).'}
                     {pos === 'idiom' && 'Thành ngữ / Cụm từ không cần cấu trúc thêm Pattern hay Collocation.'}
                     {pos === 'collocation' && 'Cụm từ phối hợp: gắn các từ khóa liên quan trong cụm để liên kết đối chiếu khi học.'}
                   </p>
@@ -3814,160 +4258,171 @@ export default function AddVocabModal({
               </div>
             )}
 
-            {/* CASE 2: PHRASAL VERB (Chỉ 2 trường: Từ đồng nghĩa & Nhóm từ) */}
+            {/* CASE 2: PHRASAL VERB (Tự động nhận diện động từ gốc & đối chiếu các cụm cùng gốc trong kho) */}
             {pos === 'phrasal_verb' && (
-              <div className="p-5 sm:p-6 rounded-2xl bg-white border border-slate-200/90 shadow-[0_2px_12px_rgba(0,0,0,0.03)] flex flex-col gap-5 animate-in fade-in duration-150">
-                
-                {/* TRƯỜNG 1: TỪ ĐỒNG NGHĨA CHUNG (SYNONYMS) */}
-                <div className="flex flex-col sm:flex-row sm:items-center gap-2 pb-4 border-b border-slate-100">
-                  <span className="text-xs font-bold text-slate-700 shrink-0 flex items-center gap-1.5">
-                    <span className="material-symbols-outlined text-[17px] text-teal-600">sync_alt</span>
-                    <span>1. Từ đồng nghĩa (Synonyms):</span>
-                  </span>
-                  <input
-                    type="text"
-                    value={synonyms}
-                    onChange={(e) => setSynonyms(e.target.value)}
-                    placeholder="e.g. assume, depart, adopt, occupy..."
-                    className="flex-1 h-9 px-3.5 bg-slate-50/70 hover:bg-white focus:bg-white rounded-xl text-xs font-medium text-slate-800 border border-slate-200 focus:border-teal-500 focus:ring-2 focus:ring-teal-500/10 transition-all outline-none"
-                  />
-                </div>
-
-                {/* TRƯỜNG 2: NHÓM TỪ (GROUP OF PHRASAL VERBS) */}
-                <div className="flex flex-col gap-3 animate-in fade-in duration-150">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2.5">
-                      <div className="w-7 h-7 rounded-lg bg-teal-50 text-teal-700 flex items-center justify-center border border-teal-200/80 shadow-2xs">
-                        <span className="material-symbols-outlined text-[16px]">extension</span>
-                      </div>
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <span className="text-xs font-bold text-slate-700">
-                            2. Nhóm từ (Phrasal Verbs Group)
-                          </span>
-                          <span className="px-2 py-0.2 rounded-full bg-teal-50 text-teal-700 text-[10px] font-bold border border-teal-200">
-                            {phrasalVerbs.length} cụm từ
-                          </span>
-                        </div>
-                        <p className="text-[11px] text-slate-400">
-                          Ví dụ: các từ như <strong className="text-teal-800 font-semibold">{word.trim() ? `${word.trim()} up, ${word.trim()} off, ${word.trim()} over` : 'take up, take off, take over'}</strong> sẽ được xếp chung thành 1 nhóm phrasal verb của chữ <strong className="text-crimson-primary">{word.trim() || 'take'}</strong>.
-                        </p>
-                      </div>
+              <div className="p-5 sm:p-6 rounded-2xl bg-white border border-slate-200/90 shadow-[0_2px_12px_rgba(0,0,0,0.03)] flex flex-col gap-4 animate-in fade-in duration-150">
+                <div className="flex items-start justify-between gap-3 flex-wrap">
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-8 h-8 rounded-lg bg-teal-600 text-white flex items-center justify-center shrink-0 shadow-2xs">
+                      <span className="material-symbols-outlined text-[18px]">extension</span>
                     </div>
-
-                    <button
-                      type="button"
-                      onClick={handleAddPhrasalVerb}
-                      className="px-3 py-1.5 rounded-lg bg-teal-50 border border-teal-200 hover:bg-teal-100 text-xs font-bold text-teal-700 shadow-2xs transition-all flex items-center gap-1 active:scale-[0.98] cursor-pointer"
-                    >
-                      <span className="material-symbols-outlined text-[16px]">add</span>
-                      <span>Thêm cụm từ vào nhóm</span>
-                    </button>
+                    <div>
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-xs font-bold text-slate-900">
+                          {phrasalClusterPreview.rootVerb ? (
+                            <>
+                              Động từ gốc:{' '}
+                              <span className="text-teal-700 font-extrabold">
+                                {phrasalClusterPreview.rootVerb}
+                              </span>
+                            </>
+                          ) : (
+                            'Tự động gom cụm theo động từ gốc'
+                          )}
+                        </span>
+                        <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-bold">
+                          Tự động vào mục Phrasal Verbs
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-500 mt-0.5">
+                        {phrasalClusterPreview.rootVerb
+                          ? phrasalClusterPreview.siblings.length > 0
+                            ? `Trong kho đã có ${phrasalClusterPreview.siblings.length} cụm Phrasal Verb khác cùng gốc "${phrasalClusterPreview.rootVerb}".`
+                            : `Đây sẽ là cụm đầu tiên của gốc "${phrasalClusterPreview.rootVerb}". Các cụm như "${phrasalClusterPreview.rootVerb} up", "${phrasalClusterPreview.rootVerb} on"... sẽ tự động gom cùng nhau.`
+                          : 'Nhập cụm động từ ở Mục 1 (ví dụ: pick up, pick on, pick at), hệ thống sẽ tự nhận diện động từ gốc và gom cụm.'}
+                      </p>
+                    </div>
                   </div>
 
-                  {/* List of Phrasal Verbs in this Group */}
-                  <div className="flex flex-col gap-3 pt-1">
-                    {phrasalVerbs.map((pv, pvIdx) => (
-                      <div
-                        key={pv.id}
-                        className="p-3.5 sm:p-4 rounded-xl bg-slate-50/50 hover:bg-white border border-slate-200/90 shadow-2xs flex flex-col gap-3 hover:border-teal-300 transition-all"
-                      >
-                        <div className="flex items-center justify-between">
-                          <div className="flex items-center gap-2">
-                            <span className="px-2.5 py-0.5 rounded-md bg-teal-50 text-teal-800 text-[11px] font-bold border border-teal-200/70">
-                              Cụm #{pvIdx + 1}
-                            </span>
-                            {pv.phrase && (
-                              <span className="text-xs font-bold font-mono text-teal-900">
-                                {pv.phrase}
-                              </span>
-                            )}
-                          </div>
-                          {phrasalVerbs.length > 1 && (
-                            <button
-                              type="button"
-                              onClick={() => handleDeletePhrasalVerb(pv.id)}
-                              className="text-slate-400 hover:text-rose-600 hover:bg-rose-50 p-1 rounded-lg transition-colors flex items-center gap-1 text-[11px] font-medium cursor-pointer"
-                              title="Xóa cụm từ này"
-                            >
-                              <span className="material-symbols-outlined text-[15px]">delete</span>
-                              <span className="hidden sm:inline">Xóa</span>
-                            </button>
-                          )}
-                        </div>
+                  {phrasalClusterPreview.baseVerbVocab && (
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 border border-slate-200 text-[11px] font-semibold text-slate-700 shrink-0">
+                      <span className="px-1.5 py-0.2 rounded bg-crimson-primary text-white text-[9.5px] font-bold uppercase">
+                        Verb
+                      </span>
+                      <span>
+                        Đã có động từ gốc <strong>{phrasalClusterPreview.baseVerbVocab.word}</strong>
+                      </span>
+                    </span>
+                  )}
+                </div>
 
-                        {/* Row 1: Cụm Phrasal Verb & Ghi chú ngữ cảnh */}
-                        <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
-                          <div className="md:col-span-6 flex flex-col gap-1">
-                            <label className="text-[11px] font-bold text-text-high-contrast flex items-center justify-between">
-                              <span>Cụm Phrasal Verb *</span>
-                              <span className="text-[10px] text-teal-600 font-normal">Cụm từ</span>
-                            </label>
-                            <div className="relative">
-                              <span className="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-teal-500 text-[15px]">
-                                extension
+                {/* Danh sách đối chiếu các Phrasal Verb cùng gốc đã có trong kho */}
+                {phrasalClusterPreview.siblings.length > 0 && (
+                  <div className="pt-3 border-t border-slate-100 flex flex-col gap-2">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                      Đã có trong cụm &ldquo;{phrasalClusterPreview.rootVerb}&rdquo; ({phrasalClusterPreview.siblings.length})
+                    </span>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {phrasalClusterPreview.siblings.map((sib) => {
+                        const { prefix, verbPart, restPart } = splitPhrasalVerbDisplay(sib.phrase);
+                        return (
+                          <div
+                            key={sib.key}
+                            className="px-3 py-2 rounded-xl bg-slate-50 border border-slate-200/80 flex items-center justify-between gap-2 min-w-0"
+                          >
+                            <div className="flex flex-col min-w-0">
+                              <span className="text-xs truncate">
+                                {prefix && <span className="text-slate-400">{prefix}</span>}
+                                <span className="font-bold text-slate-900">{verbPart}</span>
+                                {restPart && (
+                                  <span className="font-extrabold text-teal-700"> {restPart}</span>
+                                )}
                               </span>
-                              <input
-                                type="text"
-                                value={pv.phrase}
-                                onChange={(e) =>
-                                  handleUpdatePhrasalVerb(pv.id, 'phrase', e.target.value)
-                                }
-                                placeholder={word.trim() ? `e.g. ${word.trim()} up, ${word.trim()} off...` : 'e.g. take up, take off...'}
-                                className="w-full h-9 pl-9 pr-3 bg-white rounded-lg text-xs font-semibold text-teal-900 border border-slate-200 focus:border-teal-500 focus:ring-2 focus:ring-teal-500/10 transition-all outline-none"
-                              />
+                              {sib.meaning && (
+                                <span className="text-[11px] text-slate-500 truncate">
+                                  {sib.meaning}
+                                </span>
+                              )}
                             </div>
                           </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
 
-                          <div className="md:col-span-6 flex flex-col gap-1">
-                            <label className="text-[11px] font-medium text-slate-500">
-                              Ghi chú ngữ cảnh
-                            </label>
+                {/* Tương thích dữ liệu cũ: chỉ hiện nếu thẻ cũ có lưu synonyms riêng ngoài Mục 1 */}
+                {Boolean(initialVocab) && synonyms.trim() && (
+                  <div className="flex flex-col sm:flex-row sm:items-center gap-2 pt-3 border-t border-slate-100">
+                    <span className="text-xs font-bold text-slate-700 shrink-0 flex items-center gap-1.5">
+                      <span className="material-symbols-outlined text-[16px] text-teal-600">sync_alt</span>
+                      <span>Từ đồng nghĩa (dữ liệu cũ):</span>
+                    </span>
+                    <input
+                      type="text"
+                      value={synonyms}
+                      onChange={(e) => setSynonyms(e.target.value)}
+                      placeholder="e.g. assume, depart, adopt..."
+                      className="flex-1 h-9 px-3.5 bg-slate-50/70 hover:bg-white focus:bg-white rounded-xl text-xs font-medium text-slate-800 border border-slate-200 focus:border-teal-500 focus:ring-2 focus:ring-teal-500/10 transition-all outline-none"
+                    />
+                  </div>
+                )}
+
+                {/* Tương thích dữ liệu cũ: chỉ hiện nếu đang sửa 1 thẻ cũ có nhiều cụm con trong forms */}
+                {hasLegacyPhrasalGroupItems && (
+                  <div className="pt-3 border-t border-slate-100 flex flex-col gap-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-slate-700">
+                        Cụm con đã lưu trong thẻ cũ ({phrasalVerbs.length})
+                      </span>
+                      <button
+                        type="button"
+                        onClick={handleAddPhrasalVerb}
+                        className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-700 transition-colors cursor-pointer inline-flex items-center gap-1"
+                      >
+                        <span className="material-symbols-outlined text-[15px]">add</span>
+                        <span>Thêm cụm</span>
+                      </button>
+                    </div>
+                    <div className="flex flex-col gap-2.5">
+                      {phrasalVerbs.map((pv, pvIdx) => (
+                        <div
+                          key={pv.id}
+                          className="p-3 rounded-xl bg-slate-50/70 border border-slate-200/80 flex flex-col gap-2.5"
+                        >
+                          <div className="flex items-center justify-between">
+                            <span className="text-[11px] font-bold text-teal-800">
+                              Cụm #{pvIdx + 1} {pv.phrase ? `· ${pv.phrase}` : ''}
+                            </span>
+                            {phrasalVerbs.length > 1 && (
+                              <button
+                                type="button"
+                                onClick={() => handleDeletePhrasalVerb(pv.id)}
+                                className="text-slate-400 hover:text-rose-600 p-1 rounded-lg transition-colors cursor-pointer"
+                                title="Xóa cụm con này"
+                              >
+                                <span className="material-symbols-outlined text-[15px]">delete</span>
+                              </button>
+                            )}
+                          </div>
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                            <input
+                              type="text"
+                              value={pv.phrase}
+                              onChange={(e) => handleUpdatePhrasalVerb(pv.id, 'phrase', e.target.value)}
+                              placeholder="Cụm Phrasal Verb..."
+                              className="h-9 px-3 bg-white rounded-lg text-xs font-semibold text-teal-900 border border-slate-200 focus:border-teal-500 outline-none"
+                            />
                             <input
                               type="text"
                               value={pv.note}
-                              onChange={(e) =>
-                                handleUpdatePhrasalVerb(pv.id, 'note', e.target.value)
-                              }
-                              placeholder="e.g. take up + sth (time/space/hobby)"
-                              className="w-full h-9 px-3 bg-white rounded-lg text-xs text-text-body border border-slate-200 focus:border-teal-500 focus:ring-2 focus:ring-teal-500/10 transition-all outline-none"
+                              onChange={(e) => handleUpdatePhrasalVerb(pv.id, 'note', e.target.value)}
+                              placeholder="Ghi chú ngữ cảnh..."
+                              className="h-9 px-3 bg-white rounded-lg text-xs text-text-body border border-slate-200 focus:border-teal-500 outline-none"
                             />
                           </div>
-                        </div>
-
-                        {/* Row 2: Ví dụ thực tế cho cụm từ này */}
-                        <div className="flex flex-col gap-1">
-                          <label className="text-[11px] font-medium text-slate-500">
-                            Ví dụ thực tế cho cụm từ này
-                          </label>
                           <input
                             type="text"
                             value={pv.example}
-                            onChange={(e) =>
-                              handleUpdatePhrasalVerb(pv.id, 'example', e.target.value)
-                            }
-                            placeholder="e.g. He decided to take up swimming to improve his health."
-                            className="w-full h-8 px-3 bg-white rounded-lg text-xs text-text-body border border-slate-200 focus:border-teal-500 focus:ring-2 focus:ring-teal-500/10 transition-all outline-none"
+                            onChange={(e) => handleUpdatePhrasalVerb(pv.id, 'example', e.target.value)}
+                            placeholder="Ví dụ thực tế..."
+                            className="h-8 px-3 bg-white rounded-lg text-xs text-text-body border border-slate-200 focus:border-teal-500 outline-none"
                           />
                         </div>
-                      </div>
-                    ))}
-
-                    {phrasalVerbs.length === 0 && (
-                      <div className="py-4 px-3 rounded-lg border border-dashed border-slate-200 bg-slate-50/50 text-center flex items-center justify-center gap-2 text-xs text-slate-400">
-                        <span>Chưa có cụm từ nào trong nhóm.</span>
-                        <button
-                          type="button"
-                          onClick={handleAddPhrasalVerb}
-                          className="text-teal-700 font-bold hover:underline cursor-pointer"
-                        >
-                          + Thêm cụm từ đầu tiên
-                        </button>
-                      </div>
-                    )}
+                      ))}
+                    </div>
                   </div>
-                </div>
-
+                )}
               </div>
             )}
 
@@ -4147,6 +4602,50 @@ export default function AddVocabModal({
                     <p className="text-[11px] text-slate-400 italic pt-0.5">
                       Khi bạn nhập cụm từ tiếng Anh ở Mục 1, hệ thống sẽ tự động quét kho từ vựng và đề xuất các từ khóa gốc tại đây.
                     </p>
+                  )}
+
+                  {/* GỢI Ý GOM THẲNG COLLOCATION VÀO THẺ TỪ GỐC ĐÃ CÓ TRONG KHO */}
+                  {onMergeCollocation && mergeableRootTargets.length > 0 && (
+                    <div className="mt-2 pt-3 border-t border-slate-100 flex flex-col gap-2">
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-800">
+                          <span className="material-symbols-outlined text-[16px] text-indigo-600">
+                            call_merge
+                          </span>
+                          <span>Gom thẳng vào từ gốc đã có thay vì giữ thẻ riêng</span>
+                        </span>
+                        <span className="text-[11px] text-slate-400">
+                          Không cần tạo thêm thẻ lẻ bên ngoài
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        {mergeableRootTargets.map((target) => {
+                          const isBusy = mergingTargetId === target.id;
+                          return (
+                            <button
+                              key={target.id}
+                              type="button"
+                              disabled={Boolean(mergingTargetId)}
+                              onClick={() => handleMergeDirectlyIntoRoot(target)}
+                              className="h-8 px-3 rounded-lg bg-slate-900 hover:bg-indigo-600 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-2xs transition-colors cursor-pointer active:scale-95 disabled:opacity-50"
+                            >
+                              <span
+                                className={`material-symbols-outlined text-[15px] ${
+                                  isBusy ? 'animate-spin' : ''
+                                }`}
+                              >
+                                {isBusy ? 'progress_activity' : 'call_merge'}
+                              </span>
+                              <span>
+                                {isBusy
+                                  ? 'Đang gom...'
+                                  : `Gom vào "${target.word}"`}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
                   )}
                 </div>
 
@@ -4412,16 +4911,40 @@ export default function AddVocabModal({
 
                   {/* List of Collocations */}
                   <div className="flex flex-col gap-3 pt-1">
-                    {collocations.map((col, cIdx) => (
+                    {collocations.map((col, cIdx) => {
+                      const colDup = inlineCollocationDuplicates[col.id] || null;
+                      const matchedStandalone =
+                        col.linkedVocab ||
+                        (!colDup &&
+                          col.collocation &&
+                          standaloneCollocationMap.get(normalizeCollocationPhrase(col.collocation))) ||
+                        null;
+
+                      return (
                       <div
                         key={col.id}
-                        className="p-3.5 sm:p-4 rounded-xl bg-white border border-indigo-100 shadow-2xs flex flex-col gap-3 hover:border-indigo-200 transition-all"
+                        className={`p-3.5 sm:p-4 rounded-xl bg-white border shadow-2xs flex flex-col gap-3 transition-all ${
+                          colDup
+                            ? 'border-amber-300 ring-1 ring-amber-200/70'
+                            : 'border-indigo-100 hover:border-indigo-200'
+                        }`}
                       >
-                        <div className="flex items-center justify-between">
-                          <div className="flex items-center gap-2">
-                            <span className="px-2.5 py-0.5 rounded-md bg-indigo-50 text-collocation-indigo text-[11px] font-bold border border-indigo-200/70">
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <div className="flex items-center gap-2 flex-wrap min-w-0">
+                            <span className="px-2.5 py-0.5 rounded-md bg-indigo-50 text-collocation-indigo text-[11px] font-bold border border-indigo-200/70 shrink-0">
                               Collocation #{cIdx + 1}
                             </span>
+                            {matchedStandalone && (
+                              <button
+                                type="button"
+                                onClick={() => onPreviewVocab && onPreviewVocab(matchedStandalone)}
+                                title={`Đã có thẻ Collocation độc lập "${matchedStandalone.word}" bên ngoài — bấm để xem nhanh`}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-600 hover:bg-indigo-700 text-white text-[10px] font-bold shadow-2xs transition-colors cursor-pointer shrink-0"
+                              >
+                                <span className="material-symbols-outlined text-[12px]">link</span>
+                                <span>Đã có thẻ độc lập</span>
+                              </button>
+                            )}
                             {col.collocation && (
                               <span className="text-xs font-semibold text-collocation-indigo">
                                 {col.collocation}
@@ -4433,15 +4956,30 @@ export default function AddVocabModal({
                               </span>
                             )}
                           </div>
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteCollocation(col.id)}
-                            className="text-slate-400 hover:text-rose-600 hover:bg-rose-50 p-1 rounded-lg transition-colors flex items-center gap-1 text-[11px] font-medium"
-                            title="Xóa collocation này"
-                          >
-                            <span className="material-symbols-outlined text-[15px]">delete</span>
-                            <span className="hidden sm:inline">Xóa</span>
-                          </button>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {matchedStandalone && onEditLinkedVocab && (
+                              <button
+                                type="button"
+                                onClick={() => onEditLinkedVocab(matchedStandalone)}
+                                className="text-slate-500 hover:text-indigo-700 hover:bg-indigo-50 px-2 py-1 rounded-lg transition-colors flex items-center gap-1 text-[11px] font-semibold cursor-pointer"
+                                title={`Mở chỉnh sửa toàn bộ thẻ Collocation độc lập "${matchedStandalone.word}"`}
+                              >
+                                <span className="material-symbols-outlined text-[14px]">edit</span>
+                                <span className="hidden sm:inline">Mở thẻ gốc</span>
+                              </button>
+                            )}
+                            {!col.linkedVocabId && (
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteCollocation(col.id)}
+                                className="text-slate-400 hover:text-rose-600 hover:bg-rose-50 p-1 rounded-lg transition-colors flex items-center gap-1 text-[11px] font-medium cursor-pointer"
+                                title="Xóa collocation này"
+                              >
+                                <span className="material-symbols-outlined text-[15px]">delete</span>
+                                <span className="hidden sm:inline">Xóa</span>
+                              </button>
+                            )}
+                          </div>
                         </div>
 
                         {/* Row 1: Collocation Text & Meaning */}
@@ -4466,7 +5004,11 @@ export default function AddVocabModal({
                                     ? 'e.g. lease agreement, sign a lease...'
                                     : 'e.g. lease commercial space...'
                                 }
-                                className="w-full h-9 pl-9 pr-3 bg-slate-50/70 hover:bg-white focus:bg-white rounded-lg text-xs font-semibold text-collocation-indigo border border-slate-200 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/10 transition-all outline-none"
+                                className={`w-full h-9 pl-9 pr-3 bg-slate-50/70 hover:bg-white focus:bg-white rounded-lg text-xs font-semibold text-collocation-indigo border transition-all outline-none ${
+                                  colDup
+                                    ? 'border-amber-400 focus:border-amber-500 focus:ring-2 focus:ring-amber-500/10'
+                                    : 'border-slate-200 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/10'
+                                }`}
                               />
                             </div>
                           </div>
@@ -4492,6 +5034,69 @@ export default function AddVocabModal({
                             </div>
                           </div>
                         </div>
+
+                        {/* Cảnh báo trùng Collocation ngay bên trong dòng đang nhập */}
+                        {colDup && (
+                          <div className="flex items-center gap-1.5 flex-wrap text-xs text-slate-700 pt-0.5 animate-in fade-in">
+                            <span className="material-symbols-outlined text-[15px] text-amber-600 shrink-0">
+                              warning
+                            </span>
+                            {colDup.kind === 'same-form' && (
+                              <span>
+                                Cụm <span className="font-bold text-slate-900">&quot;{colDup.phrase}&quot;</span> bị trùng với{' '}
+                                <span className="font-bold text-slate-900">Collocation #{colDup.firstIndex}</span> ở trên.
+                              </span>
+                            )}
+                            {colDup.kind === 'standalone' && (
+                              <>
+                                <span>
+                                  Cụm <span className="font-bold text-slate-900">&quot;{colDup.phrase}&quot;</span> đã có thẻ Collocation độc lập trong kho.
+                                </span>
+                                {onPreviewVocab && (
+                                  <button
+                                    type="button"
+                                    onClick={() => onPreviewVocab(colDup.vocab)}
+                                    className="font-bold text-slate-900 underline underline-offset-2 hover:text-crimson-primary cursor-pointer"
+                                  >
+                                    Xem chi tiết
+                                  </button>
+                                )}
+                                {initialVocab?.id && onMergeCollocation && (
+                                  <>
+                                    <span className="text-slate-300">·</span>
+                                    <button
+                                      type="button"
+                                      onClick={async () => {
+                                        const ok = await onMergeCollocation(initialVocab, colDup.vocab);
+                                        if (ok) handleDeleteCollocation(col.id);
+                                      }}
+                                      className="font-bold text-indigo-700 underline underline-offset-2 hover:text-indigo-900 cursor-pointer"
+                                    >
+                                      Gom thẻ lẻ vào từ này
+                                    </button>
+                                  </>
+                                )}
+                              </>
+                            )}
+                            {colDup.kind === 'embedded' && (
+                              <>
+                                <span>
+                                  Cụm <span className="font-bold text-slate-900">&quot;{colDup.phrase}&quot;</span> đã tồn tại trong thẻ{' '}
+                                  <span className="font-bold text-slate-900">{colDup.hostVocab.word}</span>.
+                                </span>
+                                {onPreviewVocab && (
+                                  <button
+                                    type="button"
+                                    onClick={() => onPreviewVocab(colDup.hostVocab)}
+                                    className="font-bold text-slate-900 underline underline-offset-2 hover:text-crimson-primary cursor-pointer"
+                                  >
+                                    Xem thẻ &quot;{colDup.hostVocab.word}&quot;
+                                  </button>
+                                )}
+                              </>
+                            )}
+                          </div>
+                        )}
 
                         {/* Row 2: Note & Example */}
                         <div className="grid grid-cols-1 md:grid-cols-5 gap-3">
@@ -4526,7 +5131,8 @@ export default function AddVocabModal({
                           </div>
                         </div>
                       </div>
-                    ))}
+                      );
+                    })}
 
                     {collocations.length === 0 && (
                       <div className="py-4 px-3 rounded-lg border border-dashed border-indigo-200 bg-white/60 text-center flex items-center justify-center gap-2 text-xs text-slate-400">

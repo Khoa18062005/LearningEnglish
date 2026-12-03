@@ -3,6 +3,7 @@ package com.dolvocab.app.dto.request;
 import com.dolvocab.app.entity.enums.Gender;
 import com.fasterxml.jackson.annotation.JsonFormat;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -17,6 +18,7 @@ import java.time.LocalDate;
 public class UpdateProfileRequest {
 
     @NotBlank(message = "Họ và tên không được để trống")
+    @Size(max = 120, message = "Họ và tên không được vượt quá 120 ký tự")
     private String fullName;
 
     @JsonFormat(pattern = "yyyy-MM-dd")
@@ -26,8 +28,15 @@ public class UpdateProfileRequest {
 
     // Địa chỉ theo cấu trúc 2 cấp sáp nhập mới nhất (Provinces Open API v2)
     private Integer provinceCode;
+
+    @Size(max = 120, message = "Tên tỉnh/thành không được vượt quá 120 ký tự")
     private String provinceName;
+
     private Integer wardCode;
+
+    @Size(max = 120, message = "Tên phường/xã không được vượt quá 120 ký tự")
     private String wardName;
+
+    @Size(max = 255, message = "Địa chỉ chi tiết không được vượt quá 255 ký tự")
     private String addressDetail;
 }

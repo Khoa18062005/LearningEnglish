@@ -13,9 +13,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
-import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 
 @RestController
 @RequestMapping("/api/v1/note-folders")
@@ -45,9 +43,8 @@ public class NoteFolderController {
     }
 
     @PutMapping("/reorder")
-    public ResponseEntity<ApiResponse<Void>> reorderFolders(@RequestBody Object body) {
-        List<String> ids = parseIds(body);
-        noteFolderService.reorderFolders(ids);
+    public ResponseEntity<ApiResponse<Void>> reorderFolders(@Valid @RequestBody ReorderRequest request) {
+        noteFolderService.reorderFolders(request.getIds());
         return ResponseEntity.ok(ApiResponse.success("Cập nhật thứ tự thư mục thành công", null));
     }
 
@@ -65,23 +62,5 @@ public class NoteFolderController {
             @RequestParam(required = false) String mode) {
         DeleteResultResponse result = noteFolderService.deleteFolder(id, FolderDeleteMode.from(mode));
         return ResponseEntity.ok(ApiResponse.success("Xóa thư mục danh sách thành công", result));
-    }
-
-    private List<String> parseIds(Object body) {
-        List<String> ids = new ArrayList<>();
-        if (body instanceof List<?> rawList) {
-            for (Object item : rawList) {
-                if (item != null) ids.add(item.toString());
-            }
-        } else if (body instanceof Map<?, ?> map) {
-            Object rawIds = map.get("ids");
-            if (rawIds == null) rawIds = map.get("folderIds");
-            if (rawIds instanceof List<?> rawList) {
-                for (Object item : rawList) {
-                    if (item != null) ids.add(item.toString());
-                }
-            }
-        }
-        return ids;
     }
 }

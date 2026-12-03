@@ -3,6 +3,7 @@ package com.dolvocab.app.dto.request;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -16,6 +17,7 @@ public class ResetPasswordRequest {
 
     @NotBlank(message = "Email không được để trống")
     @Email(message = "Định dạng email không hợp lệ")
+    @Size(max = 254, message = "Email không được vượt quá 254 ký tự")
     private String email;
 
     @NotBlank(message = "Mã OTP không được để trống")
@@ -23,9 +25,10 @@ public class ResetPasswordRequest {
     private String otpCode;
 
     @NotBlank(message = "Mật khẩu mới không được để trống")
+    @Size(min = 8, max = 72, message = "Mật khẩu phải từ 8 đến 72 ký tự")
     @Pattern(
-        regexp = "^(?=.*[A-Z])(?=.*[0-9])(?=.*[^a-zA-Z0-9]).{8,}$",
-        message = "Mật khẩu phải có tối thiểu 8 ký tự, bao gồm chữ cái viết hoa, chữ số và ký tự đặc biệt"
+        regexp = "^(?=.*[A-Z])(?=.*[0-9])(?=.*[^a-zA-Z0-9]).{8,72}$",
+        message = "Mật khẩu phải có từ 8 đến 72 ký tự, bao gồm chữ cái viết hoa, chữ số và ký tự đặc biệt"
     )
     private String newPassword;
 }

@@ -20,6 +20,16 @@ public interface VocabularyQueryRepository {
             int limit
     );
 
+    long countVocabulariesWithFilter(
+            String userId,
+            String keyword,
+            List<String> categoryIds,
+            String categoryName,
+            String noteListId,
+            PartOfSpeech pos,
+            String wordFamilyId
+    );
+
     Map<String, Long> countVocabulariesGroupedByCategoryIds(String userId);
 
     Map<String, Long> countVocabulariesGroupedByNoteListIds(String userId);

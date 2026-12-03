@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useRef } from 'react';
+import React, { useEffect, useState, useRef, useImperativeHandle } from 'react';
 import { useEditor, EditorContent } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import Placeholder from '@tiptap/extension-placeholder';
@@ -88,21 +88,8 @@ export default function TipTapEditor({
     },
   });
 
-  // Expose editor instance qua editorRef nếu được truyền
-  useEffect(() => {
-    if (editorRef) {
-      if (typeof editorRef === 'function') {
-        editorRef(editor);
-      } else if (typeof editorRef === 'object') {
-        editorRef.current = editor;
-      }
-    }
-    return () => {
-      if (editorRef && typeof editorRef === 'object') {
-        editorRef.current = null;
-      }
-    };
-  }, [editor, editorRef]);
+  // Expose editor instance qua editorRef nếu được truyền (dùng useImperativeHandle để không mutate props trực tiếp)
+  useImperativeHandle(editorRef, () => editor, [editor]);
 
   // Tự động đóng dropdown khi click ra ngoài
   useEffect(() => {

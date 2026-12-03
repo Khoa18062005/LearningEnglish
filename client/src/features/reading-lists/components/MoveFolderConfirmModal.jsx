@@ -152,6 +152,18 @@ export default function MoveFolderConfirmModal({
 }) {
   const [isSubmitting, setIsSubmitting] = useState(false);
 
+  const handleExecuteConfirm = async () => {
+    if (isLoading || isSubmitting) return;
+    try {
+      setIsSubmitting(true);
+      if (onConfirm) {
+        await onConfirm();
+      }
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
   // Lắng nghe phím ESC và ENTER
   useEffect(() => {
     if (!isOpen) return;
@@ -175,18 +187,6 @@ export default function MoveFolderConfirmModal({
   }, [isOpen, isLoading, isSubmitting]);
 
   if (!isOpen) return null;
-
-  const handleExecuteConfirm = async () => {
-    if (isLoading || isSubmitting) return;
-    try {
-      setIsSubmitting(true);
-      if (onConfirm) {
-        await onConfirm();
-      }
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
 
   const busy = isLoading || isSubmitting;
 

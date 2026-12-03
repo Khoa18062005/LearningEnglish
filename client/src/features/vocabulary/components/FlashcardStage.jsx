@@ -8,6 +8,13 @@ import {
   toggleVocabStarred,
   toggleVocabBookmarked,
 } from '../../../utils/userVocabPreferences';
+import {
+  getFlashcardVocabKey,
+  compactVocabForFlashcardStorage,
+  saveFlashcardSessionToStorage,
+  clearFlashcardSessionFromStorage,
+} from '../utils/flashcardStorage';
+import { preloadVoices, stopVoicePlayback } from '../../../utils/voiceEngine';
 
 const toTextList = (list, single) => {
   const source = Array.isArray(list) && list.length > 0 ? list : [single];
@@ -33,13 +40,13 @@ const getPosMeta = (vocab) => {
     case 'n':
     case 'noun':
       return {
-        label: countability ? `Noun (n) ${countability}` : 'Noun (n)',
+        label: countability ? `Noun ${countability}` : 'Noun',
         className: 'bg-pos-noun-bg text-pos-noun-text border-blue-200',
       };
     case 'v':
     case 'verb':
       return {
-        label: 'Verb (v)',
+        label: 'Verb',
         className: 'bg-pos-verb-bg text-pos-verb-text border-red-200',
       };
     case 'adj':
@@ -367,30 +374,96 @@ function buildCardLayers(vocab, allVocabs, failedImageSrc) {
   };
 }
 
+const reconstructDeckFromIds = (sourceWords, deckIds) => {
+  if (!Array.isArray(sourceWords) || sourceWords.length === 0) return [];
+  if (!Array.isArray(deckIds) || deckIds.length === 0) return [...sourceWords];
+  const byKey = new Map();
+  sourceWords.forEach((w) => {
+    const k = getFlashcardVocabKey(w);
+    if (k && !byKey.has(k)) byKey.set(k, w);
+  });
+  const ordered = [];
+  const used = new Set();
+  deckIds.forEach((id) => {
+    const key = String(id);
+    if (byKey.has(key) && !used.has(key)) {
+      ordered.push(byKey.get(key));
+      used.add(key);
+    }
+  });
+  sourceWords.forEach((w) => {
+    const k = getFlashcardVocabKey(w);
+    if (k && !used.has(k)) {
+      ordered.push(w);
+      used.add(k);
+    }
+  });
+  return ordered.length > 0 ? ordered : [...sourceWords];
+};
+
 export default function FlashcardStage({
   words = [],
   allVocabs = [],
   title = 'Luyện Flashcard',
+  restoredSession = null,
   onPronounce,
   onExit,
   isExiting = false,
 }) {
-  const [deck, setDeck] = useState(() => [...words]);
-  const [currentIndex, setCurrentIndex] = useState(0);
-  const [revealStep, setRevealStep] = useState(0);
-  const [lastBackStep, setLastBackStep] = useState(1);
-  const [studyMode, setStudyMode] = useState('step'); // 'step' | 'quick'
-  const [isShuffled, setIsShuffled] = useState(false);
-  const [autoPlayAudio, setAutoPlayAudio] = useState(true);
-  const [isCompleted, setIsCompleted] = useState(false);
+  const [deck, setDeck] = useState(() => {
+    if (Array.isArray(restoredSession?.deck) && restoredSession.deck.length > 0) {
+      return restoredSession.deck;
+    }
+    if (Array.isArray(restoredSession?.deckIds) && restoredSession.deckIds.length > 0 && words.length > 0) {
+      return reconstructDeckFromIds(words, restoredSession.deckIds);
+    }
+    return [...words];
+  });
+  const [currentIndex, setCurrentIndex] = useState(() => {
+    const raw = Number(restoredSession?.currentIndex);
+    if (!Number.isFinite(raw) || raw < 0) return 0;
+    const initLen =
+      Array.isArray(restoredSession?.deck) && restoredSession.deck.length > 0
+        ? restoredSession.deck.length
+        : words.length;
+    return initLen > 0 ? Math.min(Math.floor(raw), initLen - 1) : Math.floor(raw);
+  });
+  const [revealStep, setRevealStep] = useState(() => {
+    const raw = Number(restoredSession?.revealStep);
+    return Number.isFinite(raw) && raw >= 0 ? Math.floor(raw) : 0;
+  });
+  const [lastBackStep, setLastBackStep] = useState(() => {
+    const raw = Number(restoredSession?.lastBackStep);
+    return Number.isFinite(raw) && raw >= 1 ? Math.floor(raw) : 1;
+  });
+  const [studyMode, setStudyMode] = useState(() =>
+    restoredSession?.studyMode === 'quick' ? 'quick' : 'step'
+  ); // 'step' | 'quick'
+  const [isShuffled, setIsShuffled] = useState(() => Boolean(restoredSession?.isShuffled));
+  const [autoPlayAudio, setAutoPlayAudio] = useState(() =>
+    typeof restoredSession?.autoPlayAudio === 'boolean' ? restoredSession.autoPlayAudio : true
+  );
+  const [isCompleted, setIsCompleted] = useState(() => Boolean(restoredSession?.isCompleted));
   const [slideDir, setSlideDir] = useState('none'); // 'next' | 'prev' | 'none'
   const [flipPhase, setFlipPhase] = useState('idle'); // 'idle' | 'out' | 'in'
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [failedImageSrc, setFailedImageSrc] = useState('');
-  const [visitedSet, setVisitedSet] = useState(() => new Set([0]));
+  const [visitedSet, setVisitedSet] = useState(() => {
+    if (Array.isArray(restoredSession?.visitedIndices) && restoredSession.visitedIndices.length > 0) {
+      return new Set(
+        restoredSession.visitedIndices
+          .map((n) => Number(n))
+          .filter((n) => Number.isInteger(n) && n >= 0)
+      );
+    }
+    return new Set([0]);
+  });
 
   const flipTimersRef = useRef([]);
   const speakTimerRef = useRef(null);
+  const prevWordsSignatureRef = useRef(
+    words.map((w) => getFlashcardVocabKey(w)).join('|')
+  );
 
   const clearFlipTimers = useCallback(() => {
     flipTimersRef.current.forEach((id) => clearTimeout(id));
@@ -401,10 +474,28 @@ export default function FlashcardStage({
     return () => {
       clearFlipTimers();
       if (speakTimerRef.current) clearTimeout(speakTimerRef.current);
+      stopVoicePlayback();
     };
   }, [clearFlipTimers]);
 
+  // Chỉ reset bộ thẻ khi danh sách từ thực sự đổi (không ghi đè phiên vừa khôi phục sau F5)
   useEffect(() => {
+    const nextSig = words.map((w) => getFlashcardVocabKey(w)).join('|');
+    if (nextSig === prevWordsSignatureRef.current) return;
+    const prevSig = prevWordsSignatureRef.current;
+    prevWordsSignatureRef.current = nextSig;
+
+    // Trường hợp khôi phục lite (khi localStorage chỉ lưu IDs, chờ vocabList tải xong sau F5):
+    // khôi phục đúng thứ tự deck & giữ nguyên currentIndex/revealStep đang học dở.
+    if (!prevSig && words.length > 0 && restoredSession) {
+      const hydratedDeck = reconstructDeckFromIds(words, restoredSession.deckIds);
+      setDeck(hydratedDeck);
+      setCurrentIndex((prev) =>
+        hydratedDeck.length > 0 ? Math.min(prev, hydratedDeck.length - 1) : 0
+      );
+      return;
+    }
+
     clearFlipTimers();
     setDeck([...words]);
     setCurrentIndex(0);
@@ -414,9 +505,75 @@ export default function FlashcardStage({
     setIsCompleted(false);
     setIsShuffled(false);
     setVisitedSet(new Set([0]));
-  }, [words, clearFlipTimers]);
+  }, [words, restoredSession, clearFlipTimers]);
 
-  const currentVocab = deck[currentIndex] || null;
+  // Đồng bộ phiên học Flashcard tạm vào localStorage để F5 không bị thoát; xóa ngay khi thoát
+  const compactWords = useMemo(
+    () => words.map(compactVocabForFlashcardStorage).filter(Boolean),
+    [words]
+  );
+  const wordIds = useMemo(
+    () => words.map(getFlashcardVocabKey).filter(Boolean),
+    [words]
+  );
+  const compactDeck = useMemo(
+    () => deck.map(compactVocabForFlashcardStorage).filter(Boolean),
+    [deck]
+  );
+  const deckIds = useMemo(
+    () => deck.map(getFlashcardVocabKey).filter(Boolean),
+    [deck]
+  );
+
+  useEffect(() => {
+    if (isExiting) return;
+    if (compactDeck.length === 0 && compactWords.length === 0 && wordIds.length === 0) return;
+
+    saveFlashcardSessionToStorage({
+      title,
+      words: compactWords,
+      wordIds,
+      deck: compactDeck,
+      deckIds,
+      currentIndex,
+      revealStep,
+      lastBackStep,
+      studyMode,
+      isShuffled,
+      autoPlayAudio,
+      isCompleted,
+      visitedIndices: Array.from(visitedSet),
+    });
+  }, [
+    isExiting,
+    title,
+    compactWords,
+    wordIds,
+    compactDeck,
+    deckIds,
+    currentIndex,
+    revealStep,
+    lastBackStep,
+    studyMode,
+    isShuffled,
+    autoPlayAudio,
+    isCompleted,
+    visitedSet,
+  ]);
+
+  const handleExitClean = useCallback(() => {
+    stopVoicePlayback();
+    clearFlashcardSessionFromStorage();
+    if (onExit) onExit();
+  }, [onExit]);
+
+  const rawCurrentVocab = deck[currentIndex] || null;
+  const currentVocab = useMemo(() => {
+    if (!rawCurrentVocab) return null;
+    if (!Array.isArray(allVocabs) || allVocabs.length === 0) return rawCurrentVocab;
+    const key = getFlashcardVocabKey(rawCurrentVocab);
+    return allVocabs.find((v) => getFlashcardVocabKey(v) === key) || rawCurrentVocab;
+  }, [rawCurrentVocab, allVocabs]);
 
   const [isStarred, setIsStarred] = useState(() =>
     currentVocab ? isVocabStarred(currentVocab) : false
@@ -478,13 +635,36 @@ export default function FlashcardStage({
     }
   }, [currentVocab, cardData.isPhrasePos]);
 
+  // Tải trước âm thanh cho thẻ hiện tại + 3 thẻ kế tiếp + thẻ trước đó để phát gần như tức thì (~0ms)
+  useEffect(() => {
+    if (isCompleted || deck.length === 0) return;
+    const upcoming = [
+      deck[currentIndex],
+      deck[currentIndex + 1],
+      deck[currentIndex + 2],
+      deck[currentIndex + 3],
+      deck[currentIndex - 1],
+    ].filter(Boolean);
+    preloadVoices(upcoming, 5);
+  }, [deck, currentIndex, isCompleted]);
+
   const triggerPronounce = useCallback(
     (word, url) => {
       if (!onPronounce || !word) return;
-      onPronounce(word, url);
-      setIsSpeaking(true);
       if (speakTimerRef.current) clearTimeout(speakTimerRef.current);
-      speakTimerRef.current = setTimeout(() => setIsSpeaking(false), 1150);
+      setIsSpeaking(true);
+      // Fallback an toàn tối đa 4.5s nếu sự kiện onEnd không kích hoạt
+      speakTimerRef.current = setTimeout(() => setIsSpeaking(false), 4500);
+      onPronounce(word, url, {
+        onStart: () => setIsSpeaking(true),
+        onEnd: () => {
+          if (speakTimerRef.current) {
+            clearTimeout(speakTimerRef.current);
+            speakTimerRef.current = null;
+          }
+          setIsSpeaking(false);
+        },
+      });
     },
     [onPronounce]
   );
@@ -494,7 +674,7 @@ export default function FlashcardStage({
     if (!autoPlayAudio || !currentVocab?.word || isCompleted) return;
     const timer = setTimeout(() => {
       triggerPronounce(currentVocab.word, currentVocab.audioUrl || audioUrl);
-    }, 260);
+    }, 120);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentIndex, isCompleted, autoPlayAudio]);
@@ -683,7 +863,7 @@ export default function FlashcardStage({
         const higherModal = document.querySelector('.z-\\[60\\], .z-\\[70\\], .z-\\[80\\]');
         if (higherModal) return;
         e.preventDefault();
-        if (onExit) onExit();
+        handleExitClean();
       } else if (e.key === ' ' || e.key === 'Enter') {
         e.preventDefault();
         if (isCompleted) {
@@ -712,7 +892,7 @@ export default function FlashcardStage({
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [
-    onExit,
+    handleExitClean,
     isCompleted,
     handleRevealNext,
     handleFlipFrontBack,
@@ -747,7 +927,7 @@ export default function FlashcardStage({
         </p>
         <button
           type="button"
-          onClick={onExit}
+          onClick={handleExitClean}
           className="mt-4 px-4 py-2 rounded-xl bg-crimson-primary text-white text-xs font-bold hover:bg-crimson-dark transition-colors cursor-pointer"
         >
           Quay lại danh sách
@@ -926,7 +1106,7 @@ export default function FlashcardStage({
               </button>
               <button
                 type="button"
-                onClick={onExit}
+                onClick={handleExitClean}
                 className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition-all cursor-pointer active:scale-95"
               >
                 <span>Quay lại danh sách</span>

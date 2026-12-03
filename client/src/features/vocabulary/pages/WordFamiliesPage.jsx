@@ -43,16 +43,16 @@ const parseTimestamp = (dateVal, idVal) => {
   return 0;
 };
 
-const getPosBadgeStyle = (pos) => {
+const getPosSolidClass = (pos) => {
   const normalized = (pos || '').toLowerCase();
-  if (normalized === 'n') return 'bg-pos-noun-bg text-pos-noun-text';
-  if (normalized === 'v') return 'bg-pos-verb-bg text-pos-verb-text';
-  if (normalized === 'adj') return 'bg-pos-adj-bg text-pos-adj-text';
-  if (normalized === 'adv') return 'bg-pos-adv-bg text-pos-adv-text';
-  if (normalized === 'phrasal_verb') return 'bg-teal-50 text-teal-700';
-  if (normalized === 'idiom') return 'bg-amber-50 text-amber-800';
-  if (normalized === 'collocation') return 'bg-indigo-50 text-indigo-700';
-  return 'bg-slate-100 text-slate-600';
+  if (normalized === 'n' || normalized === 'noun') return 'bg-blue-600 text-white';
+  if (normalized === 'v' || normalized === 'verb') return 'bg-crimson-primary text-white';
+  if (normalized === 'adj' || normalized === 'adjective') return 'bg-emerald-600 text-white';
+  if (normalized === 'adv' || normalized === 'adverb') return 'bg-violet-600 text-white';
+  if (normalized === 'phrasal_verb' || normalized === 'phrasal verb') return 'bg-teal-600 text-white';
+  if (normalized === 'idiom' || normalized === 'idioms') return 'bg-amber-600 text-white';
+  if (normalized === 'collocation' || normalized === 'collocations') return 'bg-indigo-600 text-white';
+  return 'bg-slate-700 text-white';
 };
 
 export default function WordFamiliesPage({
@@ -65,6 +65,7 @@ export default function WordFamiliesPage({
   onGroupWordFamily,
   onUpdateWordFamily,
   onDeleteWordFamily,
+  onStartQuiz,
 }) {
   const [searchTerm, setSearchTerm] = useState('');
   const [sortBy, setSortBy] = useState('newest');
@@ -375,7 +376,7 @@ export default function WordFamiliesPage({
           <div
             role="group"
             aria-label="Sắp xếp gia đình từ"
-            className="flex items-center gap-1 p-1 h-11 bg-slate-100/95 rounded-xl border border-slate-200/80 shadow-2xs shrink-0 overflow-x-auto custom-scrollbar"
+            className="flex items-center gap-1 p-1 h-11 bg-slate-100/95 rounded-xl border border-slate-200/80 shadow-2xs shrink-0 overflow-x-auto no-scrollbar"
           >
             {SORT_OPTIONS.map((opt) => {
               const isActive = sortBy === opt.id;
@@ -387,14 +388,14 @@ export default function WordFamiliesPage({
                   title={opt.title || opt.label}
                   className={`h-full px-3 rounded-lg text-xs inline-flex items-center justify-center gap-1.5 whitespace-nowrap border transition-all duration-150 cursor-pointer shrink-0 ${
                     isActive
-                      ? 'bg-white text-crimson-primary font-bold border-slate-200/90 shadow-xs'
-                      : 'border-transparent text-slate-600 font-medium hover:text-slate-900 hover:bg-white/60'
+                      ? 'bg-slate-900 text-white font-bold border-slate-900 shadow-xs'
+                      : 'border-transparent text-slate-600 font-medium hover:text-slate-950 hover:bg-slate-200/75'
                   }`}
                 >
                   {opt.icon && (
                     <span
                       className={`material-symbols-outlined text-[15px] ${
-                        isActive ? 'text-crimson-primary' : 'text-slate-400'
+                        isActive ? 'text-white' : 'text-slate-400'
                       }`}
                     >
                       {opt.icon}
@@ -445,7 +446,7 @@ export default function WordFamiliesPage({
                   {/* Trái: Nút gốc đại diện */}
                   <div className="flex items-center gap-3 shrink-0 lg:min-w-[230px]">
                     <div className="w-10 h-10 rounded-xl bg-surface-crimson-subtle text-crimson-primary border border-border-crimson-tint/70 flex items-center justify-center shrink-0">
-                      <span className="material-symbols-outlined text-[20px]">account_tree</span>
+                      <span className="material-symbols-outlined text-[20px]">home</span>
                     </div>
                     <div className="flex flex-col min-w-0">
                       <div className="flex items-center gap-1.5">
@@ -493,7 +494,7 @@ export default function WordFamiliesPage({
                         <span className="font-bold text-slate-900">{v.word}</span>
                         {v.pos && (
                           <span
-                            className={`px-1.5 py-0.5 rounded text-[10px] font-bold uppercase ${getPosBadgeStyle(
+                            className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold uppercase ${getPosSolidClass(
                               v.pos
                             )}`}
                           >
@@ -563,7 +564,7 @@ export default function WordFamiliesPage({
           >
             <div className="w-12 h-12 rounded-2xl bg-surface-crimson-subtle border border-border-crimson-tint/70 flex items-center justify-center text-crimson-primary mb-3">
               <span className="material-symbols-outlined text-[26px]">
-                {searchTerm.trim() ? 'search_off' : 'account_tree'}
+                {searchTerm.trim() ? 'search_off' : 'home'}
               </span>
             </div>
             <p className="font-headline font-bold text-base text-slate-900">
@@ -605,6 +606,7 @@ export default function WordFamiliesPage({
               onEditVocab={onEditVocab}
               onSaveFamily={handleSaveFamilyChanges}
               onDeleteFamily={handleDeleteFamily}
+              onStartQuiz={onStartQuiz}
             />
           ))
         )}
@@ -616,12 +618,17 @@ export default function WordFamiliesPage({
 /**
  * Individual Word Family Card Component
  */
-function WordFamilyCard({ family, onSelectVocab, onEditVocab, onSaveFamily, onDeleteFamily }) {
+function WordFamilyCard({ family, onSelectVocab, onEditVocab, onSaveFamily, onDeleteFamily, onStartQuiz }) {
   const [isEditing, setIsEditing] = useState(false);
   const [currentRootWord, setCurrentRootWord] = useState(family.rootWord);
   const [items, setItems] = useState(family.items);
   const [draggedIndex, setDraggedIndex] = useState(null);
   const [failedImageUrls, setFailedImageUrls] = useState({});
+
+  const realMemberVocabs = useMemo(
+    () => items.filter((it) => it && !it.isPlaceholder && it.word),
+    [items]
+  );
 
   useEffect(() => {
     if (!isEditing) {
@@ -707,7 +714,7 @@ function WordFamilyCard({ family, onSelectVocab, onEditVocab, onSaveFamily, onDe
                 : 'bg-surface-crimson-subtle text-crimson-primary border-border-crimson-tint/60'
             }`}
           >
-            <span className="material-symbols-outlined text-[18px]">account_tree</span>
+            <span className="material-symbols-outlined text-[18px]">home</span>
           </div>
 
           <div className="flex items-center gap-2 min-w-0">
@@ -752,6 +759,20 @@ function WordFamilyCard({ family, onSelectVocab, onEditVocab, onSaveFamily, onDe
             </>
           ) : (
             <>
+              {onStartQuiz && realMemberVocabs.length > 0 && (
+                <button
+                  type="button"
+                  onClick={(e) =>
+                    onStartQuiz(realMemberVocabs, `Word Family — ${currentRootWord}`, e)
+                  }
+                  title={`Làm bài Quiz nhóm "${currentRootWord}" (${realMemberVocabs.length} từ)`}
+                  aria-label={`Làm bài Quiz nhóm ${currentRootWord}`}
+                  className="w-8 h-8 rounded-lg text-slate-400 hover:text-crimson-primary hover:bg-surface-crimson-subtle flex items-center justify-center transition-colors cursor-pointer"
+                >
+                  <span className="material-symbols-outlined text-[17px]">quiz</span>
+                </button>
+              )}
+
               <button
                 type="button"
                 onClick={handleStartEdit}
@@ -893,7 +914,7 @@ function WordFamilyCard({ family, onSelectVocab, onEditVocab, onSaveFamily, onDe
 
                   {item.pos && (
                     <span
-                      className={`text-[10px] px-1.5 py-0.5 rounded font-bold uppercase shrink-0 ${getPosBadgeStyle(
+                      className={`text-[10px] px-1.5 py-0.5 rounded-md font-bold uppercase shrink-0 ${getPosSolidClass(
                         item.pos
                       )}`}
                     >

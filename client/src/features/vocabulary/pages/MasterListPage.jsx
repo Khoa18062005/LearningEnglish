@@ -19,8 +19,10 @@ export default function MasterListPage({
   onSelectRelatedWord,
   onOpenRelatedGroup,
   onSelectReadingList,
+  onMergeCollocation,
   sortBy = 'newest',
   setSortBy,
+  onStartQuiz,
 }) {
   const [items, setItems] = useState([]);
   const [localSortBy, setLocalSortBy] = useState('newest');
@@ -63,50 +65,50 @@ export default function MasterListPage({
     {
       id: 'all',
       label: 'Tất cả',
-      activeClass: 'bg-white text-crimson-primary shadow-xs border-red-200/80',
-      inactiveClass: 'text-slate-600 hover:text-crimson-primary hover:bg-slate-200/60',
+      activeClass: 'bg-slate-900 text-white shadow-xs border-slate-900',
+      inactiveClass: 'text-slate-600 hover:text-slate-950 hover:bg-slate-200/75',
     },
     {
       id: 'n',
       label: 'Noun',
-      activeClass: 'bg-white text-pos-noun-text shadow-xs border-blue-200/90',
-      inactiveClass: 'text-slate-600 hover:text-pos-noun-text hover:bg-pos-noun-bg/60',
+      activeClass: 'bg-blue-600 text-white shadow-xs border-blue-600',
+      inactiveClass: 'text-slate-600 hover:text-slate-950 hover:bg-slate-200/75',
     },
     {
       id: 'v',
       label: 'Verb',
-      activeClass: 'bg-white text-pos-verb-text shadow-xs border-red-200/90',
-      inactiveClass: 'text-slate-600 hover:text-pos-verb-text hover:bg-pos-verb-bg/60',
+      activeClass: 'bg-crimson-primary text-white shadow-xs border-crimson-primary',
+      inactiveClass: 'text-slate-600 hover:text-slate-950 hover:bg-slate-200/75',
     },
     {
       id: 'adj',
       label: 'Adjective',
-      activeClass: 'bg-white text-pos-adj-text shadow-xs border-emerald-200/90',
-      inactiveClass: 'text-slate-600 hover:text-pos-adj-text hover:bg-pos-adj-bg/60',
+      activeClass: 'bg-emerald-600 text-white shadow-xs border-emerald-600',
+      inactiveClass: 'text-slate-600 hover:text-slate-950 hover:bg-slate-200/75',
     },
     {
       id: 'adv',
       label: 'Adverb',
-      activeClass: 'bg-white text-pos-adv-text shadow-xs border-purple-200/90',
-      inactiveClass: 'text-slate-600 hover:text-pos-adv-text hover:bg-pos-adv-bg/60',
+      activeClass: 'bg-violet-600 text-white shadow-xs border-violet-600',
+      inactiveClass: 'text-slate-600 hover:text-slate-950 hover:bg-slate-200/75',
     },
     {
       id: 'phrasal_verb',
       label: 'Phrasal Verb',
-      activeClass: 'bg-white text-teal-700 shadow-xs border-teal-200/90',
-      inactiveClass: 'text-slate-600 hover:text-teal-700 hover:bg-teal-50',
+      activeClass: 'bg-teal-600 text-white shadow-xs border-teal-600',
+      inactiveClass: 'text-slate-600 hover:text-slate-950 hover:bg-slate-200/75',
     },
     {
       id: 'idiom',
       label: 'Idioms',
-      activeClass: 'bg-white text-amber-800 shadow-xs border-amber-200/90',
-      inactiveClass: 'text-slate-600 hover:text-amber-800 hover:bg-amber-50',
+      activeClass: 'bg-amber-600 text-white shadow-xs border-amber-600',
+      inactiveClass: 'text-slate-600 hover:text-slate-950 hover:bg-slate-200/75',
     },
     {
       id: 'collocation',
       label: 'Collocation',
-      activeClass: 'bg-white text-indigo-700 shadow-xs border-indigo-200/90',
-      inactiveClass: 'text-slate-600 hover:text-indigo-700 hover:bg-indigo-50',
+      activeClass: 'bg-indigo-600 text-white shadow-xs border-indigo-600',
+      inactiveClass: 'text-slate-600 hover:text-slate-950 hover:bg-slate-200/75',
     },
   ];
 
@@ -282,6 +284,35 @@ export default function MasterListPage({
   };
 
   // Metrics for the Hero Banner
+  const hasActiveFilter = Boolean(
+    (searchTerm && searchTerm.trim()) ||
+      (selectedPos && selectedPos !== 'all') ||
+      selectedCategory ||
+      isSpecialFolder
+  );
+
+  const quizSourceWords = useMemo(() => {
+    const basePool = vocabList && vocabList.length > 0 ? vocabList : items;
+    if (!hasActiveFilter) return basePool;
+    const filtered = basePool.filter((item) => {
+      if (!item) return false;
+      if (selectedPos && selectedPos !== 'all') {
+        const hasPos = item.pos === selectedPos || item.forms?.some((f) => f.pos === selectedPos);
+        if (!hasPos) return false;
+      }
+      if (selectedCategory && !item.categories?.includes(selectedCategory)) return false;
+      if (searchTerm && searchTerm.trim()) {
+        const q = searchTerm.toLowerCase();
+        const matchWord = item.word?.toLowerCase().includes(q);
+        const matchMeaning = item.meaning?.toLowerCase().includes(q);
+        const matchFamily = item.wordFamily?.some((wf) => wf.toLowerCase().includes(q));
+        if (!matchWord && !matchMeaning && !matchFamily) return false;
+      }
+      return true;
+    });
+    return sortVocabularies(filtered, activeSortBy);
+  }, [vocabList, items, hasActiveFilter, selectedPos, selectedCategory, searchTerm, activeSortBy, prefVersion]);
+
   const totalPatternsCount = vocabList.reduce(
     (acc, w) => acc + (w.forms?.filter((f) => f.type === 'pattern' || (f.pattern && !f.collocation)).length || 0),
     0
@@ -343,6 +374,30 @@ export default function MasterListPage({
                 <span>Thêm Từ Mới (Add Vocab)</span>
               </button>
 
+              {onStartQuiz && (
+                <button
+                  type="button"
+                  disabled={quizSourceWords.length === 0}
+                  onClick={(e) =>
+                    onStartQuiz(
+                      quizSourceWords,
+                      hasActiveFilter
+                        ? `Từ vựng đã lọc (${quizSourceWords.length} từ)`
+                        : 'Tất cả từ vựng (Master List)',
+                      e
+                    )
+                  }
+                  className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs shadow-md hover:shadow-lg active:scale-95 transition-all cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed"
+                >
+                  <span className="material-symbols-outlined text-[16px] text-amber-300">quiz</span>
+                  <span>
+                    {hasActiveFilter
+                      ? `Làm bài Quiz (${quizSourceWords.length} từ)`
+                      : 'Làm bài Quiz'}
+                  </span>
+                </button>
+              )}
+
               <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/15 text-white text-xs font-semibold backdrop-blur-xs border border-white/20">
                 <span className="material-symbols-outlined text-[15px] text-yellow-300">menu_book</span>
                 <span>{totalCount} từ vựng</span>
@@ -378,7 +433,7 @@ export default function MasterListPage({
       <section className="px-6 lg:px-8 pt-1.5 pb-3 flex flex-col gap-3">
         <div className="flex flex-wrap lg:flex-nowrap items-center gap-2.5 lg:gap-3">
           {/* Search Input Bar - Đồng bộ chiều cao h-11 (44px) */}
-          <div className="relative flex-1 min-w-[200px] lg:flex-none lg:w-[356px] h-11 flex items-center">
+          <div className="relative flex-1 min-w-[200px] lg:max-w-[340px] h-11 flex items-center">
             <span className="material-symbols-outlined absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-[19px] pointer-events-none">
               search
             </span>
@@ -402,7 +457,7 @@ export default function MasterListPage({
           </div>
 
           {/* POS Filter Pills (Ở giữa) - Đồng bộ chiều cao h-11 (44px) */}
-          <div className="flex items-center gap-1 p-1 h-11 bg-slate-100 rounded-xl border border-slate-200/80 shadow-xs overflow-x-auto custom-scrollbar min-w-0 max-w-full shrink">
+          <div className="flex items-center gap-1 p-1 h-11 bg-slate-100 rounded-xl border border-slate-200/80 shadow-xs overflow-x-auto no-scrollbar min-w-0 max-w-full lg:shrink xl:shrink-0">
             {posOptions.map((opt) => {
               const isActive = selectedPos === opt.id;
               return (
@@ -456,6 +511,7 @@ export default function MasterListPage({
                 onSelectRelatedWord={onSelectRelatedWord}
                 onOpenRelatedGroup={onOpenRelatedGroup}
                 onSelectReadingList={onSelectReadingList}
+                onMergeCollocation={onMergeCollocation}
                 showReadingList={true}
               />
             ))}

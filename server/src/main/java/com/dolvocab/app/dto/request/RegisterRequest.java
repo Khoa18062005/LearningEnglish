@@ -22,17 +22,19 @@ public class RegisterRequest {
 
     @NotBlank(message = "Email không được để trống")
     @Email(message = "Định dạng email không hợp lệ")
+    @Size(max = 254, message = "Email không được vượt quá 254 ký tự")
     private String email;
 
     @NotBlank(message = "Mật khẩu không được để trống")
-    @Size(min = 8, message = "Mật khẩu phải có ít nhất 8 ký tự")
+    @Size(min = 8, max = 72, message = "Mật khẩu phải từ 8 đến 72 ký tự")
     @Pattern(
-        regexp = "^(?=.*[A-Z])(?=.*[0-9])(?=.*[^a-zA-Z0-9]).{8,}$",
-        message = "Mật khẩu phải có tối thiểu 8 ký tự, bao gồm chữ cái viết hoa, chữ số và ký tự đặc biệt"
+        regexp = "^(?=.*[A-Z])(?=.*[0-9])(?=.*[^a-zA-Z0-9]).{8,72}$",
+        message = "Mật khẩu phải có từ 8 đến 72 ký tự, bao gồm chữ cái viết hoa, chữ số và ký tự đặc biệt"
     )
     private String password;
 
     @NotBlank(message = "Họ và tên không được để trống")
+    @Size(max = 120, message = "Họ và tên không được vượt quá 120 ký tự")
     private String fullName;
 
     @NotNull(message = "Ngày sinh không được để trống")
@@ -44,9 +46,16 @@ public class RegisterRequest {
 
     // Địa chỉ theo cấu trúc 2 cấp sáp nhập mới nhất (Provinces Open API v2)
     private Integer provinceCode;
+
+    @Size(max = 120, message = "Tên tỉnh/thành không được vượt quá 120 ký tự")
     private String provinceName;
+
     private Integer wardCode;
+
+    @Size(max = 120, message = "Tên phường/xã không được vượt quá 120 ký tự")
     private String wardName;
+
+    @Size(max = 255, message = "Địa chỉ chi tiết không được vượt quá 255 ký tự")
     private String addressDetail;
 
     @NotBlank(message = "Mã OTP không được để trống")

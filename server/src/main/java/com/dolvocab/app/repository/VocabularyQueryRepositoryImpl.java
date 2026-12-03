@@ -24,8 +24,7 @@ public class VocabularyQueryRepositoryImpl implements VocabularyQueryRepository 
 
     private final MongoTemplate mongoTemplate;
 
-    @Override
-    public List<Vocabulary> findVocabulariesWithFilter(
+    private Optional<Query> buildFilterQuery(
             String userId,
             String cursor,
             String keyword,
@@ -33,8 +32,7 @@ public class VocabularyQueryRepositoryImpl implements VocabularyQueryRepository 
             String categoryName,
             String noteListId,
             PartOfSpeech pos,
-            String wordFamilyId,
-            int limit) {
+            String wordFamilyId) {
 
         List<Criteria> andCriteria = new ArrayList<>();
 
@@ -68,7 +66,7 @@ public class VocabularyQueryRepositoryImpl implements VocabularyQueryRepository 
                 andCriteria.add(Criteria.where("categoryIds").is(new ObjectId(cat.getId())));
             } else {
                 // Tên danh mục không tồn tại -> trả về rỗng ngay
-                return Collections.emptyList();
+                return Optional.empty();
             }
         }
 
@@ -123,13 +121,54 @@ public class VocabularyQueryRepositoryImpl implements VocabularyQueryRepository 
         if (!andCriteria.isEmpty()) {
             query.addCriteria(new Criteria().andOperator(andCriteria.toArray(new Criteria[0])));
         }
+        return Optional.of(query);
+    }
 
+    @Override
+    public List<Vocabulary> findVocabulariesWithFilter(
+            String userId,
+            String cursor,
+            String keyword,
+            List<String> categoryIds,
+            String categoryName,
+            String noteListId,
+            PartOfSpeech pos,
+            String wordFamilyId,
+            int limit) {
+
+        Optional<Query> queryOpt = buildFilterQuery(
+                userId, cursor, keyword, categoryIds, categoryName, noteListId, pos, wordFamilyId
+        );
+        if (queryOpt.isEmpty()) {
+            return Collections.emptyList();
+        }
+
+        Query query = queryOpt.get();
         query.with(Sort.by(Sort.Direction.DESC, "_id"));
         if (limit > 0) {
             query.limit(limit);
         }
 
         return mongoTemplate.find(query, Vocabulary.class);
+    }
+
+    @Override
+    public long countVocabulariesWithFilter(
+            String userId,
+            String keyword,
+            List<String> categoryIds,
+            String categoryName,
+            String noteListId,
+            PartOfSpeech pos,
+            String wordFamilyId) {
+
+        Optional<Query> queryOpt = buildFilterQuery(
+                userId, null, keyword, categoryIds, categoryName, noteListId, pos, wordFamilyId
+        );
+        if (queryOpt.isEmpty()) {
+            return 0L;
+        }
+        return mongoTemplate.count(queryOpt.get(), Vocabulary.class);
     }
 
     @Override

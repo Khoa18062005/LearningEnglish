@@ -76,6 +76,21 @@ body {
   background-color: #94A3B8;
 }
 
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Luôn giữ cố định rãnh thanh cuộn dọc cho vùng nội dung chính để tab có từ vựng và tab chưa có từ vựng có kích thước ngang giống hệt nhau (không bị giật trên Safari/macOS) */
+.stable-scroll-y {
+  overflow-y: scroll;
+  scrollbar-gutter: stable;
+}
+
 /* TipTap Rich Text Editor Styles */
 .tiptap-content .ProseMirror {
   outline: none !important;
@@ -585,6 +600,304 @@ body {
   animation: bhBurstStar 680ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
+/* ======================================================== */
+/* 2D COSMIC QUIZ — STAR TWINKLE & ROCKET EXHAUST FLAME     */
+/* ======================================================== */
+@keyframes quizStarTwinkle {
+  0%, 100% {
+    opacity: 0.32;
+    transform: scale(0.86);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.16);
+  }
+}
+
+@keyframes quizRocketFlame {
+  0%, 100% {
+    transform: scaleX(0.92) scaleY(0.96);
+    opacity: 0.92;
+  }
+  50% {
+    transform: scaleX(1.14) scaleY(1.06);
+    opacity: 1;
+  }
+}
+
+.quiz-star-twinkle {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: quizStarTwinkle 3.8s ease-in-out infinite;
+}
+
+.quiz-rocket-flame {
+  transform-box: fill-box;
+  transform-origin: right center;
+  animation: quizRocketFlame 380ms ease-in-out infinite;
+}
+
+@keyframes quizCockpitEnter {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale(0.965);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.quiz-cockpit-enter {
+  animation: quizCockpitEnter 360ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* ======================================================== */
+/* 2D QUIZ START BUTTON HOVER & LAUNCH TRANSITION           */
+/* ======================================================== */
+.quiz-start-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.quiz-start-btn-surface {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 2.75rem;
+  padding: 0 1.75rem;
+  border-radius: 0.75rem;
+  background: #e61e2a;
+  color: #ffffff;
+  overflow: hidden;
+  box-shadow: 0 4px 12px -2px rgba(230, 30, 42, 0.32);
+  transform: translate3d(0, 0, 0);
+  transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 180ms ease,
+    box-shadow 220ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.quiz-start-btn:not(:disabled):hover .quiz-start-btn-surface,
+.quiz-start-btn:not(:disabled):focus-visible .quiz-start-btn-surface {
+  background: #c81924;
+  transform: translate3d(0, -1.5px, 0);
+  box-shadow: 0 10px 22px -6px rgba(230, 30, 42, 0.48);
+}
+
+.quiz-start-btn:not(:disabled):active .quiz-start-btn-surface {
+  transform: translate3d(0, 0.5px, 0) scale(0.985);
+  box-shadow: 0 2px 8px -2px rgba(230, 30, 42, 0.35);
+  transition-duration: 90ms;
+}
+
+.quiz-start-btn:disabled .quiz-start-btn-surface {
+  background: #cbd5e1;
+  color: #64748b;
+  box-shadow: none;
+}
+
+/* Vệt ánh sáng mịn quét nhẹ trên mặt nút khi hover */
+.quiz-start-btn-sheen {
+  position: absolute;
+  top: -20%;
+  bottom: -20%;
+  left: -40%;
+  width: 34%;
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0) 0%,
+    rgba(255, 255, 255, 0.24) 50%,
+    rgba(255, 255, 255, 0) 100%
+  );
+  transform: translate3d(-120%, 0, 0) skewX(-24deg);
+  pointer-events: none;
+}
+
+.quiz-start-btn:not(:disabled):hover .quiz-start-btn-sheen,
+.quiz-start-btn:not(:disabled):focus-visible .quiz-start-btn-sheen {
+  animation: quizStartSheen 560ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes quizStartSheen {
+  0% {
+    transform: translate3d(-120%, 0, 0) skewX(-24deg);
+    opacity: 0.9;
+  }
+  100% {
+    transform: translate3d(520%, 0, 0) skewX(-24deg);
+    opacity: 0.9;
+  }
+}
+
+/* Hiệu ứng thẻ Setup thu gọn khi phóng vào bài kiểm tra */
+@keyframes quizSetupRetract {
+  0% {
+    opacity: 1;
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.94) translate3d(-18px, 0, 0);
+  }
+}
+
+.quiz-setup-retract {
+  animation: quizSetupRetract 300ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
+}
+
+/* Hiệu ứng thẻ câu hỏi đầu tiên trồi mượt sau luồng tên lửa */
+@keyframes quizCockpitLaunchIn {
+  0% {
+    opacity: 0;
+    transform: translate3d(24px, 0, 0) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.quiz-cockpit-launch-in {
+  animation: quizCockpitLaunchIn 380ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* Chuỗi 2D Launch Overlay (880ms) */
+@keyframes quizLaunchBackdrop {
+  0% {
+    opacity: 0;
+  }
+  18% {
+    opacity: 0.92;
+  }
+  56% {
+    opacity: 0.88;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes quizLaunchShockwave {
+  0% {
+    opacity: 0;
+    transform: scale(0.25);
+  }
+  26% {
+    opacity: 0.95;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(4.8);
+  }
+}
+
+@keyframes quizLaunchStreak {
+  0% {
+    opacity: 0;
+    transform: translate3d(-120%, 0, 0) scaleX(0.6);
+  }
+  25% {
+    opacity: 1;
+  }
+  85% {
+    opacity: 0.95;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(460%, 0, 0) scaleX(1.35);
+  }
+}
+
+@keyframes quizLaunchSpark {
+  0% {
+    opacity: 0;
+    transform: scale(0.2) rotate(-35deg);
+  }
+  38% {
+    opacity: 1;
+    transform: scale(1.18) rotate(8deg);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.45) rotate(42deg) translate3d(-16px, -10px, 0);
+  }
+}
+
+@keyframes quizLaunchRibbon {
+  0% {
+    opacity: 0;
+    transform: translate3d(-105%, -50%, 0) scaleY(0.5);
+  }
+  22% {
+    opacity: 0.95;
+    transform: translate3d(-15%, -50%, 0) scaleY(1);
+  }
+  65% {
+    opacity: 0.85;
+    transform: translate3d(35%, -50%, 0) scaleY(0.85);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(115%, -50%, 0) scaleY(0.25);
+  }
+}
+
+@keyframes quizLaunchRocket {
+  0% {
+    opacity: 0;
+    transform: translate3d(-240px, -50%, 0) scale(0.86) rotate(-2deg);
+  }
+  12% {
+    opacity: 1;
+  }
+  58% {
+    opacity: 1;
+    transform: translate3d(52vw, -50%, 0) scale(1.06) rotate(0deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(118vw, -50%, 0) scale(0.98) rotate(1.5deg);
+  }
+}
+
+.quiz-launch-backdrop {
+  animation: quizLaunchBackdrop 860ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.quiz-launch-shockwave {
+  animation: quizLaunchShockwave 740ms cubic-bezier(0.16, 1, 0.3, 1) 70ms both;
+}
+
+.quiz-launch-shockwave-inner {
+  animation: quizLaunchShockwave 660ms cubic-bezier(0.16, 1, 0.3, 1) 140ms both;
+}
+
+.quiz-launch-streak {
+  animation-name: quizLaunchStreak;
+  animation-timing-function: cubic-bezier(0.25, 0.9, 0.3, 1);
+  animation-fill-mode: both;
+}
+
+.quiz-launch-spark {
+  animation: quizLaunchSpark 460ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.quiz-launch-ribbon {
+  animation: quizLaunchRibbon 780ms cubic-bezier(0.22, 1, 0.36, 1) 40ms both;
+}
+
+.quiz-launch-rocket-track {
+  animation: quizLaunchRocket 760ms cubic-bezier(0.22, 1, 0.36, 1) 20ms both;
+  will-change: transform, opacity;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .flashcard-stage-enter,
   .flashcard-stage-exit,
@@ -610,8 +923,27 @@ body {
   .bh-draw-stroke,
   .bh-pop-in,
   .bh-reject-shake,
-  .bh-burst-star {
+  .bh-burst-star,
+  .quiz-star-twinkle,
+  .quiz-rocket-flame,
+  .quiz-cockpit-enter,
+  .quiz-cockpit-launch-in,
+  .quiz-setup-retract,
+  .quiz-launch-backdrop,
+  .quiz-launch-shockwave,
+  .quiz-launch-shockwave-inner,
+  .quiz-launch-streak,
+  .quiz-launch-spark,
+  .quiz-launch-ribbon,
+  .quiz-launch-rocket-track,
+  .quiz-start-btn-sheen {
     animation: none !important;
     transition: opacity 160ms ease !important;
+  }
+
+  .quiz-start-btn:not(:disabled):hover .quiz-start-btn-surface,
+  .quiz-start-btn:not(:disabled):focus-visible .quiz-start-btn-surface,
+  .quiz-start-btn:not(:disabled):active .quiz-start-btn-surface {
+    transform: none !important;
   }
 }

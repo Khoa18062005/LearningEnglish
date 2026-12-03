@@ -5,6 +5,7 @@ import com.dolvocab.app.entity.User;
 import com.dolvocab.app.entity.Vocabulary;
 import com.dolvocab.app.entity.WordFamily;
 import com.dolvocab.app.entity.enums.PartOfSpeech;
+import com.dolvocab.app.exception.ConflictException;
 import com.dolvocab.app.exception.ResourceNotFoundException;
 import com.dolvocab.app.repository.WordFamilyRepository;
 import com.dolvocab.app.security.SecurityUtils;
@@ -12,6 +13,7 @@ import com.dolvocab.app.service.WordFamilyService;
 import com.dolvocab.app.utils.ObjectIdValidator;
 import lombok.RequiredArgsConstructor;
 import org.bson.types.ObjectId;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.data.mongodb.core.query.Query;
@@ -21,7 +23,10 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 @Service
 @RequiredArgsConstructor
@@ -36,7 +41,7 @@ public class WordFamilyServiceImpl implements WordFamilyService {
     public List<WordFamilyResponse> getAllWordFamilies() {
         User currentUser = securityUtils.getCurrentUser();
         List<WordFamily> families = wordFamilyRepository.findAllByUserIdOrderByRootWordAsc(currentUser.getId());
-        return families.stream().map(wf -> mapToResponse(wf, currentUser.getId())).toList();
+        return mapToResponsesBatch(families, currentUser.getId());
     }
 
     @Override
@@ -44,13 +49,13 @@ public class WordFamilyServiceImpl implements WordFamilyService {
     public List<WordFamilyResponse> searchWordFamilies(String keyword) {
         User currentUser = securityUtils.getCurrentUser();
         List<WordFamily> families = wordFamilyRepository.findAllByUserIdOrderByRootWordAsc(currentUser.getId());
+        List<WordFamilyResponse> responses = mapToResponsesBatch(families, currentUser.getId());
         if (keyword == null || keyword.trim().isEmpty()) {
-            return families.stream().map(wf -> mapToResponse(wf, currentUser.getId())).toList();
+            return responses;
         }
 
         String q = keyword.trim().toLowerCase();
-        return families.stream()
-                .map(wf -> mapToResponse(wf, currentUser.getId()))
+        return responses.stream()
                 .filter(wf -> (wf.getRootWord() != null && wf.getRootWord().toLowerCase().contains(q)) ||
                         (wf.getWords() != null && wf.getWords().stream().anyMatch(w -> w != null && w.toLowerCase().contains(q))))
                 .toList();
@@ -76,14 +81,21 @@ public class WordFamilyServiceImpl implements WordFamilyService {
         String trimmed = rootWord.trim();
         String lower = trimmed.toLowerCase();
         return wordFamilyRepository.findByRootWordLowerAndUserId(lower, user.getId())
-                .orElseGet(() -> wordFamilyRepository.save(
-                        WordFamily.builder()
-                                .userId(user.getId())
-                                .rootWord(trimmed)
-                                .rootWordLower(lower)
-                                .description(description)
-                                .build()
-                ));
+                .orElseGet(() -> {
+                    try {
+                        return wordFamilyRepository.save(
+                                WordFamily.builder()
+                                        .userId(user.getId())
+                                        .rootWord(trimmed)
+                                        .rootWordLower(lower)
+                                        .description(description)
+                                        .build()
+                        );
+                    } catch (DuplicateKeyException e) {
+                        return wordFamilyRepository.findByRootWordLowerAndUserId(lower, user.getId())
+                                .orElseThrow(() -> new ConflictException("Gia đình từ '" + trimmed + "' đã tồn tại."));
+                    }
+                });
     }
 
     @Override
@@ -136,8 +148,15 @@ public class WordFamilyServiceImpl implements WordFamilyService {
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy Word Family với ID: " + id));
 
         if (rootWord != null && !rootWord.trim().isEmpty()) {
-            wf.setRootWord(rootWord.trim());
-            wf.setRootWordLower(rootWord.trim().toLowerCase());
+            String trimmedRoot = rootWord.trim();
+            String rootLower = trimmedRoot.toLowerCase();
+            wordFamilyRepository.findByRootWordLowerAndUserId(rootLower, currentUser.getId())
+                    .filter(existing -> !existing.getId().equals(id))
+                    .ifPresent(existing -> {
+                        throw new ConflictException("Gia đình từ với từ gốc '" + trimmedRoot + "' đã tồn tại!");
+                    });
+            wf.setRootWord(trimmedRoot);
+            wf.setRootWordLower(rootLower);
         }
         if (description != null) {
             wf.setDescription(description);
@@ -169,7 +188,12 @@ public class WordFamilyServiceImpl implements WordFamilyService {
             wf.setMemberOrder(resolvedIds);
         }
 
-        WordFamily saved = wordFamilyRepository.save(wf);
+        WordFamily saved;
+        try {
+            saved = wordFamilyRepository.save(wf);
+        } catch (DuplicateKeyException e) {
+            throw new ConflictException("Gia đình từ với từ gốc '" + wf.getRootWord() + "' đã tồn tại!");
+        }
         return mapToResponse(saved, currentUser.getId());
     }
 
@@ -189,14 +213,49 @@ public class WordFamilyServiceImpl implements WordFamilyService {
         wordFamilyRepository.delete(wf);
     }
 
-    private WordFamilyResponse mapToResponse(WordFamily wf, String userId) {
-        List<String> words = new ArrayList<>();
-        List<WordFamilyResponse.MemberVocabResponse> memberVocabs = new ArrayList<>();
+    /**
+     * Nạp hàng loạt toàn bộ từ vựng thuộc các WordFamily trong 1 truy vấn duy nhất (loại bỏ N+1).
+     */
+    private List<WordFamilyResponse> mapToResponsesBatch(List<WordFamily> families, String userId) {
+        if (families == null || families.isEmpty()) {
+            return Collections.emptyList();
+        }
 
-        // Fetch vocabularies belonging to this word family
+        List<ObjectId> familyObjectIds = families.stream()
+                .map(WordFamily::getId)
+                .filter(id -> id != null && ObjectId.isValid(id))
+                .map(ObjectId::new)
+                .toList();
+
+        Map<String, List<Vocabulary>> vocabsByFamilyId = new HashMap<>();
+        if (!familyObjectIds.isEmpty() && ObjectId.isValid(userId)) {
+            Query vocabQuery = Query.query(Criteria.where("userId").is(new ObjectId(userId))
+                    .and("wordFamilyId").in(familyObjectIds));
+            List<Vocabulary> allVocabs = mongoTemplate.find(vocabQuery, Vocabulary.class);
+            for (Vocabulary v : allVocabs) {
+                if (v.getWordFamilyId() != null) {
+                    vocabsByFamilyId.computeIfAbsent(v.getWordFamilyId(), k -> new ArrayList<>()).add(v);
+                }
+            }
+        }
+
+        List<WordFamilyResponse> results = new ArrayList<>(families.size());
+        for (WordFamily wf : families) {
+            results.add(buildWordFamilyResponse(wf, vocabsByFamilyId.getOrDefault(wf.getId(), Collections.emptyList())));
+        }
+        return results;
+    }
+
+    private WordFamilyResponse mapToResponse(WordFamily wf, String userId) {
         Query vocabQuery = Query.query(Criteria.where("userId").is(new ObjectId(userId))
                 .and("wordFamilyId").is(new ObjectId(wf.getId())));
         List<Vocabulary> vocabularies = mongoTemplate.find(vocabQuery, Vocabulary.class);
+        return buildWordFamilyResponse(wf, vocabularies);
+    }
+
+    private WordFamilyResponse buildWordFamilyResponse(WordFamily wf, List<Vocabulary> vocabularies) {
+        List<String> words = new ArrayList<>();
+        List<WordFamilyResponse.MemberVocabResponse> memberVocabs = new ArrayList<>();
 
         for (Vocabulary v : vocabularies) {
             words.add(v.getWord());

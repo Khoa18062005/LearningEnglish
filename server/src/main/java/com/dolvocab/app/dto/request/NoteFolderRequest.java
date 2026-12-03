@@ -22,5 +22,6 @@ public class NoteFolderRequest {
     @Size(max = 200, message = "Tên danh mục không quá 200 ký tự")
     private String name;
 
+    @Size(max = 500, message = "Mô tả thư mục không quá 500 ký tự")
     private String description;
 }

@@ -13,5 +13,7 @@ public interface RefreshTokenRepository extends MongoRepository<RefreshToken, St
 
     void deleteByTokenHash(String tokenHash);
 
+    void deleteByFamilyId(String familyId);
+
     void deleteByUserId(String userId);
 }
