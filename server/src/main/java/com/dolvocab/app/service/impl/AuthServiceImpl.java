@@ -192,13 +192,14 @@ public class AuthServiceImpl implements AuthService {
     }
 
     @Override
-    @Transactional
+    // Không rollback khi sai OTP: số lần thử / việc xóa mã phải được lưu lại, nếu không giới hạn 5 lần mất tác dụng
+    @Transactional(noRollbackFor = IllegalArgumentException.class)
     public void verifyRegistrationOtp(String rawEmail, String rawOtpCode) {
         checkOtp(normalizeEmail(rawEmail), OtpPurpose.REGISTER, rawOtpCode);
     }
 
     @Override
-    @Transactional
+    @Transactional(noRollbackFor = IllegalArgumentException.class)
     public AuthResponse register(RegisterRequest request) {
         String normalizedEmail = request.getEmail().trim().toLowerCase();
 
@@ -306,7 +307,8 @@ public class AuthServiceImpl implements AuthService {
     }
 
     @Override
-    @Transactional
+    // Không rollback khi refresh token bị từ chối: việc thu hồi chuỗi phiên (reuse detection) phải được lưu lại
+    @Transactional(noRollbackFor = BadCredentialsException.class)
     public AuthResponse refresh(String rawRefreshToken) {
         RefreshTokenService.ConsumedToken consumed = refreshTokenService.consumeAndTrackFamily(rawRefreshToken);
         User user = userRepository.findById(consumed.userId())
@@ -337,13 +339,13 @@ public class AuthServiceImpl implements AuthService {
     }
 
     @Override
-    @Transactional
+    @Transactional(noRollbackFor = IllegalArgumentException.class)
     public void verifyPasswordResetOtp(String rawEmail, String rawOtpCode) {
         checkOtp(normalizeEmail(rawEmail), OtpPurpose.RESET_PASSWORD, rawOtpCode);
     }
 
     @Override
-    @Transactional
+    @Transactional(noRollbackFor = IllegalArgumentException.class)
     public void resetPassword(ResetPasswordRequest request) {
         String normalizedEmail = normalizeEmail(request.getEmail());
 

@@ -78,7 +78,7 @@ export const normalizeText = (value) =>
 
 export const normalizeAnswerForCompare = (value) =>
   normalizeText(value)
-    .replace(/[.,!?;:"'()]/g, '')
+    .replace(/[.,!?;:"'“”‘’()—–-]/g, '')
     .replace(/\s+/g, ' ')
     .trim();
 
@@ -101,6 +101,111 @@ export const checkTypingAnswer = (userInput, expectedWordOrList) => {
     if (!expected) return false;
     return actual === expected || actualStripped === stripTo(expected);
   });
+};
+
+/**
+ * So sánh từng từ giữa câu người dùng gõ và câu đáp án mẫu bằng thuật toán LCS
+ * để chỉ rõ từ đúng, từ gõ sai, từ dư và vị trí từ bị thiếu (không làm lộ đáp án gốc).
+ */
+export const compareSentenceDictation = (userInput = '', expectedSentence = '') => {
+  const userTokens = String(userInput || '')
+    .trim()
+    .split(/\s+/)
+    .map((raw) => ({ raw, norm: normalizeAnswerForCompare(raw) }))
+    .filter((t) => t.norm);
+
+  const expectedTokens = String(expectedSentence || '')
+    .trim()
+    .split(/\s+/)
+    .map((raw) => ({ raw, norm: normalizeAnswerForCompare(raw) }))
+    .filter((t) => t.norm);
+
+  const uLen = userTokens.length;
+  const eLen = expectedTokens.length;
+
+  // Bảng DP LCS
+  const dp = Array.from({ length: uLen + 1 }, () => new Array(eLen + 1).fill(0));
+  for (let i = uLen - 1; i >= 0; i -= 1) {
+    for (let j = eLen - 1; j >= 0; j -= 1) {
+      if (userTokens[i].norm === expectedTokens[j].norm) {
+        dp[i][j] = dp[i + 1][j + 1] + 1;
+      } else {
+        dp[i][j] = Math.max(dp[i + 1][j], dp[i][j + 1]);
+      }
+    }
+  }
+
+  // Truy vết thao tác khớp / dư / thiếu
+  const rawOps = [];
+  let i = 0;
+  let j = 0;
+  while (i < uLen && j < eLen) {
+    if (userTokens[i].norm === expectedTokens[j].norm) {
+      rawOps.push({ kind: 'match', text: userTokens[i].raw });
+      i += 1;
+      j += 1;
+    } else if (dp[i + 1][j] >= dp[i][j + 1]) {
+      rawOps.push({ kind: 'extra', text: userTokens[i].raw });
+      i += 1;
+    } else {
+      rawOps.push({ kind: 'missing' });
+      j += 1;
+    }
+  }
+  while (i < uLen) {
+    rawOps.push({ kind: 'extra', text: userTokens[i].raw });
+    i += 1;
+  }
+  while (j < eLen) {
+    rawOps.push({ kind: 'missing' });
+    j += 1;
+  }
+
+  // Gom các cặp (extra + missing) liền kề thành từ gõ sai (substitution) cho gọn mắt
+  const items = [];
+  let idx = 0;
+  while (idx < rawOps.length) {
+    if (rawOps[idx].kind === 'match') {
+      items.push({ status: 'correct', text: rawOps[idx].text });
+      idx += 1;
+      continue;
+    }
+
+    const extras = [];
+    let missings = 0;
+    while (idx < rawOps.length && rawOps[idx].kind !== 'match') {
+      if (rawOps[idx].kind === 'extra') extras.push(rawOps[idx].text);
+      else missings += 1;
+      idx += 1;
+    }
+
+    const subs = Math.min(extras.length, missings);
+    for (let s = 0; s < subs; s += 1) {
+      items.push({ status: 'wrong', text: extras[s] });
+    }
+    for (let ex = subs; ex < extras.length; ex += 1) {
+      items.push({ status: 'extra', text: extras[ex] });
+    }
+    for (let ms = subs; ms < missings; ms += 1) {
+      items.push({ status: 'missing', text: '___' });
+    }
+  }
+
+  const matchedCount = items.filter((it) => it.status === 'correct').length;
+  const wrongCount = items.filter((it) => it.status === 'wrong').length;
+  const extraCount = items.filter((it) => it.status === 'extra').length;
+  const missingCount = items.filter((it) => it.status === 'missing').length;
+
+  return {
+    items,
+    matchedCount,
+    totalExpected: eLen,
+    wrongCount,
+    extraCount,
+    missingCount,
+    isExactMatch:
+      eLen > 0 && matchedCount === eLen && wrongCount === 0 && extraCount === 0 && missingCount === 0,
+  };
 };
 
 export const getVocabPosNormalized = (vocab) => {
@@ -688,6 +793,34 @@ export const extractVocabRelations = (vocab, allVocabs = []) => {
 };
 
 /**
+ * Trích xuất các câu ví dụ tiếng Anh hợp lệ để làm câu hỏi Nghe & chép lại câu.
+ */
+export const extractVocabListenSentences = (vocab) => {
+  const examples = extractVocabAllExamples(vocab);
+  if (examples.length === 0) return [];
+  const results = [];
+  const seen = new Set();
+
+  examples.forEach((ex) => {
+    const cleaned = String(ex.sentence || '')
+      .replace(/^["'“”‘’\s]+|["'“”‘’\s]+$/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!cleaned || !/[a-zA-Z]/.test(cleaned)) return;
+    if (cleaned.split(/\s+/).length < 2) return;
+    const key = normalizeText(cleaned);
+    if (!key || seen.has(key)) return;
+    seen.add(key);
+    results.push({
+      sentence: cleaned,
+      hintMeaning: ex.hintMeaning || '',
+    });
+  });
+
+  return results;
+};
+
+/**
  * Thống kê số lượng từ đủ điều kiện cho từng dạng câu hỏi trong bộ từ nguồn.
  */
 export const analyzeQuizCapabilities = (sourceWords = [], allVocabs = []) => {
@@ -702,6 +835,7 @@ export const analyzeQuizCapabilities = (sourceWords = [], allVocabs = []) => {
     image_quiz: 0,
     fill_blank: 0,
   };
+  let listenSentenceCount = 0;
 
   const uniqueMeaningsInPool = new Set(
     pool.map((v) => normalizeText(extractVocabPrimaryMeaning(v))).filter(Boolean)
@@ -712,6 +846,9 @@ export const analyzeQuizCapabilities = (sourceWords = [], allVocabs = []) => {
 
   safeWords.forEach((v) => {
     counts.listen_type += 1;
+    if (extractVocabListenSentences(v).length > 0) {
+      listenSentenceCount += 1;
+    }
 
     const meaning = extractVocabPrimaryMeaning(v);
     if (meaning && uniqueMeaningsInPool.size >= 2) {
@@ -743,6 +880,7 @@ export const analyzeQuizCapabilities = (sourceWords = [], allVocabs = []) => {
   return {
     totalWords: safeWords.length,
     counts,
+    listenSentenceCount,
   };
 };
 
@@ -886,10 +1024,37 @@ const buildSingleQuestion = (vocab, type, allVocabs, options = {}, idx = 0) => {
   };
 
   if (type === 'listen_type') {
+    const listenMode = options.listenMode || 'mix';
+    const sentences = extractVocabListenSentences(vocab);
+    let useSentence = false;
+
+    if (listenMode === 'sentence') {
+      if (sentences.length === 0) return null;
+      useSentence = true;
+    } else if (listenMode === 'mix' && sentences.length > 0) {
+      useSentence = Math.random() < 0.5;
+    }
+
+    if (useSentence) {
+      const picked = sentences[Math.floor(Math.random() * sentences.length)];
+      return {
+        ...baseMeta,
+        type: 'listen_type',
+        subType: 'listen_sentence',
+        inputMode: 'typing',
+        speakText: picked.sentence,
+        promptLabel: 'Nghe câu ví dụ và điền lại chính xác bằng tiếng Anh',
+        correctAnswer: picked.sentence,
+        options: [],
+      };
+    }
+
     return {
       ...baseMeta,
       type: 'listen_type',
+      subType: 'listen_word',
       inputMode: 'typing',
+      speakText: vocab.word.trim(),
       promptLabel: 'Nghe phát âm và điền từ vựng tiếng Anh',
       correctAnswer: vocab.word.trim(),
       options: [],
@@ -1056,10 +1221,13 @@ export const PRIORITY_QUIZ_TYPES = [
 
 const SECONDARY_QUIZ_TYPES = ['vi_to_en', 'en_to_vi'];
 
-export const getMaxCountForQuizType = (typeId, eligibleCount = 0) => {
+export const getMaxCountForQuizType = (typeId, eligibleCount = 0, options = {}) => {
   const safeEligible = Math.max(0, Math.floor(Number(eligibleCount) || 0));
   if (safeEligible === 0) return 0;
-  if (STRICT_CAP_QUIZ_TYPES.has(typeId)) {
+  if (
+    STRICT_CAP_QUIZ_TYPES.has(typeId) ||
+    (typeId === 'listen_type' && options?.listenMode === 'sentence')
+  ) {
     return Math.min(MAX_QUIZ_QUESTIONS, safeEligible);
   }
   return MAX_QUIZ_QUESTIONS;
@@ -1071,13 +1239,14 @@ export const getMaxCountForQuizType = (typeId, eligibleCount = 0) => {
  * - Phần trong phạm vi số lượng từ vựng (`<= totalSourceWords`): ưu tiên mạnh 4 dạng trọng tâm, vẫn chia đều cho VI/EN.
  * - Phần câu dư ra khi vượt tổng số từ (`> totalSourceWords`, VD: 31 câu trong danh sách 26 từ -> dư 5 câu):
  *   chia đều xoay vòng đúng theo thứ tự 4 dạng ưu tiên (1→4), sau đó câu thứ 5 & 6 chia tiếp cho VI và EN.
- * - Các dạng phụ thuộc dữ liệu (fill_blank, pattern_or_relation, image_quiz) luôn bị khóa trần đúng bằng số từ hợp lệ.
+ * - Các dạng phụ thuộc dữ liệu (fill_blank, pattern_or_relation, image_quiz, hoặc listen_type chế độ Chỉ câu) luôn bị khóa trần đúng bằng số từ hợp lệ.
  */
 export const distributeQuestionCounts = (
   totalTarget = 10,
   enabledTypes = [],
   maxCountsByType = {},
-  totalSourceWords = null
+  totalSourceWords = null,
+  options = {}
 ) => {
   const result = {};
   QUIZ_TYPE_DEFINITIONS.forEach((def) => {
@@ -1096,7 +1265,7 @@ export const distributeQuestionCounts = (
   const typeCaps = {};
   let maxPossibleTotal = 0;
   orderedAll.forEach((id) => {
-    const cap = getMaxCountForQuizType(id, maxCountsByType[id] || 0);
+    const cap = getMaxCountForQuizType(id, maxCountsByType[id] || 0, options);
     typeCaps[id] = cap;
     maxPossibleTotal += cap;
   });
@@ -1202,9 +1371,14 @@ const avoidAdjacentDuplicateWords = (questions) => {
   return arr;
 };
 
-const isVocabEligibleForType = (vocab, type, pool) => {
+const isVocabEligibleForType = (vocab, type, pool, options = {}) => {
   if (!vocab || !vocab.word || !vocab.word.trim()) return false;
-  if (type === 'listen_type') return true;
+  if (type === 'listen_type') {
+    if (options?.listenMode === 'sentence') {
+      return extractVocabListenSentences(vocab).length > 0;
+    }
+    return true;
+  }
   if (type === 'image_quiz') return Boolean(toDisplayImageUrl(vocab.imageUrl));
   if (type === 'fill_blank') return extractVocabFillBlankCandidates(vocab).length > 0;
   if (type === 'en_to_vi' || type === 'vi_to_en') {
@@ -1230,22 +1404,34 @@ export const generateQuizQuestions = ({
   questionCount = 10,
   typeCounts = null,
   imageAnswerMode = 'mix',
+  listenMode = 'mix',
 }) => {
   const safeWords = shuffle((sourceWords || []).filter((w) => w && w.word && w.word.trim()));
   if (safeWords.length === 0) return [];
 
   const pool = allVocabs && allVocabs.length > 0 ? allVocabs : safeWords;
+  const modeOptions = { imageAnswerMode, listenMode };
 
   // Nhánh 1: Người dùng chọn số lượng cụ thể cho từng dạng bài (typeCounts)
   if (typeCounts && typeof typeCounts === 'object') {
-    const typePriority = [
-      'pattern_or_relation',
-      'fill_blank',
-      'image_quiz',
-      'en_to_vi',
-      'vi_to_en',
-      'listen_type',
-    ];
+    const typePriority =
+      listenMode === 'sentence'
+        ? [
+            'pattern_or_relation',
+            'fill_blank',
+            'listen_type',
+            'image_quiz',
+            'en_to_vi',
+            'vi_to_en',
+          ]
+        : [
+            'pattern_or_relation',
+            'fill_blank',
+            'image_quiz',
+            'en_to_vi',
+            'vi_to_en',
+            'listen_type',
+          ];
     const requestedTypes = typePriority.filter((t) => Number(typeCounts[t]) > 0);
     if (requestedTypes.length === 0) return [];
 
@@ -1254,11 +1440,13 @@ export const generateQuizQuestions = ({
 
     for (const typeId of requestedTypes) {
       const eligibleWords = shuffle(
-        safeWords.filter((w) => isVocabEligibleForType(w, typeId, pool))
+        safeWords.filter((w) => isVocabEligibleForType(w, typeId, pool, modeOptions))
       );
       if (eligibleWords.length === 0) continue;
 
-      const isStrictType = STRICT_CAP_QUIZ_TYPES.has(typeId);
+      const isStrictType =
+        STRICT_CAP_QUIZ_TYPES.has(typeId) ||
+        (typeId === 'listen_type' && listenMode === 'sentence');
       const maxAllowedForType = isStrictType
         ? eligibleWords.length
         : MAX_QUIZ_QUESTIONS;
@@ -1290,7 +1478,7 @@ export const generateQuizQuestions = ({
             vocab,
             typeId,
             pool,
-            { imageAnswerMode },
+            modeOptions,
             collected.length
           );
           if (built) {
@@ -1322,7 +1510,9 @@ export const generateQuizQuestions = ({
 
   for (let i = 0; i < targetCount; i += 1) {
     const vocab = safeWords[i % safeWords.length];
-    const eligibleForWord = activeTypes.filter((t) => isVocabEligibleForType(vocab, t, pool));
+    const eligibleForWord = activeTypes.filter((t) =>
+      isVocabEligibleForType(vocab, t, pool, modeOptions)
+    );
     if (eligibleForWord.length === 0) continue;
 
     // Ưu tiên chọn dạng ít được dùng nhất trong đề (kèm thưởng nhẹ cho dạng giàu ngữ cảnh như image_quiz, pattern_or_relation, fill_blank)
@@ -1334,7 +1524,7 @@ export const generateQuizQuestions = ({
 
     let built = null;
     for (const candidateType of ranked) {
-      built = buildSingleQuestion(vocab, candidateType, pool, { imageAnswerMode }, questions.length);
+      built = buildSingleQuestion(vocab, candidateType, pool, modeOptions, questions.length);
       if (built) {
         usageCount[candidateType] = (usageCount[candidateType] || 0) + 1;
         break;

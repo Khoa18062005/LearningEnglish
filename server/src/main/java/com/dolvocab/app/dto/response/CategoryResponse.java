@@ -13,6 +13,7 @@ public class CategoryResponse {
     private String id;
     private String name;
     private String colorCode;
+    private String icon;
     private String description;
     private long count;
 }

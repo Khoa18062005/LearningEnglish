@@ -28,6 +28,7 @@ import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.data.mongodb.core.query.Query;
 import org.springframework.data.mongodb.core.query.Update;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.*;
@@ -345,7 +346,9 @@ public class NoteListServiceImpl implements NoteListService {
     }
 
     @Override
-    @Transactional
+    // Chạy ngoài transaction của caller: lỗi trùng mã (DuplicateKeyException) trong transaction MongoDB sẽ hủy
+    // cả transaction, khi đó không thể đọc lại hay thử mã khác. Ngoài transaction thì bắt lỗi và thử lại được.
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public NoteList getOrCreateNoteList(String identifier, String title, User user) {
         if (identifier != null && !identifier.trim().isEmpty()) {
             String trimmed = identifier.trim();

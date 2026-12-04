@@ -321,108 +321,170 @@ export default function MasterListPage({
     (acc, w) => acc + (w.forms?.filter((f) => f.type === 'collocation' || (f.collocation && !f.pattern)).length || 0),
     0
   );
+  const totalPhrasalVerbsCount = vocabList.filter((w) => {
+    if (!w) return false;
+    const p = (w.pos || w.forms?.[0]?.pos || '').toLowerCase();
+    return (
+      p === 'phrasal_verb' ||
+      p === 'phrasal verb' ||
+      w.forms?.some((f) => f.pos === 'phrasal_verb' || f.type === 'phrasal_verb')
+    );
+  }).length;
+  const totalIdiomsCount = vocabList.filter((w) => {
+    if (!w) return false;
+    const p = (w.pos || w.forms?.[0]?.pos || '').toLowerCase();
+    return (
+      p === 'idiom' ||
+      p === 'idioms' ||
+      w.forms?.some((f) => f.pos === 'idiom' || f.type === 'idiom')
+    );
+  }).length;
+
+  const displayedVocabCount = hasActiveFilter ? totalCount : (totalCount || vocabList.length);
 
   return (
     <div className="flex flex-col w-full pb-16">
       {/* ======================================================== */}
-      {/* TOP RED HERO CARD (Master Vocabulary + Cute Astronaut)    */}
+      {/* TOP RED HERO CARD (Master Vocabulary + Astronaut Mascot) */}
       {/* ======================================================== */}
-      <section className="px-6 lg:px-8 pt-5 pb-1">
-        <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-[#c41b26] via-[#d3212c] to-[#c61e27] shadow-lg border border-red-500/25 px-6 py-4 sm:px-8 sm:py-5 text-white transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          {/* Decorative glowing halos in background */}
-          <div className="absolute -left-12 -top-12 w-80 h-80 bg-white/15 rounded-full blur-2xl pointer-events-none" />
-          <div className="absolute -right-12 -bottom-12 w-72 h-72 bg-white/10 rounded-full blur-2xl pointer-events-none" />
-          <div className="absolute left-1/4 -top-12 w-64 h-64 bg-white/10 rounded-full blur-xl pointer-events-none" />
+      <section className="px-6 lg:px-8 pt-5 pb-3">
+        <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-[#be1824] via-[#d3202b] to-[#b91622] shadow-lg shadow-red-950/10 border border-red-400/20 px-6 py-5 sm:px-8 sm:py-6 text-white">
+          {/* Subtle ambient depth */}
+          <div
+            aria-hidden="true"
+            className="absolute -left-16 -top-20 w-80 h-80 bg-white/10 rounded-full blur-3xl pointer-events-none"
+          />
+          <div
+            aria-hidden="true"
+            className="absolute -right-12 -bottom-20 w-72 h-72 bg-rose-200/10 rounded-full blur-3xl pointer-events-none"
+          />
 
-          {/* Decorative concentric ripples */}
+          {/* Quiet concentric rings (aligned with Profile hero language) */}
           <svg
-            className="absolute -left-12 -top-12 w-96 h-96 opacity-15 pointer-events-none text-white"
+            aria-hidden="true"
+            className="absolute -left-12 -top-12 w-96 h-96 text-white/[0.06] pointer-events-none"
             viewBox="0 0 200 200"
           >
-            <circle cx="100" cy="100" r="25" fill="none" stroke="currentColor" strokeWidth="1" />
-            <circle cx="100" cy="100" r="50" fill="none" stroke="currentColor" strokeWidth="1" />
-            <circle cx="100" cy="100" r="75" fill="none" stroke="currentColor" strokeWidth="1" />
-            <circle cx="100" cy="100" r="100" fill="none" stroke="currentColor" strokeWidth="1" />
+            <circle cx="100" cy="100" r="28" fill="none" stroke="currentColor" strokeWidth="1" />
+            <circle cx="100" cy="100" r="56" fill="none" stroke="currentColor" strokeWidth="1" />
+            <circle cx="100" cy="100" r="84" fill="none" stroke="currentColor" strokeWidth="1" />
           </svg>
 
-          {/* Left Column: Title, Subtitle, & Quick Badges */}
-          <div className="flex flex-col gap-1.5 relative z-10 max-w-xl">
-            <div className="flex items-center gap-2">
-              <span className="px-2 py-0.5 rounded-md bg-yellow-400/30 text-yellow-200 text-[10px] font-black uppercase tracking-wider border border-yellow-300/60 backdrop-blur-xs select-none shadow-[0_0_12px_rgba(250,204,21,0.25)]">
-                MASTER VOCABULARY
-              </span>
-              <span className="text-white/80 text-xs font-semibold">
-                Phương pháp Lexicon
-              </span>
+          <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
+            {/* Left Column: Title, Concise Subtitle, Separated Actions & Metrics */}
+            <div className="flex flex-col gap-5 flex-1 min-w-0">
+              <div className="flex flex-col gap-1.5">
+                <h1 className="font-headline text-2xl sm:text-[26px] lg:text-[30px] font-extrabold text-white tracking-[-0.02em] leading-tight">
+                  Tất cả từ vựng
+                </h1>
+                <p className="text-xs sm:text-sm text-rose-50/90 leading-relaxed max-w-2xl">
+                  Kho từ vựng trung tâm — tra cứu nghĩa, pattern, collocation, phrasal verb và idioms.
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-x-5 gap-y-4">
+                {/* Primary & Secondary Actions */}
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={onOpenAddModal}
+                    className="h-10 px-4 rounded-xl bg-white hover:bg-rose-50 text-[#b91c1c] font-bold text-xs shadow-sm hover:shadow-md active:scale-[0.98] transition-all inline-flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-[#c41b26]"
+                  >
+                    <span className="material-symbols-outlined text-[18px] leading-none">add</span>
+                    <span>Thêm từ mới</span>
+                  </button>
+
+                  {onStartQuiz && (
+                    <button
+                      type="button"
+                      disabled={quizSourceWords.length === 0}
+                      onClick={(e) =>
+                        onStartQuiz(
+                          quizSourceWords,
+                          hasActiveFilter
+                            ? `Từ vựng đã lọc (${quizSourceWords.length} từ)`
+                            : 'Tất cả từ vựng (Master List)',
+                          e
+                        )
+                      }
+                      className="h-10 px-4 rounded-xl bg-slate-950/85 hover:bg-slate-950 text-white font-semibold text-xs border border-white/15 shadow-sm hover:shadow-md active:scale-[0.98] transition-all inline-flex items-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-[#c41b26]"
+                    >
+                      <span className="material-symbols-outlined text-[17px] leading-none text-amber-300">quiz</span>
+                      <span>Làm bài Quiz</span>
+                      {hasActiveFilter && (
+                        <span className="px-1.5 py-0.5 rounded-md bg-white/15 text-[11px] font-bold tabular-nums leading-none">
+                          {quizSourceWords.length}
+                        </span>
+                      )}
+                    </button>
+                  )}
+                </div>
+
+                {/* Hairline divider between actions and quiet metrics */}
+                <div aria-hidden="true" className="hidden sm:block h-8 w-px bg-white/20 shrink-0" />
+
+                {/* Quiet Typographic Metrics */}
+                <dl className="flex flex-wrap items-center gap-x-5 gap-y-2.5">
+                  <div className="flex flex-col-reverse items-center text-center">
+                    <dt className="text-[11px] font-medium text-rose-100/85 mt-1 whitespace-nowrap">
+                      Từ vựng
+                    </dt>
+                    <dd className="font-headline text-xl font-extrabold text-white leading-none tabular-nums">
+                      {displayedVocabCount}
+                    </dd>
+                  </div>
+
+                  <div className="flex flex-col-reverse items-center text-center">
+                    <dt className="text-[11px] font-medium text-rose-100/85 mt-1 whitespace-nowrap">
+                      Pattern
+                    </dt>
+                    <dd className="font-headline text-xl font-extrabold text-white leading-none tabular-nums">
+                      {totalPatternsCount}
+                    </dd>
+                  </div>
+
+                  <div className="flex flex-col-reverse items-center text-center">
+                    <dt className="text-[11px] font-medium text-rose-100/85 mt-1 whitespace-nowrap">
+                      Collocation
+                    </dt>
+                    <dd className="font-headline text-xl font-extrabold text-white leading-none tabular-nums">
+                      {totalCollocationsCount}
+                    </dd>
+                  </div>
+
+                  <div className="flex flex-col-reverse items-center text-center">
+                    <dt className="text-[11px] font-medium text-rose-100/85 mt-1 whitespace-nowrap">
+                      Phrasal Verb
+                    </dt>
+                    <dd className="font-headline text-xl font-extrabold text-white leading-none tabular-nums">
+                      {totalPhrasalVerbsCount}
+                    </dd>
+                  </div>
+
+                  <div className="flex flex-col-reverse items-center text-center">
+                    <dt className="text-[11px] font-medium text-rose-100/85 mt-1 whitespace-nowrap">
+                      Idioms
+                    </dt>
+                    <dd className="font-headline text-xl font-extrabold text-white leading-none tabular-nums">
+                      {totalIdiomsCount}
+                    </dd>
+                  </div>
+                </dl>
+              </div>
             </div>
 
-            <h1 className="font-headline text-xl sm:text-2xl lg:text-3xl font-black text-white tracking-tight drop-shadow-xs leading-tight">
-              Tất cả từ vựng (Master List)
-            </h1>
-
-            <p className="text-xs text-white/90 leading-relaxed font-normal">
-              Hệ thống cấu trúc từ vựng ma trận theo phương pháp Lexicon. Phân bổ đa tầng nghĩa, ngữ cảnh collocation và mẫu câu ứng dụng chuẩn hóa.
-            </p>
-
-            <div className="flex items-center gap-2 mt-2 flex-wrap">
-              <button
-                type="button"
-                onClick={onOpenAddModal}
-                className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-white text-crimson-primary font-bold text-xs shadow-md hover:bg-red-50 hover:shadow-lg active:scale-95 transition-all cursor-pointer"
-              >
-                <span className="material-symbols-outlined text-[16px]">add</span>
-                <span>Thêm Từ Mới (Add Vocab)</span>
-              </button>
-
-              {onStartQuiz && (
-                <button
-                  type="button"
-                  disabled={quizSourceWords.length === 0}
-                  onClick={(e) =>
-                    onStartQuiz(
-                      quizSourceWords,
-                      hasActiveFilter
-                        ? `Từ vựng đã lọc (${quizSourceWords.length} từ)`
-                        : 'Tất cả từ vựng (Master List)',
-                      e
-                    )
-                  }
-                  className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs shadow-md hover:shadow-lg active:scale-95 transition-all cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed"
-                >
-                  <span className="material-symbols-outlined text-[16px] text-amber-300">quiz</span>
-                  <span>
-                    {hasActiveFilter
-                      ? `Làm bài Quiz (${quizSourceWords.length} từ)`
-                      : 'Làm bài Quiz'}
-                  </span>
-                </button>
-              )}
-
-              <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/15 text-white text-xs font-semibold backdrop-blur-xs border border-white/20">
-                <span className="material-symbols-outlined text-[15px] text-yellow-300">menu_book</span>
-                <span>{totalCount} từ vựng</span>
-              </div>
-
-              <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/15 text-white text-xs font-semibold backdrop-blur-xs border border-white/20">
-                <span className="material-symbols-outlined text-[15px] text-blue-200">pattern</span>
-                <span>{totalPatternsCount} pattern</span>
-              </div>
-
-              <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/15 text-white text-xs font-semibold backdrop-blur-xs border border-white/20">
-                <span className="material-symbols-outlined text-[15px] text-pink-200">hub</span>
-                <span>{totalCollocationsCount} collocation</span>
-              </div>
+            {/* Right Column: Chibi Astronaut Mascot */}
+            <div className="relative shrink-0 hidden sm:flex items-center justify-center self-center md:self-auto md:pr-2 group/mascot">
+              <div
+                aria-hidden="true"
+                className="absolute inset-0 bg-white/15 rounded-full blur-2xl scale-75 group-hover/mascot:scale-95 transition-transform duration-500 pointer-events-none"
+              />
+              <img
+                src={astronautImg}
+                alt="LexiconVocab Mascot"
+                className="relative z-10 w-auto h-32 md:h-36 lg:h-40 object-contain select-none drop-shadow-xl transition-transform duration-300 ease-out group-hover/mascot:scale-105 group-hover/mascot:-translate-y-1"
+              />
             </div>
-          </div>
-
-          {/* Right Column: Cute Astronaut Mascot */}
-          <div className="relative z-10 shrink-0 flex items-center justify-center self-center sm:self-auto group/mascot">
-            <div className="absolute inset-0 bg-white/20 rounded-full blur-xl scale-75 animate-pulse group-hover/mascot:scale-110 transition-transform duration-300" />
-            <img
-              src={astronautImg}
-              alt="Chibi Astronaut Mascot"
-              className="relative z-10 w-36 sm:w-40 lg:w-44 max-h-40 sm:max-h-44 object-contain select-none cursor-pointer drop-shadow-xl transition-all duration-300 ease-out hover:scale-120 hover:-translate-y-1.5 hover:rotate-2 hover:drop-shadow-[0_15px_30px_rgba(0,0,0,0.4)]"
-            />
           </div>
         </div>
       </section>
@@ -430,7 +492,7 @@ export default function MasterListPage({
       {/* ======================================================== */}
       {/* SEARCH TOOLBAR & POS FILTER PILLS (Đồng bộ chiều cao h-11) */}
       {/* ======================================================== */}
-      <section className="px-6 lg:px-8 pt-1.5 pb-3 flex flex-col gap-3">
+      <section className="px-6 lg:px-8 pt-1 pb-3.5 flex flex-col gap-3">
         <div className="flex flex-wrap lg:flex-nowrap items-center gap-2.5 lg:gap-3">
           {/* Search Input Bar - Đồng bộ chiều cao h-11 (44px) */}
           <div className="relative flex-1 min-w-[200px] lg:max-w-[340px] h-11 flex items-center">

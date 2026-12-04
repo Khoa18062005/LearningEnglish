@@ -30,6 +30,9 @@ public class Category {
     @Builder.Default
     private String colorCode = "#E31E24";
 
+    @Builder.Default
+    private String icon = "label";
+
     private String description;
 
     @CreatedDate

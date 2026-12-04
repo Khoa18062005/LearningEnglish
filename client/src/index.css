@@ -76,6 +76,29 @@ body {
   background-color: #94A3B8;
 }
 
+/* Ultra-slim horizontal scrollbar for single-row filter tabs */
+.thin-scrollbar-x {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 163, 184, 0.4) transparent;
+}
+
+.thin-scrollbar-x::-webkit-scrollbar {
+  height: 3px;
+}
+
+.thin-scrollbar-x::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.thin-scrollbar-x::-webkit-scrollbar-thumb {
+  background-color: rgba(148, 163, 184, 0.4);
+  border-radius: 9999px;
+}
+
+.thin-scrollbar-x:hover::-webkit-scrollbar-thumb {
+  background-color: rgba(100, 116, 139, 0.7);
+}
+
 .no-scrollbar {
   -ms-overflow-style: none;
   scrollbar-width: none;

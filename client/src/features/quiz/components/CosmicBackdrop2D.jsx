@@ -334,7 +334,7 @@ export default function CosmicBackdrop2D() {
       ))}
 
       {/* Hành tinh 1 (Góc trên trái): Hành tinh đỏ Crimson có vành đai 3D */}
-      <div className="hidden sm:block absolute top-10 left-4 lg:left-10 w-28 lg:w-36 animate-planet-float-a opacity-95">
+      <div className="hidden sm:block absolute top-4 left-1 lg:left-3 xl:left-5 w-24 lg:w-28 animate-planet-float-a opacity-95">
         <RingedPlanet2D
           idPrefix={`${uid}-crimson`}
           baseColor="#E31E24"
@@ -350,7 +350,7 @@ export default function CosmicBackdrop2D() {
       </div>
 
       {/* Hành tinh 2 (Góc trên phải): Mặt trăng vàng có hố thiên thạch + vệ tinh nhỏ */}
-      <div className="hidden sm:block absolute top-12 right-6 lg:right-12 w-20 lg:w-24 animate-planet-float-b opacity-95">
+      <div className="hidden sm:block absolute top-5 right-2 lg:right-4 xl:right-6 w-16 lg:w-20 animate-planet-float-b opacity-95">
         <div className="relative flex items-center justify-center">
           <CraterMoon2D
             idPrefix={`${uid}-moon`}
@@ -363,7 +363,7 @@ export default function CosmicBackdrop2D() {
       </div>
 
       {/* Hành tinh 3 (Góc dưới trái): Hành tinh ngọc bích có dải vĩ độ */}
-      <div className="hidden md:block absolute bottom-10 left-8 lg:left-14 w-20 lg:w-24 animate-planet-float-c opacity-90">
+      <div className="hidden md:block absolute bottom-5 left-2 lg:left-4 xl:left-6 w-16 lg:w-20 animate-planet-float-c opacity-90">
         <TealPlanet2D
           idPrefix={`${uid}-teal`}
           className="w-full h-auto drop-shadow-[0_10px_18px_rgba(0,0,0,0.42)]"
@@ -371,7 +371,7 @@ export default function CosmicBackdrop2D() {
       </div>
 
       {/* Hành tinh 4 (Góc dưới phải): Hành tinh cam có vành đai nghiêng */}
-      <div className="hidden md:block absolute bottom-8 right-6 lg:right-12 w-28 lg:w-32 animate-planet-float-a opacity-90">
+      <div className="hidden md:block absolute bottom-4 right-1 lg:right-3 xl:right-5 w-24 lg:w-28 animate-planet-float-a opacity-90">
         <RingedPlanet2D
           idPrefix={`${uid}-amber`}
           baseColor="#F97316"

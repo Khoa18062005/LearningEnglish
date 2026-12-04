@@ -646,6 +646,19 @@ export default function VocabCard({
     return linked.filter((item) => !existingInlineKeys.has(normalizePhrasalKey(item.phrase)));
   }, [isPhrasal, isPhrasePos, vocab, vocabList, phrasalVerbs]);
 
+  // Các từ khác trong cùng Word Family (ẩn chính từ đang hiển thị trên thẻ)
+  const otherWordFamilyItems = useMemo(() => {
+    if (!Array.isArray(vocab?.wordFamily)) return [];
+    const currentKey = (vocab?.word || '').trim().toLowerCase();
+    const seen = new Set();
+    return vocab.wordFamily.filter((wf) => {
+      const normalized = (wf || '').trim().toLowerCase();
+      if (!normalized || normalized === currentKey || seen.has(normalized)) return false;
+      seen.add(normalized);
+      return true;
+    });
+  }, [vocab?.wordFamily, vocab?.word]);
+
   // Thẻ có nội dung mở rộng/thu gọn hay không (nhiều nghĩa, ví dụ, ghi chú, đồng/gần nghĩa, pattern, collocation, phrasal verb, word family...)
   const hasCollapsibleContent =
     displayParsedMeanings.length > 1 ||
@@ -661,7 +674,7 @@ export default function VocabCard({
     linkedVerbPhrasalVerbs.length > 0 ||
     phrasalClusterInfo.siblings.length > 1 ||
     baseSenses.some((b) => b.example || b.note) ||
-    Boolean(vocab?.wordFamily && vocab.wordFamily.length > 1);
+    otherWordFamilyItems.length > 0;
 
   const visibleMeanings = isExpanded ? displayParsedMeanings : displayParsedMeanings.slice(0, 1);
 
@@ -698,8 +711,7 @@ export default function VocabCard({
       hasVisibleBaseSenses
     );
 
-  const hasVisibleWordFamily =
-    isExpanded && Array.isArray(vocab?.wordFamily) && vocab.wordFamily.length > 1;
+  const hasVisibleWordFamily = isExpanded && otherWordFamilyItems.length > 0;
 
   const hasVisiblePhrasalCluster =
     isExpanded && isPhrasal && phrasalClusterInfo.siblings.length > 1;
@@ -1671,30 +1683,22 @@ export default function VocabCard({
               <span className="material-symbols-outlined text-[13px]">home</span>
               Word Family:
             </span>
-            {vocab.wordFamily.map((wf, wIdx) => {
-              const isCurrentWord =
-                (wf || '').trim().toLowerCase() === (vocab.word || '').trim().toLowerCase();
-              return (
-                <button
-                  key={wIdx}
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    if (onSelectRelatedWord) {
-                      onSelectRelatedWord(wf, vocab.word);
-                    }
-                  }}
-                  title={`Bấm để mở nhanh thẻ từ vựng: "${wf}"`}
-                  className={`relative z-20 inline-flex items-center px-2.5 py-0.5 rounded-lg text-[11px] border shadow-2xs transition-all cursor-pointer active:scale-95 ${
-                    isCurrentWord
-                      ? 'bg-slate-100 text-slate-900 border-slate-300 font-bold hover:bg-slate-200/80'
-                      : 'bg-white/95 text-slate-700 border-slate-200/90 font-medium hover:bg-slate-100 hover:border-slate-300 hover:text-slate-900'
-                  }`}
-                >
-                  <span>{wf}</span>
-                </button>
-              );
-            })}
+            {otherWordFamilyItems.map((wf, wIdx) => (
+              <button
+                key={wIdx}
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (onSelectRelatedWord) {
+                    onSelectRelatedWord(wf, vocab.word);
+                  }
+                }}
+                title={`Bấm để mở nhanh thẻ từ vựng: "${wf}"`}
+                className="relative z-20 inline-flex items-center px-2.5 py-0.5 rounded-lg text-[11px] border bg-white/95 text-slate-700 border-slate-200/90 font-medium hover:bg-slate-100 hover:border-slate-300 hover:text-slate-900 transition-all cursor-pointer active:scale-95"
+              >
+                <span>{wf}</span>
+              </button>
+            ))}
           </div>
         )}
 

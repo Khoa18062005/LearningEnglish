@@ -22,6 +22,10 @@ public class CategoryCreateRequest {
     @Pattern(regexp = "^#[0-9A-Fa-f]{6}$", message = "Mã màu phải có định dạng hex hợp lệ (ví dụ: #E31E24)")
     private String colorCode = "#E31E24";
 
+    @Builder.Default
+    @Pattern(regexp = "^[a-z0-9_]{1,64}$", message = "Tên icon không hợp lệ")
+    private String icon = "label";
+
     @Size(max = 500, message = "Mô tả danh mục không được vượt quá 500 ký tự")
     private String description;
 }

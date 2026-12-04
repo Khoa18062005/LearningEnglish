@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { getVocabNoteListIds, vocabInList } from '../utils/vocabLists';
+import { getTopicIcon } from '../utils/topicIcons';
 import MoveFolderConfirmModal from '../features/reading-lists/components/MoveFolderConfirmModal';
 
 export default function Sidebar({
@@ -1840,7 +1841,7 @@ export default function Sidebar({
                                 }`}
                                 style={!isSelected && cat.colorCode ? { color: cat.colorCode } : {}}
                               >
-                                label
+                                {getTopicIcon(cat)}
                               </span>
                               <span className="text-[12px] truncate">{cat.name}</span>
                             </button>

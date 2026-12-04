@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 
 /**
  * @typedef {Object} MoveFolderConfirmModalProps
@@ -186,13 +187,13 @@ export default function MoveFolderConfirmModal({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, isLoading, isSubmitting]);
 
-  if (!isOpen) return null;
+  if (!isOpen || typeof document === 'undefined') return null;
 
   const busy = isLoading || isSubmitting;
 
-  return (
+  return createPortal(
     <div
-      className={`fixed inset-0 ${zIndex} flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm animate-in fade-in duration-200`}
+      className={`fixed inset-0 ${zIndex} flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm`}
       onClick={busy ? undefined : onClose}
     >
       {/* Modal Container */}
@@ -200,7 +201,7 @@ export default function MoveFolderConfirmModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby="move-folder-modal-title"
-        className="relative w-full max-w-[540px] bg-white rounded-xl shadow-xl border border-slate-200/80 overflow-hidden animate-in zoom-in-95 duration-150 font-sans"
+        className="relative w-full max-w-[540px] bg-white rounded-2xl shadow-2xl border border-slate-200/90 overflow-hidden font-sans"
         onClick={(e) => e.stopPropagation()}
       >
         {/* 1. Header (Left-aligned) */}
@@ -243,8 +244,8 @@ export default function MoveFolderConfirmModal({
                 : (hasTitle ? listName.trim() : (hasCode ? listCode.trim() : 'Danh sách từ vựng'));
 
               return (
-                <div className="flex items-center justify-center gap-2 px-3.5 py-2.5 bg-slate-50 border border-slate-200/90 rounded-lg shadow-xs text-center w-full min-w-0">
-                  <DocumentListIcon className="w-4.5 h-4.5 text-crimson-primary shrink-0" />
+                <div className="flex items-center justify-center gap-2 px-3.5 py-2.5 bg-slate-50 border border-slate-200/90 rounded-lg shadow-sm text-center w-full min-w-0">
+                  <DocumentListIcon className="w-4 h-4 text-crimson-primary shrink-0" />
                   <span
                     className="text-xs sm:text-sm font-bold text-slate-800 truncate"
                     title={displayCombined}
@@ -267,7 +268,7 @@ export default function MoveFolderConfirmModal({
           {/* Transfer Flow Card: Box lộ trình di chuyển trực quan */}
           <div className="grid grid-cols-[1fr,auto,1fr] items-center gap-2.5 p-3.5 bg-slate-50/60 rounded-lg border border-slate-200/80">
             {/* Thư mục nguồn (From) */}
-            <div className="p-2.5 bg-slate-50 border border-slate-200 rounded-lg min-w-0 flex flex-col gap-1.5 shadow-xs">
+            <div className="p-2.5 bg-white border border-slate-200 rounded-lg min-w-0 flex flex-col gap-1.5 shadow-sm">
               <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider text-center block w-full">
                 Từ thư mục
               </span>
@@ -284,13 +285,13 @@ export default function MoveFolderConfirmModal({
 
             {/* Icon mũi tên chuyển dịch thanh thoát */}
             <div className="flex items-center justify-center text-slate-400 px-0.5">
-              <div className="w-7 h-7 rounded-full bg-white border border-slate-200/80 flex items-center justify-center shadow-xs">
+              <div className="w-7 h-7 rounded-full bg-white border border-slate-200/80 flex items-center justify-center shadow-sm">
                 <ArrowRightIcon className="w-3.5 h-3.5 text-slate-400" />
               </div>
             </div>
 
             {/* Thư mục đích (To) */}
-            <div className="p-2.5 bg-rose-50/70 border border-rose-200 rounded-lg min-w-0 flex flex-col gap-1.5 shadow-xs">
+            <div className="p-2.5 bg-rose-50/70 border border-rose-200 rounded-lg min-w-0 flex flex-col gap-1.5 shadow-sm">
               <span className="text-[11px] font-semibold text-crimson-primary uppercase tracking-wider text-center block w-full">
                 Đến thư mục
               </span>
@@ -337,6 +338,7 @@ export default function MoveFolderConfirmModal({
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

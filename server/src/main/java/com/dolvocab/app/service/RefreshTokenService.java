@@ -31,6 +31,12 @@ public class RefreshTokenService {
 
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
 
+    /**
+     * Token vừa được xoay vòng trong khoảng này mà bị gửi lại thường là do nhiều tab cùng làm mới,
+     * không phải bị đánh cắp: chỉ từ chối, không thu hồi cả chuỗi phiên.
+     */
+    private static final long REUSE_GRACE_SECONDS = 30;
+
     private final RefreshTokenRepository refreshTokenRepository;
     private final MongoTemplate mongoTemplate;
 
@@ -98,6 +104,12 @@ public class RefreshTokenService {
 
         // Token không ở trạng thái chưa dùng: kiểm tra xem có phải token cũ đã dùng bị gửi lại (Reuse Attack)
         refreshTokenRepository.findByTokenHash(tokenHash).ifPresent(reused -> {
+            boolean withinGrace = reused.getUsedAt() != null
+                    && reused.getUsedAt().isAfter(now.minusSeconds(REUSE_GRACE_SECONDS));
+            if (withinGrace) {
+                log.debug("Refresh token vừa xoay vòng bị gửi lại trong {} giây (nhiều tab) - bỏ qua thu hồi.", REUSE_GRACE_SECONDS);
+                return;
+            }
             if (reused.getFamilyId() != null && !reused.getFamilyId().isBlank()) {
                 log.warn("Phát hiện tái sử dụng refresh token đã xoay vòng (familyId={}) — thu hồi toàn bộ chuỗi phiên.",
                         reused.getFamilyId());

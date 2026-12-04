@@ -26,6 +26,7 @@ import {
   distributeQuestionCounts,
   generateQuizQuestions,
   checkTypingAnswer,
+  compareSentenceDictation,
   compactVocabForQuizStorage,
   saveQuizSessionToStorage,
   clearQuizSessionFromStorage,
@@ -143,25 +144,43 @@ export default function QuizStage({
     return distributeQuestionCounts(initTotal, initTypes, capabilities.counts, capabilities.totalWords);
   });
   const [imageAnswerMode, setImageAnswerMode] = useState(() => restoredSession?.imageAnswerMode || 'mix');
+  const [listenMode, setListenMode] = useState(() => restoredSession?.listenMode || 'mix'); // 'mix' | 'word' | 'sentence'
 
-  // Các dạng giới hạn theo dữ liệu (Hình ảnh, Pattern/Đồng nghĩa, Điền câu ví dụ) luôn kẹp trần đúng bằng số từ hợp lệ
+  const effectiveCapabilityCounts = useMemo(
+    () => ({
+      ...capabilities.counts,
+      listen_type:
+        listenMode === 'sentence'
+          ? capabilities.listenSentenceCount || 0
+          : capabilities.counts.listen_type || 0,
+    }),
+    [capabilities.counts, capabilities.listenSentenceCount, listenMode]
+  );
+
+  const listenModeOptions = useMemo(() => ({ listenMode }), [listenMode]);
+
+  // Các dạng giới hạn theo dữ liệu (Hình ảnh, Pattern/Đồng nghĩa, Điền câu ví dụ, hoặc Nghe chế độ Chỉ câu) luôn kẹp trần đúng bằng số từ hợp lệ
   const sanitizedTypeCounts = useMemo(() => {
     const out = {};
     QUIZ_TYPE_DEFINITIONS.forEach((def) => {
-      const typeMax = getMaxCountForQuizType(def.id, capabilities.counts[def.id] || 0);
+      const typeMax = getMaxCountForQuizType(
+        def.id,
+        effectiveCapabilityCounts[def.id] || 0,
+        listenModeOptions
+      );
       const raw = Math.max(0, Math.floor(Number(typeCounts[def.id]) || 0));
       out[def.id] = Math.min(raw, typeMax);
     });
     return out;
-  }, [typeCounts, capabilities.counts]);
+  }, [typeCounts, effectiveCapabilityCounts, listenModeOptions]);
 
   // Danh sách dạng đang được người dùng bật VÀ đủ dữ liệu trong bộ từ hiện tại
   const enabledTypes = useMemo(() => {
     const selectedSet = new Set(selectedTypes);
     return QUIZ_TYPE_DEFINITIONS.map((d) => d.id).filter(
-      (id) => selectedSet.has(id) && (capabilities.counts[id] || 0) > 0
+      (id) => selectedSet.has(id) && (effectiveCapabilityCounts[id] || 0) > 0
     );
-  }, [selectedTypes, capabilities.counts]);
+  }, [selectedTypes, effectiveCapabilityCounts]);
 
   // Danh sách dạng thực sự có > 0 câu để sinh đề khi bấm Bắt đầu
   const typesWithQuestions = useMemo(
@@ -198,6 +217,8 @@ export default function QuizStage({
   const [hintLevel, setHintLevel] = useState(0);
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [playbackSpeed, setPlaybackSpeed] = useState(1);
+  const [isAudioLooping, setIsAudioLooping] = useState(false);
+  const [sentenceCheckResult, setSentenceCheckResult] = useState(null);
   const [sfxEnabled, setSfxEnabled] = useState(() => loadQuizSfxEnabled());
   const [imageErrorMap, setImageErrorMap] = useState({});
   const [reviewFilter, setReviewFilter] = useState('all'); // 'all' | 'wrong'
@@ -212,13 +233,47 @@ export default function QuizStage({
   const isExitConfirmOpen = Boolean(exitConfirmMode);
 
   const inputRef = useRef(null);
+  const inputMirrorRef = useRef(null);
   const pendingLaunchQuestionsRef = useRef(null);
   const playbackSpeedRef = useRef(playbackSpeed);
+  const isAudioLoopingRef = useRef(isAudioLooping);
+  const loopRepeatTimerRef = useRef(null);
   const prevExitRequestTokenRef = useRef(exitRequestToken);
+
+  const currentQuestion = phase === 'active' ? questions[currentIndex] || null : null;
+  const currentAnswerRecord = phase === 'active' ? answers[currentIndex] || null : null;
+  const isCurrentAnswered = Boolean(currentAnswerRecord);
+
+  const activeLoopGuardRef = useRef({
+    phase,
+    isCurrentAnswered,
+    isExitConfirmOpen,
+    questionId: currentQuestion?.id || null,
+  });
 
   useEffect(() => {
     playbackSpeedRef.current = playbackSpeed;
   }, [playbackSpeed]);
+
+  useEffect(() => {
+    isAudioLoopingRef.current = isAudioLooping;
+  }, [isAudioLooping]);
+
+  useEffect(() => {
+    activeLoopGuardRef.current = {
+      phase,
+      isCurrentAnswered,
+      isExitConfirmOpen,
+      questionId: currentQuestion?.id || null,
+    };
+  }, [phase, isCurrentAnswered, isExitConfirmOpen, currentQuestion?.id]);
+
+  const clearAudioLoopTimer = useCallback(() => {
+    if (loopRepeatTimerRef.current) {
+      clearTimeout(loopRepeatTimerRef.current);
+      loopRepeatTimerRef.current = null;
+    }
+  }, []);
 
   // Mở hộp thoại xác nhận hành tinh khi người dùng bấm "Thoát Quiz" trên Header hoặc nhấn ESC
   useEffect(() => {
@@ -228,10 +283,6 @@ export default function QuizStage({
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setExitConfirmMode((prev) => prev || 'exit_quiz');
   }, [exitRequestToken, isExiting]);
-
-  const currentQuestion = phase === 'active' ? questions[currentIndex] || null : null;
-  const currentAnswerRecord = phase === 'active' ? answers[currentIndex] || null : null;
-  const isCurrentAnswered = Boolean(currentAnswerRecord);
 
   // Đếm thời gian khi đang làm bài (tạm dừng khi mở hộp thoại xác nhận thoát)
   useEffect(() => {
@@ -267,6 +318,7 @@ export default function QuizStage({
       typeCounts: sanitizedTypeCounts,
       questionCount: totalSelectedQuestions,
       imageAnswerMode,
+      listenMode,
       questions,
       currentIndex,
       answers,
@@ -285,6 +337,7 @@ export default function QuizStage({
     sanitizedTypeCounts,
     totalSelectedQuestions,
     imageAnswerMode,
+    listenMode,
     questions,
     currentIndex,
     answers,
@@ -294,28 +347,73 @@ export default function QuizStage({
     retrySessionBase,
   ]);
 
-  // Dừng âm thanh khi thoát component
+  // Dừng âm thanh & bộ lặp khi thoát component
   useEffect(() => {
     return () => {
+      clearAudioLoopTimer();
       stopVoicePlayback();
     };
-  }, []);
+  }, [clearAudioLoopTimer]);
 
-  // Phát âm thống nhất 1 giọng Mỹ chuẩn duy nhất + cache RAM + tốc độ thực (0.5x -> 1.25x)
-  const speakWord = useCallback((wordText, _audioUrl, speedOverride = null) => {
-    if (!wordText) return;
-    const rate =
-      typeof speedOverride === 'number'
-        ? speedOverride
-        : speedOverride === true
-        ? 0.75
-        : playbackSpeedRef.current;
-    speakVocabVoice(wordText, {
-      rate,
-      onStart: () => setIsSpeaking(true),
-      onEnd: () => setIsSpeaking(false),
-    });
-  }, []);
+  // Dừng vòng lặp khi câu đã chấm xong, chuyển câu khác, mở hộp thoại thoát hoặc rời pha làm bài
+  useEffect(() => {
+    if (phase !== 'active' || isCurrentAnswered || isExitConfirmOpen) {
+      clearAudioLoopTimer();
+      if (isCurrentAnswered || isExitConfirmOpen) {
+        stopVoicePlayback();
+        // eslint-disable-next-line react-hooks/set-state-in-effect
+        setIsSpeaking(false);
+      }
+    }
+  }, [phase, isCurrentAnswered, isExitConfirmOpen, currentIndex, clearAudioLoopTimer]);
+
+  // Phát âm thống nhất 1 giọng Mỹ chuẩn duy nhất + cache RAM + tốc độ thực (0.5x -> 1.25x) + lặp lại MP3
+  const speakWord = useCallback(
+    (wordText, _audioUrl, speedOverride = null, allowLoop = false) => {
+      if (!wordText) return;
+      clearAudioLoopTimer();
+      const targetQuestionId = activeLoopGuardRef.current.questionId;
+      const playOnce = (overrideRate) => {
+        const rate =
+          typeof overrideRate === 'number'
+            ? overrideRate
+            : overrideRate === true
+            ? 0.75
+            : playbackSpeedRef.current;
+        speakVocabVoice(wordText, {
+          rate,
+          onStart: () => setIsSpeaking(true),
+          onEnd: () => {
+            setIsSpeaking(false);
+            const guard = activeLoopGuardRef.current;
+            if (
+              allowLoop &&
+              isAudioLoopingRef.current &&
+              guard.phase === 'active' &&
+              !guard.isCurrentAnswered &&
+              !guard.isExitConfirmOpen &&
+              guard.questionId === targetQuestionId
+            ) {
+              loopRepeatTimerRef.current = setTimeout(() => {
+                const latest = activeLoopGuardRef.current;
+                if (
+                  isAudioLoopingRef.current &&
+                  latest.phase === 'active' &&
+                  !latest.isCurrentAnswered &&
+                  !latest.isExitConfirmOpen &&
+                  latest.questionId === targetQuestionId
+                ) {
+                  playOnce(null);
+                }
+              }, 850);
+            }
+          },
+        });
+      };
+      playOnce(speedOverride);
+    },
+    [clearAudioLoopTimer]
+  );
 
   // Tải trước âm thanh cho câu hiện tại + 3 câu kế tiếp để "Nghe & điền từ" phát ngay không delay
   useEffect(() => {
@@ -329,7 +427,12 @@ export default function QuizStage({
     if (phase !== 'active' || !currentQuestion) return;
     if (currentQuestion.type === 'listen_type' && !isCurrentAnswered) {
       const t = setTimeout(() => {
-        speakWord(currentQuestion.word, currentQuestion.audioUrl, false);
+        speakWord(
+          currentQuestion.speakText || currentQuestion.word,
+          currentQuestion.audioUrl,
+          null,
+          true
+        );
       }, 120);
       return () => clearTimeout(t);
     }
@@ -348,21 +451,27 @@ export default function QuizStage({
 
   // Hoàn tất & thoát — XÓA SẠCH dữ liệu tạm trong localStorage
   const handleFinishAndExit = useCallback(() => {
+    clearAudioLoopTimer();
     stopVoicePlayback();
     pendingLaunchQuestionsRef.current = null;
     setExitConfirmMode(null);
     setRetrySessionBase(null);
+    setSentenceCheckResult(null);
+    setIsAudioLooping(false);
     setIsLaunchingQuiz(false);
     clearQuizSessionFromStorage();
     if (onExit) onExit();
-  }, [onExit]);
+  }, [onExit, clearAudioLoopTimer]);
 
   // Quay lại màn hình thiết lập bài kiểm tra (giữ nguyên cấu hình dạng & số câu hiện tại)
   const handleReturnToSetup = useCallback(() => {
+    clearAudioLoopTimer();
     stopVoicePlayback();
     pendingLaunchQuestionsRef.current = null;
     setExitConfirmMode(null);
     setRetrySessionBase(null);
+    setSentenceCheckResult(null);
+    setIsAudioLooping(false);
     setIsLaunchingQuiz(false);
     setJustLaunched(false);
     setQuestions([]);
@@ -376,11 +485,11 @@ export default function QuizStage({
     setImageErrorMap({});
     setSetupError('');
     setPhase('setup');
-  }, []);
+  }, [clearAudioLoopTimer]);
 
   const toggleType = (typeId) => {
-    const eligible = capabilities.counts[typeId] || 0;
-    const typeMax = getMaxCountForQuizType(typeId, eligible);
+    const eligible = effectiveCapabilityCounts[typeId] || 0;
+    const typeMax = getMaxCountForQuizType(typeId, eligible, listenModeOptions);
     if (typeMax === 0) return;
     setSetupError('');
     setCustomTotalInput('');
@@ -401,8 +510,8 @@ export default function QuizStage({
   };
 
   const setCountForType = (typeId, rawVal) => {
-    const eligible = capabilities.counts[typeId] || 0;
-    const typeMax = getMaxCountForQuizType(typeId, eligible);
+    const eligible = effectiveCapabilityCounts[typeId] || 0;
+    const typeMax = getMaxCountForQuizType(typeId, eligible, listenModeOptions);
     if (typeMax === 0) return;
     setSetupError('');
     setCustomTotalInput('');
@@ -428,7 +537,13 @@ export default function QuizStage({
       setSelectedTypes(defaultEnabledTypes);
     }
     setTypeCounts(
-      distributeQuestionCounts(targetTotal, targetTypes, capabilities.counts, capabilities.totalWords)
+      distributeQuestionCounts(
+        targetTotal,
+        targetTypes,
+        effectiveCapabilityCounts,
+        capabilities.totalWords,
+        listenModeOptions
+      )
     );
   };
 
@@ -448,7 +563,13 @@ export default function QuizStage({
         setSelectedTypes(defaultEnabledTypes);
       }
       setTypeCounts(
-        distributeQuestionCounts(clamped, targetTypes, capabilities.counts, capabilities.totalWords)
+        distributeQuestionCounts(
+          clamped,
+          targetTypes,
+          effectiveCapabilityCounts,
+          capabilities.totalWords,
+          listenModeOptions
+        )
       );
     }
   };
@@ -463,6 +584,7 @@ export default function QuizStage({
     setElapsedSeconds(0);
     setTypingInput('');
     setHintLevel(0);
+    setSentenceCheckResult(null);
     setImageErrorMap({});
     setReviewFilter('all');
     setJustLaunched(fromAnimation);
@@ -498,6 +620,7 @@ export default function QuizStage({
         questionCount: countForRun,
         typeCounts: countsByTypeForRun,
         imageAnswerMode,
+        listenMode,
       });
 
       if (generated.length === 0) {
@@ -520,7 +643,15 @@ export default function QuizStage({
 
       commitLaunchedQuestions(generated, false);
     },
-    [isLaunchingQuiz, enabledTypes, allVocabs, imageAnswerMode, sfxEnabled, commitLaunchedQuestions]
+    [
+      isLaunchingQuiz,
+      enabledTypes,
+      allVocabs,
+      imageAnswerMode,
+      listenMode,
+      sfxEnabled,
+      commitLaunchedQuestions,
+    ]
   );
 
   // Chấm điểm ngay từng câu (Instant Grading)
@@ -537,6 +668,9 @@ export default function QuizStage({
         isCorrect,
         usedHint: hintLevel > 0,
       };
+
+      clearAudioLoopTimer();
+      setSentenceCheckResult(null);
 
       setAnswers((prev) => {
         const next = [...prev];
@@ -556,7 +690,15 @@ export default function QuizStage({
         setCurrentStreak(0);
       }
     },
-    [currentQuestion, isCurrentAnswered, currentIndex, hintLevel, sfxEnabled, currentStreak]
+    [
+      currentQuestion,
+      isCurrentAnswered,
+      currentIndex,
+      hintLevel,
+      sfxEnabled,
+      currentStreak,
+      clearAudioLoopTimer,
+    ]
   );
 
   const handleSelectOption = useCallback(
@@ -578,9 +720,29 @@ export default function QuizStage({
       if (!trimmed) return;
       const expectedTarget = currentQuestion.acceptedAnswers || currentQuestion.correctAnswer;
       const isCorrect = checkTypingAnswer(trimmed, expectedTarget);
+
+      // Riêng câu dài (nghe chép câu ví dụ): nếu còn từ sai, tô xanh/đỏ trực tiếp từng từ ngay trong ô nhập và cho sửa + kiểm tra nhiều lần
+      if (currentQuestion.subType === 'listen_sentence' && !isCorrect) {
+        const diff = compareSentenceDictation(trimmed, currentQuestion.correctAnswer);
+        const userWordStatuses = diff.items
+          .filter((it) => it.status !== 'missing')
+          .map((it) => ({
+            norm: normalizeAnswerForCompare(it.text),
+            status: it.status,
+          }));
+        if (sfxEnabled) playWrongSound();
+        setSentenceCheckResult((prev) => ({
+          ...diff,
+          userWordStatuses,
+          attemptCount: (prev?.attemptCount || 0) + 1,
+        }));
+        inputRef.current?.focus();
+        return;
+      }
+
       recordAnswer(trimmed, isCorrect);
     },
-    [currentQuestion, isCurrentAnswered, typingInput, recordAnswer]
+    [currentQuestion, isCurrentAnswered, typingInput, sfxEnabled, recordAnswer]
   );
 
   // Làm lại chỉ các câu sai, đồng thời lưu lại phiên gốc để sau khi xong vẫn xem đủ toàn bộ các câu (vd: 7 câu đúng cũ + 3 câu làm lại = 10 câu)
@@ -610,6 +772,12 @@ export default function QuizStage({
           questionCount: 1,
           typeCounts: { [q.type]: 1 },
           imageAnswerMode,
+          listenMode:
+            q.type === 'listen_type'
+              ? q.subType === 'listen_sentence'
+                ? 'sentence'
+                : 'word'
+              : listenMode,
         });
         if (freshlyBuilt.length > 0) {
           rebuilt = freshlyBuilt[0];
@@ -652,6 +820,7 @@ export default function QuizStage({
     allVocabs,
     validSourceWords,
     imageAnswerMode,
+    listenMode,
     elapsedSeconds,
     bestStreak,
     sfxEnabled,
@@ -659,6 +828,8 @@ export default function QuizStage({
 
   const handleNextQuestion = useCallback(() => {
     if (!isCurrentAnswered) return;
+    clearAudioLoopTimer();
+    setSentenceCheckResult(null);
     if (currentIndex + 1 < questions.length) {
       setCurrentIndex((prev) => prev + 1);
       setTypingInput('');
@@ -703,7 +874,16 @@ export default function QuizStage({
       }
       setPhase('review');
     }
-  }, [isCurrentAnswered, currentIndex, questions, answers, retrySessionBase, sfxEnabled, elapsedSeconds]);
+  }, [
+    isCurrentAnswered,
+    currentIndex,
+    questions,
+    answers,
+    retrySessionBase,
+    sfxEnabled,
+    elapsedSeconds,
+    clearAudioLoopTimer,
+  ]);
 
   const handleRevealHint = () => {
     if (!currentQuestion || isCurrentAnswered) return;
@@ -741,7 +921,12 @@ export default function QuizStage({
 
       if (!isTypingField && (e.key === 'r' || e.key === 'R')) {
         e.preventDefault();
-        speakWord(currentQuestion.word, currentQuestion.audioUrl, false);
+        speakWord(
+          currentQuestion.speakText || currentQuestion.word,
+          currentQuestion.audioUrl,
+          null,
+          currentQuestion.type === 'listen_type'
+        );
         return;
       }
 
@@ -826,7 +1011,8 @@ export default function QuizStage({
     const maxCustomAllowed = Math.min(
       MAX_QUIZ_QUESTIONS,
       activeTargetTypes.reduce(
-        (sum, id) => sum + getMaxCountForQuizType(id, capabilities.counts[id] || 0),
+        (sum, id) =>
+          sum + getMaxCountForQuizType(id, effectiveCapabilityCounts[id] || 0, listenModeOptions),
         0
       )
     );
@@ -1017,8 +1203,9 @@ export default function QuizStage({
                           distributeQuestionCounts(
                             target,
                             defaultEnabledTypes,
-                            capabilities.counts,
-                            capabilities.totalWords
+                            effectiveCapabilityCounts,
+                            capabilities.totalWords,
+                            listenModeOptions
                           )
                         );
                       }}
@@ -1030,13 +1217,21 @@ export default function QuizStage({
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     {QUIZ_TYPE_DEFINITIONS.map((def) => {
-                      const eligibleCount = capabilities.counts[def.id] || 0;
-                      const typeMax = getMaxCountForQuizType(def.id, eligibleCount);
-                      const isStrictCap = STRICT_CAP_QUIZ_TYPES.has(def.id);
+                      const eligibleCount = effectiveCapabilityCounts[def.id] || 0;
+                      const typeMax = getMaxCountForQuizType(
+                        def.id,
+                        eligibleCount,
+                        listenModeOptions
+                      );
+                      const isStrictCap =
+                        STRICT_CAP_QUIZ_TYPES.has(def.id) ||
+                        (def.id === 'listen_type' && listenMode === 'sentence');
                       const isDisabled = typeMax === 0;
                       const currentTypeCount = sanitizedTypeCounts[def.id] || 0;
                       const isChecked = !isDisabled && enabledTypes.includes(def.id);
                       const isImageCard = def.id === 'image_quiz';
+                      const isListenCard = def.id === 'listen_type';
+                      const hasListenSentences = (capabilities.listenSentenceCount || 0) > 0;
 
                       return (
                         <div
@@ -1108,8 +1303,41 @@ export default function QuizStage({
                               onClick={(e) => e.stopPropagation()}
                               className="pt-2.5 border-t border-slate-100 flex items-center justify-between gap-2 flex-wrap"
                             >
-                              {/* Tuỳ chọn kiểu trả lời gọn ngay trên thẻ Hình ảnh */}
-                              {isImageCard ? (
+                              {/* Tuỳ chọn kiểu câu hỏi gọn ngay trên thẻ Nghe & Hình ảnh */}
+                              {isListenCard ? (
+                                <div className="flex items-center gap-1 flex-wrap">
+                                  {[
+                                    { id: 'mix', label: 'Trộn' },
+                                    { id: 'word', label: 'Chỉ từ' },
+                                    { id: 'sentence', label: 'Chỉ câu' },
+                                  ].map((modeOpt) => {
+                                    const modeDisabled =
+                                      !isChecked || (modeOpt.id === 'sentence' && !hasListenSentences);
+                                    return (
+                                      <button
+                                        key={modeOpt.id}
+                                        type="button"
+                                        disabled={modeDisabled}
+                                        onClick={() => setListenMode(modeOpt.id)}
+                                        title={
+                                          modeOpt.id === 'sentence' && !hasListenSentences
+                                            ? 'Bộ từ này chưa có câu ví dụ tiếng Anh'
+                                            : modeOpt.id === 'sentence'
+                                            ? `Nghe câu ví dụ tiếng Anh (tối đa ${capabilities.listenSentenceCount} câu)`
+                                            : undefined
+                                        }
+                                        className={`px-2 py-1 rounded-lg text-[10.5px] font-bold transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                                          listenMode === modeOpt.id && isChecked
+                                            ? 'bg-[#0F1A34] text-white'
+                                            : 'bg-slate-100 text-slate-600 hover:bg-slate-200 hover:text-slate-900'
+                                        }`}
+                                      >
+                                        {modeOpt.label}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              ) : isImageCard ? (
                                 <div className="flex items-center gap-1 flex-wrap">
                                   {[
                                     { id: 'mix', label: 'Trộn' },
@@ -1429,8 +1657,9 @@ export default function QuizStage({
                             distributeQuestionCounts(
                               Math.min(10, Math.max(1, validSourceWords.length)),
                               defaultEnabledTypes,
-                              capabilities.counts,
-                              capabilities.totalWords
+                              effectiveCapabilityCounts,
+                              capabilities.totalWords,
+                              listenModeOptions
                             )
                           );
                           setSetupError('');
@@ -1586,8 +1815,8 @@ export default function QuizStage({
                       <div className="flex items-center gap-1.5 shrink-0 self-end sm:self-center">
                         <button
                           type="button"
-                          onPointerEnter={() => preloadVoice(q.word)}
-                          onClick={() => speakWord(q.word, q.audioUrl, false)}
+                          onPointerEnter={() => preloadVoice(q.speakText || q.word)}
+                          onClick={() => speakWord(q.speakText || q.word, q.audioUrl, 1)}
                           className="w-8 h-8 rounded-lg bg-white border border-slate-200 hover:border-slate-400 text-slate-600 hover:text-slate-900 flex items-center justify-center transition-colors cursor-pointer"
                           title="Nghe phát âm"
                         >
@@ -1715,7 +1944,12 @@ export default function QuizStage({
                 )}
                 <span>{typeBadge.label}</span>
               </span>
-              {currentQuestion.posBadge && (
+              {currentQuestion.type === 'listen_type' && currentQuestion.subType === 'listen_sentence' && (
+                <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
+                  Câu ví dụ
+                </span>
+              )}
+              {currentQuestion.posBadge && currentQuestion.subType !== 'listen_sentence' && (
                 <span
                   className={`inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-bold ${currentQuestion.posBadge.colorClass}`}
                 >
@@ -1737,12 +1971,19 @@ export default function QuizStage({
               {currentQuestion.promptLabel}
             </p>
 
-            {/* DẠNG 1: NGHE VOICE */}
+            {/* DẠNG 1: NGHE VOICE (Từ vựng hoặc Câu ví dụ) */}
             {currentQuestion.type === 'listen_type' && (
               <div className="flex flex-col items-center gap-3.5 my-2">
                 <button
                   type="button"
-                  onClick={() => speakWord(currentQuestion.word, currentQuestion.audioUrl)}
+                  onClick={() =>
+                    speakWord(
+                      currentQuestion.speakText || currentQuestion.word,
+                      currentQuestion.audioUrl,
+                      null,
+                      true
+                    )
+                  }
                   className={`w-20 h-20 rounded-full flex items-center justify-center transition-all cursor-pointer shadow-md active:scale-95 ${
                     isSpeaking
                       ? 'bg-crimson-primary text-white ring-4 ring-crimson-primary/25'
@@ -1754,14 +1995,53 @@ export default function QuizStage({
                   <SoundWaveBars active={isSpeaking} />
                 </button>
 
-                {/* Bộ chọn tốc độ phát âm đặt căn giữa ngay dưới nút tròn */}
+                {/* Nút lặp lại MP3 bên trái biểu tượng tốc độ + Bộ chọn tốc độ phát âm căn giữa dưới nút tròn */}
                 <div
                   role="group"
-                  aria-label="Chọn tốc độ phát âm"
+                  aria-label="Lặp lại và chọn tốc độ phát âm"
                   className="inline-flex items-center gap-1 p-1 rounded-xl bg-slate-100 border border-slate-200/80"
                 >
+                  <button
+                    type="button"
+                    aria-pressed={isAudioLooping}
+                    onClick={() => {
+                      const nextLoop = !isAudioLooping;
+                      isAudioLoopingRef.current = nextLoop;
+                      setIsAudioLooping(nextLoop);
+                      if (nextLoop) {
+                        if (!isSpeaking) {
+                          speakWord(
+                            currentQuestion.speakText || currentQuestion.word,
+                            currentQuestion.audioUrl,
+                            null,
+                            true
+                          );
+                        }
+                      } else {
+                        clearAudioLoopTimer();
+                      }
+                    }}
+                    className={`h-7 px-2 rounded-lg inline-flex items-center justify-center transition-all cursor-pointer ${
+                      isAudioLooping
+                        ? 'bg-[#0F1A34] text-amber-300 shadow-2xs'
+                        : 'text-slate-500 hover:text-slate-900 hover:bg-white/80'
+                    }`}
+                    title={
+                      isAudioLooping
+                        ? 'Đang lặp lại liên tục — bấm để tắt'
+                        : 'Bật lặp lại phát âm liên tục'
+                    }
+                    aria-label={isAudioLooping ? 'Tắt lặp lại phát âm' : 'Bật lặp lại phát âm'}
+                  >
+                    <span className="material-symbols-outlined text-[16px]">
+                      {isAudioLooping ? 'repeat_on' : 'repeat'}
+                    </span>
+                  </button>
+
+                  <span className="w-px h-4 bg-slate-300/80 mx-0.5 select-none" aria-hidden="true" />
+
                   <span
-                    className="material-symbols-outlined text-[15px] text-slate-400 pl-1.5 pr-0.5 select-none"
+                    className="material-symbols-outlined text-[15px] text-slate-400 pl-1 pr-0.5 select-none"
                     aria-hidden="true"
                   >
                     speed
@@ -1774,7 +2054,13 @@ export default function QuizStage({
                         type="button"
                         onClick={() => {
                           setPlaybackSpeed(speed);
-                          speakWord(currentQuestion.word, currentQuestion.audioUrl, speed);
+                          playbackSpeedRef.current = speed;
+                          speakWord(
+                            currentQuestion.speakText || currentQuestion.word,
+                            currentQuestion.audioUrl,
+                            speed,
+                            true
+                          );
                         }}
                         className={`h-7 px-2.5 rounded-lg text-[11px] font-bold tabular-nums transition-all cursor-pointer ${
                           active
@@ -1789,15 +2075,21 @@ export default function QuizStage({
                   })}
                 </div>
 
-                <div className="flex items-center gap-2 text-xs text-slate-500">
+                <div className="flex items-center justify-center gap-2 flex-wrap text-xs text-slate-500 max-w-xl">
                   <span className="tabular-nums font-semibold">
-                    {currentQuestion.correctAnswer.replace(/\s+/g, '').length} chữ cái
-                    {currentQuestion.correctAnswer.includes(' ')
-                      ? ` · ${currentQuestion.correctAnswer.trim().split(/\s+/).length} từ`
-                      : ''}
+                    {currentQuestion.subType === 'listen_sentence' ? (
+                      `${currentQuestion.correctAnswer.trim().split(/\s+/).length} từ`
+                    ) : (
+                      <>
+                        {currentQuestion.correctAnswer.replace(/\s+/g, '').length} chữ cái
+                        {currentQuestion.correctAnswer.includes(' ')
+                          ? ` · ${currentQuestion.correctAnswer.trim().split(/\s+/).length} từ`
+                          : ''}
+                      </>
+                    )}
                   </span>
                   {hintPreview && (
-                    <span className="px-2.5 py-0.5 rounded-lg bg-amber-50 border border-amber-200 font-mono font-bold text-amber-900 tracking-wider">
+                    <span className="px-2.5 py-0.5 rounded-lg bg-amber-50 border border-amber-200 font-mono font-bold text-amber-900 tracking-wider break-words">
                       {hintPreview}
                     </span>
                   )}
@@ -1980,60 +2272,166 @@ export default function QuizStage({
             </div>
           ) : (
             <form onSubmit={handleSubmitTyping} className="flex flex-col gap-3">
-              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
-                <input
-                  ref={inputRef}
-                  type="text"
-                  value={typingInput}
-                  disabled={isCurrentAnswered}
-                  onChange={(e) => setTypingInput(e.target.value)}
-                  placeholder="Nhập từ tiếng Anh chính xác rồi nhấn Enter..."
-                  autoComplete="off"
-                  spellCheck="false"
-                  className={`flex-1 h-12 px-4 rounded-2xl text-base font-bold border-2 outline-none transition-all ${
-                    isCurrentAnswered
-                      ? currentAnswerRecord.isCorrect
-                        ? 'bg-emerald-50 border-emerald-500 text-emerald-950'
-                        : 'bg-rose-50 border-rose-500 text-rose-950'
-                      : 'bg-slate-50 focus:bg-white border-slate-200 focus:border-slate-900 text-slate-950 placeholder:text-slate-400 placeholder:font-medium'
-                  }`}
-                />
+              {(() => {
+                const showInlineSentenceHighlight =
+                  !isCurrentAnswered &&
+                  currentQuestion.subType === 'listen_sentence' &&
+                  Boolean(sentenceCheckResult?.userWordStatuses?.length) &&
+                  Boolean(typingInput);
 
-                {!isCurrentAnswered && (
-                  <button
-                    type="submit"
-                    disabled={!typingInput.trim()}
-                    className="h-12 px-6 rounded-2xl bg-crimson-primary hover:bg-crimson-dark disabled:bg-slate-200 disabled:text-slate-400 text-white text-sm font-bold transition-all cursor-pointer disabled:cursor-not-allowed shrink-0"
-                  >
-                    Kiểm tra
-                  </button>
-                )}
-              </div>
+                let inlineSegments = null;
+                if (showInlineSentenceHighlight) {
+                  const statuses = sentenceCheckResult.userWordStatuses;
+                  let sIdx = 0;
+                  inlineSegments = typingInput.split(/(\s+)/).map((seg, segIdx) => {
+                    if (!seg || /^\s+$/.test(seg)) {
+                      return <span key={`ws-${segIdx}`}>{seg}</span>;
+                    }
+                    const norm = normalizeAnswerForCompare(seg);
+                    let matchedStatus = null;
+                    if (norm) {
+                      const lookaheadEnd = Math.min(statuses.length, sIdx + 4);
+                      for (let k = sIdx; k < lookaheadEnd; k += 1) {
+                        if (statuses[k].norm === norm) {
+                          matchedStatus = statuses[k].status;
+                          sIdx = k + 1;
+                          break;
+                        }
+                      }
+                    }
+                    const colorCls =
+                      matchedStatus === 'correct'
+                        ? 'text-emerald-600'
+                        : matchedStatus === 'wrong' || matchedStatus === 'extra'
+                        ? 'text-rose-600 underline decoration-wavy decoration-rose-400 underline-offset-4'
+                        : 'text-slate-950';
+                    return (
+                      <span key={`wd-${segIdx}`} className={colorCls}>
+                        {seg}
+                      </span>
+                    );
+                  });
+                }
+
+                const syncMirrorScroll = (el) => {
+                  if (inputMirrorRef.current && el) {
+                    inputMirrorRef.current.scrollLeft = el.scrollLeft;
+                  }
+                };
+
+                return (
+                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+                    <div
+                      className={`relative flex-1 h-12 rounded-2xl border-2 overflow-hidden transition-all ${
+                        isCurrentAnswered
+                          ? currentAnswerRecord.isCorrect
+                            ? 'bg-emerald-50 border-emerald-500'
+                            : 'bg-rose-50 border-rose-500'
+                          : showInlineSentenceHighlight
+                          ? 'bg-white border-slate-900'
+                          : 'bg-slate-50 focus-within:bg-white border-slate-200 focus-within:border-slate-900'
+                      }`}
+                    >
+                      {showInlineSentenceHighlight && (
+                        <div
+                          ref={inputMirrorRef}
+                          aria-hidden="true"
+                          className="pointer-events-none absolute inset-0 px-4 flex items-center whitespace-pre overflow-hidden text-base font-bold select-none"
+                        >
+                          {inlineSegments}
+                        </div>
+                      )}
+
+                      <input
+                        ref={inputRef}
+                        type="text"
+                        value={typingInput}
+                        disabled={isCurrentAnswered}
+                        onChange={(e) => {
+                          setTypingInput(e.target.value);
+                          syncMirrorScroll(e.target);
+                        }}
+                        onScroll={(e) => syncMirrorScroll(e.target)}
+                        onKeyUp={(e) => syncMirrorScroll(e.target)}
+                        onClick={(e) => syncMirrorScroll(e.target)}
+                        placeholder={
+                          currentQuestion.subType === 'listen_sentence'
+                            ? 'Nghe câu ví dụ và nhập lại bằng tiếng Anh rồi nhấn Enter...'
+                            : 'Nhập từ tiếng Anh chính xác rồi nhấn Enter...'
+                        }
+                        autoComplete="off"
+                        spellCheck="false"
+                        className={`relative z-10 w-full h-full px-4 bg-transparent text-base font-bold outline-none ${
+                          showInlineSentenceHighlight
+                            ? 'text-transparent caret-slate-900 selection:bg-sky-200/50'
+                            : isCurrentAnswered
+                            ? currentAnswerRecord.isCorrect
+                              ? 'text-emerald-950'
+                              : 'text-rose-950'
+                            : 'text-slate-950 placeholder:text-slate-400 placeholder:font-medium'
+                        }`}
+                      />
+                    </div>
+
+                    {!isCurrentAnswered && (
+                      <button
+                        type="submit"
+                        disabled={!typingInput.trim()}
+                        className="h-12 px-6 rounded-2xl bg-crimson-primary hover:bg-crimson-dark disabled:bg-slate-200 disabled:text-slate-400 text-white text-sm font-bold transition-all cursor-pointer disabled:cursor-not-allowed shrink-0"
+                      >
+                        {currentQuestion.subType === 'listen_sentence' && sentenceCheckResult
+                          ? 'Kiểm tra lại'
+                          : 'Kiểm tra'}
+                      </button>
+                    )}
+                  </div>
+                );
+              })()}
 
               {!isCurrentAnswered && (
                 <div className="flex items-center justify-between gap-2 flex-wrap">
-                  <button
-                    type="button"
-                    onClick={handleRevealHint}
-                    disabled={hintLevel >= 2}
-                    className="text-xs font-semibold text-slate-500 hover:text-slate-900 disabled:opacity-45 inline-flex items-center gap-1 transition-colors cursor-pointer disabled:cursor-not-allowed"
-                  >
-                    <span className="material-symbols-outlined text-[15px]">lightbulb</span>
-                    <span>
-                      {hintLevel === 0
-                        ? 'Gợi ý chữ cái đầu'
-                        : hintLevel === 1
-                        ? 'Hiện thêm gợi ý'
-                        : 'Đã hiện tối đa gợi ý'}
-                    </span>
-                  </button>
+                  <div className="flex items-center gap-3 flex-wrap">
+                    <button
+                      type="button"
+                      onClick={handleRevealHint}
+                      disabled={hintLevel >= 2}
+                      className="text-xs font-semibold text-slate-500 hover:text-slate-900 disabled:opacity-45 inline-flex items-center gap-1 transition-colors cursor-pointer disabled:cursor-not-allowed"
+                    >
+                      <span className="material-symbols-outlined text-[15px]">lightbulb</span>
+                      <span>
+                        {hintLevel === 0
+                          ? 'Gợi ý chữ cái đầu'
+                          : hintLevel === 1
+                          ? 'Hiện thêm gợi ý'
+                          : 'Đã hiện tối đa gợi ý'}
+                      </span>
+                    </button>
+
+                    {currentQuestion.subType === 'listen_sentence' && sentenceCheckResult && (
+                      <span className="text-xs font-semibold text-rose-600 tabular-nums">
+                        Đúng {sentenceCheckResult.matchedCount}/{sentenceCheckResult.totalExpected} từ
+                        {sentenceCheckResult.missingCount > 0
+                          ? ` · thiếu ${sentenceCheckResult.missingCount} từ`
+                          : ''}
+                      </span>
+                    )}
+                  </div>
 
                   <button
                     type="button"
-                    onClick={() => recordAnswer('(Bỏ qua)', false)}
+                    onClick={() =>
+                      recordAnswer(
+                        currentQuestion.subType === 'listen_sentence' && typingInput.trim()
+                          ? typingInput.trim()
+                          : '(Bỏ qua)',
+                        false
+                      )
+                    }
                     className="text-xs font-semibold text-slate-400 hover:text-rose-600 transition-colors cursor-pointer"
                   >
-                    Không nhớ, xem đáp án
+                    {currentQuestion.subType === 'listen_sentence' && sentenceCheckResult
+                      ? 'Chấp nhận & xem đáp án'
+                      : 'Không nhớ, xem đáp án'}
                   </button>
                 </div>
               )}

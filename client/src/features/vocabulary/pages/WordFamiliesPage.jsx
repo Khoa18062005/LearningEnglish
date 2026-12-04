@@ -445,7 +445,7 @@ export default function WordFamiliesPage({
                 >
                   {/* Trái: Nút gốc đại diện */}
                   <div className="flex items-center gap-3 shrink-0 lg:min-w-[230px]">
-                    <div className="w-10 h-10 rounded-xl bg-surface-crimson-subtle text-crimson-primary border border-border-crimson-tint/70 flex items-center justify-center shrink-0">
+                    <div className="w-10 h-10 rounded-xl bg-slate-50 text-slate-600 border border-slate-200/80 flex items-center justify-center shrink-0">
                       <span className="material-symbols-outlined text-[20px]">home</span>
                     </div>
                     <div className="flex flex-col min-w-0">
@@ -562,7 +562,7 @@ export default function WordFamiliesPage({
               visibleSuggestions.length > 0 ? 'py-12' : 'py-20'
             } flex flex-col items-center justify-center text-center bg-white rounded-2xl border border-slate-200/80 shadow-2xs px-6`}
           >
-            <div className="w-12 h-12 rounded-2xl bg-surface-crimson-subtle border border-border-crimson-tint/70 flex items-center justify-center text-crimson-primary mb-3">
+            <div className="w-12 h-12 rounded-xl bg-slate-100 flex items-center justify-center text-slate-500 mb-3">
               <span className="material-symbols-outlined text-[26px]">
                 {searchTerm.trim() ? 'search_off' : 'home'}
               </span>
@@ -708,10 +708,10 @@ function WordFamilyCard({ family, onSelectVocab, onEditVocab, onSaveFamily, onDe
       <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-100">
         <div className="flex items-center gap-2.5 overflow-hidden flex-1 min-w-0">
           <div
-            className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 border ${
+            className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 border transition-colors ${
               isEditing
-                ? 'bg-emerald-50 text-emerald-600 border-emerald-200/80'
-                : 'bg-surface-crimson-subtle text-crimson-primary border-border-crimson-tint/60'
+                ? 'bg-emerald-600 text-white border-emerald-600'
+                : 'bg-slate-50 text-slate-600 border-slate-200/80 group-hover:text-crimson-primary'
             }`}
           >
             <span className="material-symbols-outlined text-[18px]">home</span>

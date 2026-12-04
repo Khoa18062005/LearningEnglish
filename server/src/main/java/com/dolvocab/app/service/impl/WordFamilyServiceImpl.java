@@ -14,6 +14,7 @@ import com.dolvocab.app.utils.ObjectIdValidator;
 import lombok.RequiredArgsConstructor;
 import org.bson.types.ObjectId;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.data.mongodb.core.FindAndModifyOptions;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.data.mongodb.core.query.Query;
@@ -21,6 +22,7 @@ import org.springframework.data.mongodb.core.query.Update;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -80,22 +82,18 @@ public class WordFamilyServiceImpl implements WordFamilyService {
 
         String trimmed = rootWord.trim();
         String lower = trimmed.toLowerCase();
-        return wordFamilyRepository.findByRootWordLowerAndUserId(lower, user.getId())
-                .orElseGet(() -> {
-                    try {
-                        return wordFamilyRepository.save(
-                                WordFamily.builder()
-                                        .userId(user.getId())
-                                        .rootWord(trimmed)
-                                        .rootWordLower(lower)
-                                        .description(description)
-                                        .build()
-                        );
-                    } catch (DuplicateKeyException e) {
-                        return wordFamilyRepository.findByRootWordLowerAndUserId(lower, user.getId())
-                                .orElseThrow(() -> new ConflictException("Gia đình từ '" + trimmed + "' đã tồn tại."));
-                    }
-                });
+        // Upsert nguyên tử: không ném DuplicateKeyException (lỗi này sẽ hủy luôn transaction MongoDB của caller)
+        Query query = Query.query(Criteria.where("userId").is(new ObjectId(user.getId()))
+                .and("rootWordLower").is(lower));
+        Update update = new Update()
+                .setOnInsert("rootWord", trimmed)
+                .setOnInsert("memberOrder", new ArrayList<ObjectId>())
+                .setOnInsert("createdAt", LocalDateTime.now());
+        if (description != null) {
+            update.setOnInsert("description", description);
+        }
+        return mongoTemplate.findAndModify(query, update,
+                FindAndModifyOptions.options().upsert(true).returnNew(true), WordFamily.class);
     }
 
     @Override

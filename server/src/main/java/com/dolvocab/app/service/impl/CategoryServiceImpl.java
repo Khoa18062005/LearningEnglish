@@ -15,6 +15,7 @@ import com.dolvocab.app.utils.ObjectIdValidator;
 import lombok.RequiredArgsConstructor;
 import org.bson.types.ObjectId;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.data.mongodb.core.FindAndModifyOptions;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.data.mongodb.core.query.Query;
@@ -22,6 +23,7 @@ import org.springframework.data.mongodb.core.query.Update;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -50,6 +52,7 @@ public class CategoryServiceImpl implements CategoryService {
                     .id(cat.getId())
                     .name(cat.getName())
                     .colorCode(cat.getColorCode() != null ? cat.getColorCode() : "#E31E24")
+                    .icon(cat.getIcon() != null && !cat.getIcon().isBlank() ? cat.getIcon() : "label")
                     .description(cat.getDescription())
                     .count(count)
                     .build());
@@ -72,16 +75,22 @@ public class CategoryServiceImpl implements CategoryService {
                     .id(existing.getId())
                     .name(existing.getName())
                     .colorCode(existing.getColorCode())
+                    .icon(existing.getIcon() != null && !existing.getIcon().isBlank() ? existing.getIcon() : "label")
                     .description(existing.getDescription())
                     .count(countMap.getOrDefault(existing.getId(), 0L))
                     .build();
         }
+
+        String resolvedIcon = (request.getIcon() != null && !request.getIcon().trim().isEmpty())
+                ? request.getIcon().trim()
+                : "label";
 
         Category category = Category.builder()
                 .userId(currentUser.getId())
                 .name(trimmedName)
                 .nameLower(nameLower)
                 .colorCode(request.getColorCode() != null ? request.getColorCode() : "#E31E24")
+                .icon(resolvedIcon)
                 .description(request.getDescription())
                 .build();
 
@@ -89,21 +98,14 @@ public class CategoryServiceImpl implements CategoryService {
         try {
             saved = categoryRepository.save(category);
         } catch (DuplicateKeyException e) {
-            Category existing = categoryRepository.findByNameLowerAndUserId(nameLower, currentUser.getId())
-                    .orElseThrow(() -> new ConflictException("Tên danh mục '" + trimmedName + "' đã tồn tại!"));
-            Map<String, Long> countMap = vocabularyRepository.countVocabulariesGroupedByCategoryIds(currentUser.getId());
-            return CategoryResponse.builder()
-                    .id(existing.getId())
-                    .name(existing.getName())
-                    .colorCode(existing.getColorCode())
-                    .description(existing.getDescription())
-                    .count(countMap.getOrDefault(existing.getId(), 0L))
-                    .build();
+            // Trong transaction MongoDB, lỗi trùng khóa đã hủy transaction nên không đọc lại được; trả 409
+            throw new ConflictException("Tên danh mục '" + trimmedName + "' đã tồn tại!");
         }
         return CategoryResponse.builder()
                 .id(saved.getId())
                 .name(saved.getName())
                 .colorCode(saved.getColorCode())
+                .icon(saved.getIcon() != null && !saved.getIcon().isBlank() ? saved.getIcon() : "label")
                 .description(saved.getDescription())
                 .count(0)
                 .build();
@@ -124,6 +126,7 @@ public class CategoryServiceImpl implements CategoryService {
                 .id(category.getId())
                 .name(category.getName())
                 .colorCode(category.getColorCode() != null ? category.getColorCode() : "#E31E24")
+                .icon(category.getIcon() != null && !category.getIcon().isBlank() ? category.getIcon() : "label")
                 .description(category.getDescription())
                 .count(count)
                 .build();
@@ -149,6 +152,9 @@ public class CategoryServiceImpl implements CategoryService {
         if (request.getColorCode() != null && !request.getColorCode().trim().isEmpty()) {
             category.setColorCode(request.getColorCode().trim());
         }
+        if (request.getIcon() != null && !request.getIcon().trim().isEmpty()) {
+            category.setIcon(request.getIcon().trim());
+        }
         category.setDescription(request.getDescription());
 
         Category saved;
@@ -163,6 +169,7 @@ public class CategoryServiceImpl implements CategoryService {
                 .id(saved.getId())
                 .name(saved.getName())
                 .colorCode(saved.getColorCode())
+                .icon(saved.getIcon() != null && !saved.getIcon().isBlank() ? saved.getIcon() : "label")
                 .description(saved.getDescription())
                 .count(countMap.getOrDefault(saved.getId(), 0L))
                 .build();
@@ -190,21 +197,15 @@ public class CategoryServiceImpl implements CategoryService {
     public Category getOrCreateCategory(String name, User user) {
         String trimmedName = name.trim();
         String nameLower = trimmedName.toLowerCase();
-        return categoryRepository.findByNameLowerAndUserId(nameLower, user.getId())
-                .orElseGet(() -> {
-                    try {
-                        return categoryRepository.save(
-                                Category.builder()
-                                        .userId(user.getId())
-                                        .name(trimmedName)
-                                        .nameLower(nameLower)
-                                        .colorCode("#E31E24")
-                                        .build()
-                        );
-                    } catch (DuplicateKeyException e) {
-                        return categoryRepository.findByNameLowerAndUserId(nameLower, user.getId())
-                                .orElseThrow(() -> new ConflictException("Danh mục '" + trimmedName + "' đã tồn tại."));
-                    }
-                });
+        // Upsert nguyên tử: không ném DuplicateKeyException (lỗi này sẽ hủy luôn transaction MongoDB của caller)
+        Query query = Query.query(Criteria.where("userId").is(new ObjectId(user.getId()))
+                .and("nameLower").is(nameLower));
+        Update update = new Update()
+                .setOnInsert("name", trimmedName)
+                .setOnInsert("colorCode", "#E31E24")
+                .setOnInsert("icon", "label")
+                .setOnInsert("createdAt", LocalDateTime.now());
+        return mongoTemplate.findAndModify(query, update,
+                FindAndModifyOptions.options().upsert(true).returnNew(true), Category.class);
     }
 }

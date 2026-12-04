@@ -96,7 +96,9 @@ export const preloadVoices = (textList = [], limit = 4) => {
   let count = 0;
   for (const item of textList) {
     if (count >= limit) break;
-    const clean = normalizeVoiceText(typeof item === 'string' ? item : item?.word);
+    const clean = normalizeVoiceText(
+      typeof item === 'string' ? item : item?.speakText || item?.word
+    );
     const key = clean.toLowerCase();
     if (!key || seen.has(key)) continue;
     seen.add(key);

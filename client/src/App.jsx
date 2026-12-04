@@ -20,6 +20,9 @@ import {
   loadFlashcardSessionFromStorage,
   clearFlashcardSessionFromStorage,
 } from './features/vocabulary/utils/flashcardStorage';
+import {
+  loadVocabDraft,
+} from './features/vocabulary/utils/vocabDraftStorage';
 import { speakVocabVoice, preloadVoices, stopVoicePlayback } from './utils/voiceEngine';
 import QuizStage from './features/quiz/components/QuizStage';
 import QuizPortalOverlay from './features/quiz/components/QuizPortalOverlay';
@@ -490,16 +493,44 @@ export default function App() {
     setQuizSession(null);
   }, []);
 
-  // Modal state
-  const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  // Modal state — tự khôi phục mở lại modal nếu người dùng lỡ F5 khi đang điền dở
+  const initialDraftToRestore = React.useMemo(() => {
+    const authViews = new Set(['home', 'login', 'register', 'forgot-password', 'verify-otp']);
+    if (authViews.has(initialNav.view)) return null;
+    if (loadQuizSessionFromStorage() || loadFlashcardSessionFromStorage()) return null;
+    const saved = loadVocabDraft();
+    if (!saved || !saved.wasOpen) return null;
+    return saved;
+  }, []);
+
+  const [isAddModalOpen, setIsAddModalOpen] = useState(
+    () => Boolean(initialDraftToRestore && initialDraftToRestore.mode === 'create')
+  );
   const [editingVocab, setEditingVocab] = useState(null);
+  const pendingEditDraftIdRef = useRef(
+    initialDraftToRestore && initialDraftToRestore.mode === 'edit' ? initialDraftToRestore.editId : null
+  );
+
+  // Nếu lỡ F5 khi đang chỉnh sửa 1 từ có sẵn -> tự mở lại modal khi dữ liệu từ vựng đã tải xong
+  useEffect(() => {
+    const pendingId = pendingEditDraftIdRef.current;
+    if (!pendingId || !Array.isArray(vocabList) || vocabList.length === 0) return;
+    const found = vocabList.find((v) => v && String(v.id) === String(pendingId));
+    if (found) {
+      pendingEditDraftIdRef.current = null;
+      setEditingVocab(found);
+      setIsAddModalOpen(true);
+    }
+  }, [vocabList]);
 
   const handleOpenAddModal = () => {
+    pendingEditDraftIdRef.current = null;
     setEditingVocab(null);
     setIsAddModalOpen(true);
   };
 
   const handleEditVocab = (vocab) => {
+    pendingEditDraftIdRef.current = null;
     setEditingVocab(vocab);
     setIsAddModalOpen(true);
   };
@@ -777,6 +808,15 @@ export default function App() {
     loadBackendData();
   }, [loadBackendData]);
 
+  // Tự đồng bộ lại kết nối & dữ liệu backend khi mạng có trở lại sau lúc mất internet
+  useEffect(() => {
+    const handleOnline = () => {
+      loadBackendData();
+    };
+    window.addEventListener('online', handleOnline);
+    return () => window.removeEventListener('online', handleOnline);
+  }, [loadBackendData]);
+
   // Kiểm tra phiên đăng nhập hiện tại từ JWT token
   useEffect(() => {
     const checkAuthSession = async () => {
@@ -801,6 +841,11 @@ export default function App() {
             setNoteFolders([]);
             setCategories([]);
             setWordFamilies([]);
+            // Xóa phiên quiz/flashcard đang lưu để người đăng nhập sau không thấy dữ liệu của tài khoản cũ
+            clearQuizSessionFromStorage();
+            setQuizSession(null);
+            clearFlashcardSessionFromStorage();
+            setFlashcardSession(null);
           } else {
             console.warn('Không thể kết nối máy chủ để xác thực phiên (giữ nguyên trạng thái cục bộ):', err?.message);
           }
@@ -1360,10 +1405,20 @@ export default function App() {
 
     // Một từ chỉ có một thẻ: thêm mới không bao giờ ghi đè thẻ có sẵn (modal đã chặn từ trùng)
     const targetId = editId || editingVocab?.id;
+    const hasAuthToken = Boolean(localStorage.getItem('access_token'));
+    const shouldSyncBackend = hasAuthToken || isBackendConnected;
+
+    if (shouldSyncBackend && typeof navigator !== 'undefined' && navigator.onLine === false) {
+      return {
+        ok: false,
+        error: 'Đang mất kết nối mạng. Bản nháp vẫn được lưu an toàn trên máy — hãy bấm lưu lại khi có mạng.',
+      };
+    }
 
     try {
-      if (targetId && isBackendConnected) {
+      if (targetId && shouldSyncBackend) {
         const updated = await vocabApi.update(targetId, cleanVocabData);
+        setIsBackendConnected(true);
         const mergedUpdated = safeMergeVocab(cleanVocabData, updated);
         if (companionVocabIdsToGroup.length > 0 && cleanVocabData.rootWord) {
           try {
@@ -1393,11 +1448,12 @@ export default function App() {
         loadBackendData();
         setIsAddModalOpen(false);
         setEditingVocab(null);
-        return;
+        return { ok: true };
       }
 
-      if (isBackendConnected) {
+      if (shouldSyncBackend) {
         const created = await vocabApi.create(cleanVocabData);
+        setIsBackendConnected(true);
         const mergedCreated = safeMergeVocab(cleanVocabData, created);
         if (companionVocabIdsToGroup.length > 0 && cleanVocabData.rootWord) {
           try {
@@ -1444,13 +1500,24 @@ export default function App() {
         loadBackendData();
         setIsAddModalOpen(false);
         setEditingVocab(null);
-        return;
+        return { ok: true };
       }
     } catch (err) {
       console.error('Lỗi khi lưu/cập nhật từ lên Backend:', err);
+      // Tài khoản đang đăng nhập: giữ nguyên form & bản nháp thay vì đóng modal làm mất dữ liệu
+      if (hasAuthToken) {
+        const isNetworkError = !err?.response || err?.code === 'ERR_NETWORK' || err?.message === 'Network Error';
+        const serverMessage = err?.response?.data?.message || err?.response?.data?.error;
+        return {
+          ok: false,
+          error: isNetworkError
+            ? 'Không thể kết nối máy chủ (mất mạng hoặc máy chủ đang khởi động lại). Bản nháp vẫn được giữ nguyên trên máy — hãy thử lưu lại.'
+            : serverMessage || 'Không thể lưu từ vựng lúc này. Bản nháp vẫn được giữ an toàn — vui lòng thử lại.',
+        };
+      }
     }
 
-    // Local fallback (when offline or backend not running)
+    // Local fallback (chỉ dùng cho chế độ khách chưa đăng nhập)
     await syncLinkedCollocations();
     setVocabList((prev) => {
       const exists = prev.some((v) => (targetId && v.id === targetId) || (v.id === vocabData.id));
@@ -1488,6 +1555,7 @@ export default function App() {
 
     setIsAddModalOpen(false);
     setEditingVocab(null);
+    return { ok: true };
   };
 
   const handleDeleteVocab = (id) => {
@@ -2189,7 +2257,16 @@ export default function App() {
       if (targetId && isBackendConnected) {
         const updated = await categoryApi.update(targetId, categoryPayload);
         setCategories((prev) =>
-          prev.map((c) => (c.id === targetId ? { ...c, ...updated } : c))
+          prev.map((c) =>
+            c.id === targetId
+              ? {
+                  ...c,
+                  ...categoryPayload,
+                  ...updated,
+                  icon: updated?.icon || categoryPayload.icon || c.icon || 'label',
+                }
+              : c
+          )
         );
         if (editingCategory && selectedCategory === editingCategory.name) {
           setSelectedCategory(categoryPayload.name);
@@ -2211,10 +2288,14 @@ export default function App() {
 
       if (isBackendConnected) {
         const created = await categoryApi.create(categoryPayload);
-        setCategories((prev) => [...prev, created]);
+        const normalizedCreated = {
+          ...created,
+          icon: created?.icon || categoryPayload.icon || 'label',
+        };
+        setCategories((prev) => [...prev, normalizedCreated]);
         setIsCategoryModalOpen(false);
         setEditingCategory(null);
-        return created;
+        return normalizedCreated;
       }
     } catch (err) {
       console.error('Lỗi khi lưu/cập nhật danh mục lên Backend:', err);
@@ -2245,6 +2326,7 @@ export default function App() {
         id: Date.now(),
         name: categoryPayload.name,
         colorCode: categoryPayload.colorCode || '#E31E24',
+        icon: categoryPayload.icon || 'label',
         description: categoryPayload.description || '',
         count: 0,
       };
