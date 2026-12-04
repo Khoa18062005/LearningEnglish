@@ -21,6 +21,7 @@ import {
   clearVocabDraft,
   formatDraftTime,
 } from '../utils/vocabDraftStorage';
+import { useMobileModalViewportRef, isTouchDevice } from '../../../hooks/useMediaQuery'; // [MOBILE]
 
 // Danh sách ví dụ / ghi chú của một nét nghĩa (exampleList / noteList), tương thích dữ liệu cũ chỉ có example / note.
 // Luôn trả về ít nhất một phần tử để giao diện có một ô nhập.
@@ -55,8 +56,8 @@ const POS_OPTIONS = [
     label: 'Verb (Động từ)',
     shortLabel: 'Verb',
     viLabel: 'Động từ',
-    colorActive: 'bg-crimson-primary text-white border-crimson-primary shadow-sm font-bold',
-    colorInactive: 'bg-white hover:bg-slate-50 text-slate-700 hover:text-slate-900 border-slate-200 hover:border-slate-300 font-semibold',
+    colorActive: 'bg-crimson-primary text-white border-crimson-primary shadow-[0_6px_16px_-4px_rgba(227,30,36,0.45)] font-bold',
+    colorInactive: 'bg-white hover:bg-slate-50/90 text-slate-800 hover:text-slate-950 border-slate-200/90 hover:border-slate-300 shadow-[0_1px_2px_rgba(15,23,42,0.03)] font-semibold',
     badgeColor: 'bg-crimson-primary text-white border-crimson-primary',
     dotColor: 'bg-crimson-primary',
   },
@@ -65,8 +66,8 @@ const POS_OPTIONS = [
     label: 'Noun (Danh từ)',
     shortLabel: 'Noun',
     viLabel: 'Danh từ',
-    colorActive: 'bg-blue-600 text-white border-blue-600 shadow-sm font-bold',
-    colorInactive: 'bg-white hover:bg-slate-50 text-slate-700 hover:text-slate-900 border-slate-200 hover:border-slate-300 font-semibold',
+    colorActive: 'bg-blue-600 text-white border-blue-600 shadow-[0_6px_16px_-4px_rgba(37,99,235,0.45)] font-bold',
+    colorInactive: 'bg-white hover:bg-slate-50/90 text-slate-800 hover:text-slate-950 border-slate-200/90 hover:border-slate-300 shadow-[0_1px_2px_rgba(15,23,42,0.03)] font-semibold',
     badgeColor: 'bg-blue-600 text-white border-blue-600',
     dotColor: 'bg-blue-600',
   },
@@ -75,8 +76,8 @@ const POS_OPTIONS = [
     label: 'Adjective (Tính từ)',
     shortLabel: 'Adjective',
     viLabel: 'Tính từ',
-    colorActive: 'bg-emerald-600 text-white border-emerald-600 shadow-sm font-bold',
-    colorInactive: 'bg-white hover:bg-slate-50 text-slate-700 hover:text-slate-900 border-slate-200 hover:border-slate-300 font-semibold',
+    colorActive: 'bg-emerald-600 text-white border-emerald-600 shadow-[0_6px_16px_-4px_rgba(5,150,105,0.45)] font-bold',
+    colorInactive: 'bg-white hover:bg-slate-50/90 text-slate-800 hover:text-slate-950 border-slate-200/90 hover:border-slate-300 shadow-[0_1px_2px_rgba(15,23,42,0.03)] font-semibold',
     badgeColor: 'bg-emerald-600 text-white border-emerald-600',
     dotColor: 'bg-emerald-600',
   },
@@ -85,8 +86,8 @@ const POS_OPTIONS = [
     label: 'Adverb (Trạng từ)',
     shortLabel: 'Adverb',
     viLabel: 'Trạng từ',
-    colorActive: 'bg-violet-600 text-white border-violet-600 shadow-sm font-bold',
-    colorInactive: 'bg-white hover:bg-slate-50 text-slate-700 hover:text-slate-900 border-slate-200 hover:border-slate-300 font-semibold',
+    colorActive: 'bg-violet-600 text-white border-violet-600 shadow-[0_6px_16px_-4px_rgba(124,58,237,0.45)] font-bold',
+    colorInactive: 'bg-white hover:bg-slate-50/90 text-slate-800 hover:text-slate-950 border-slate-200/90 hover:border-slate-300 shadow-[0_1px_2px_rgba(15,23,42,0.03)] font-semibold',
     badgeColor: 'bg-violet-600 text-white border-violet-600',
     dotColor: 'bg-violet-600',
   },
@@ -95,8 +96,8 @@ const POS_OPTIONS = [
     label: 'Phrasal Verb (Cụm động từ)',
     shortLabel: 'Phrasal Verb',
     viLabel: 'Cụm động từ',
-    colorActive: 'bg-teal-600 text-white border-teal-600 shadow-sm font-bold',
-    colorInactive: 'bg-white hover:bg-slate-50 text-slate-700 hover:text-slate-900 border-slate-200 hover:border-slate-300 font-semibold',
+    colorActive: 'bg-teal-600 text-white border-teal-600 shadow-[0_6px_16px_-4px_rgba(13,148,136,0.45)] font-bold',
+    colorInactive: 'bg-white hover:bg-slate-50/90 text-slate-800 hover:text-slate-950 border-slate-200/90 hover:border-slate-300 shadow-[0_1px_2px_rgba(15,23,42,0.03)] font-semibold',
     badgeColor: 'bg-teal-600 text-white border-teal-600',
     dotColor: 'bg-teal-600',
   },
@@ -105,8 +106,8 @@ const POS_OPTIONS = [
     label: 'Idioms (Thành ngữ)',
     shortLabel: 'Idioms',
     viLabel: 'Thành ngữ',
-    colorActive: 'bg-amber-600 text-white border-amber-600 shadow-sm font-bold',
-    colorInactive: 'bg-white hover:bg-slate-50 text-slate-700 hover:text-slate-900 border-slate-200 hover:border-slate-300 font-semibold',
+    colorActive: 'bg-amber-600 text-white border-amber-600 shadow-[0_6px_16px_-4px_rgba(217,119,6,0.45)] font-bold',
+    colorInactive: 'bg-white hover:bg-slate-50/90 text-slate-800 hover:text-slate-950 border-slate-200/90 hover:border-slate-300 shadow-[0_1px_2px_rgba(15,23,42,0.03)] font-semibold',
     badgeColor: 'bg-amber-600 text-white border-amber-600',
     dotColor: 'bg-amber-600',
   },
@@ -115,8 +116,8 @@ const POS_OPTIONS = [
     label: 'Collocation (Cụm từ phối hợp)',
     shortLabel: 'Collocation',
     viLabel: 'Cụm phối hợp',
-    colorActive: 'bg-indigo-600 text-white border-indigo-600 shadow-sm font-bold',
-    colorInactive: 'bg-white hover:bg-slate-50 text-slate-700 hover:text-slate-900 border-slate-200 hover:border-slate-300 font-semibold',
+    colorActive: 'bg-indigo-600 text-white border-indigo-600 shadow-[0_6px_16px_-4px_rgba(79,70,229,0.45)] font-bold',
+    colorInactive: 'bg-white hover:bg-slate-50/90 text-slate-800 hover:text-slate-950 border-slate-200/90 hover:border-slate-300 shadow-[0_1px_2px_rgba(15,23,42,0.03)] font-semibold',
     badgeColor: 'bg-indigo-600 text-white border-indigo-600',
     dotColor: 'bg-indigo-600',
   },
@@ -1858,9 +1859,13 @@ export default function AddVocabModal({
       activeWordAutocomplete.idx !== null
     ) {
       document.addEventListener('mousedown', handleClickOutside);
+      // [MOBILE] Vuốt cuộn trên điện thoại không phát mousedown nên dropdown cứ nổi lơ lửng, chồng lên nội dung
+      // đang cuộn. Đóng dropdown ngay khi ngón tay chạm vào vùng ngoài dropdown.
+      document.addEventListener('touchstart', handleClickOutside, { passive: true });
     }
     return () => {
       document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('touchstart', handleClickOutside);
     };
   }, [isCategoryDropdownOpen, isReadingListDropdownOpen, isFamilyDropdownOpen, activeSynonymDropdownIdx, activeWordAutocomplete.idx]);
 
@@ -2244,7 +2249,8 @@ export default function AddVocabModal({
 
         {isOpen && (
           <>
-            <span className="fixed inset-0 z-40" onMouseDown={() => setOpenNewPosMenu(null)} />
+            {/* [MOBILE] onTouchStart: chạm/vuốt ra ngoài trên điện thoại cũng đóng menu */}
+            <span className="fixed inset-0 z-40" onMouseDown={() => setOpenNewPosMenu(null)} onTouchStart={() => setOpenNewPosMenu(null)} />
             <span
               role="listbox"
               className="absolute left-0 top-full mt-1.5 z-50 w-64 bg-white rounded-xl shadow-xl border border-slate-200 py-1.5 flex flex-col"
@@ -2676,32 +2682,78 @@ export default function AddVocabModal({
   const showWordFamilyField =
     (pos !== 'idiom' && pos !== 'collocation' && pos !== 'phrasal_verb') || Boolean(selectedRootWord);
 
+  // [MOBILE] Đồng bộ trực tiếp lớp phủ modal với visualViewport (0 re-render, không giật khi mở bàn phím hoặc chuyển ô)
+  const modalOverlayRef = useMobileModalViewportRef(isOpen);
+  const prevTouchInputRef = useRef(null);
+
+  // [MOBILE] Giữ nguyên focus ô đang nhập để bàn phím iOS không bị tự đóng khi bấm chọn Từ loại / Danh sách / Chủ đề / Tính đếm
+  const keepKeyboardOnTap = (action) => ({
+    onMouseDown: (e) => e.preventDefault(),
+    onTouchStart: () => {
+      const active = document.activeElement;
+      prevTouchInputRef.current =
+        active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA') ? active : null;
+    },
+    onClick: (e) => {
+      const prevInput = prevTouchInputRef.current;
+      prevTouchInputRef.current = null;
+      action(e);
+      if (prevInput && prevInput.isConnected) {
+        prevInput.focus({ preventScroll: true });
+      }
+    },
+  });
+
   if (!isOpen) return null;
 
   return (
     <>
-    <div className="fixed inset-0 z-[60] flex items-center justify-center p-3 sm:p-5 bg-slate-900/55 backdrop-blur-sm overflow-y-auto">
-      <div className="relative w-full max-w-[1020px] bg-white rounded-2xl shadow-[0_24px_60px_-16px_rgba(15,23,42,0.32)] flex flex-col my-auto max-h-[92vh] overflow-hidden border border-slate-200/90">
+    {/* [MOBILE] Lớp phủ tối luôn phủ kín màn hình; chỉ khung modal bám visualViewport qua ref (0 re-render), bỏ backdrop-blur nặng GPU trên mobile */}
+    <div
+      ref={modalOverlayRef}
+      data-no-auto-focus-scroll="true"
+      className="fixed inset-0 z-[60] flex items-center justify-center p-3 sm:p-5 bg-slate-900/55 backdrop-blur-sm max-sm:bg-slate-900/65 max-sm:backdrop-blur-none overflow-y-auto max-sm:p-2 max-sm:overflow-hidden max-sm:items-start"
+    >
+      <div className="relative w-full max-w-[1020px] bg-white rounded-2xl shadow-[0_24px_60px_-16px_rgba(15,23,42,0.32)] flex flex-col my-auto max-h-[92vh] overflow-hidden border border-slate-200/90 max-sm:my-0 max-sm:h-full max-sm:max-h-full">
 
-        {/* Modal Header */}
-        <div className="px-6 sm:px-8 py-4 sm:py-5 flex items-center justify-between gap-4 border-b border-slate-200/80 bg-white shrink-0">
-          <div className="min-w-0">
-            <h2 className="font-headline text-lg sm:text-xl font-extrabold text-slate-900 tracking-[-0.015em] truncate">
-              {initialVocab ? `Chỉnh sửa từ vựng: ${initialVocab.word}` : 'Thêm từ vựng mới'}
-            </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Nhập từ vựng, nét nghĩa và các cấu trúc đi kèm.
-            </p>
+        {/* Modal Header (chiều cao cố định trên mobile để không giật layout khi bật/tắt bàn phím) */}
+        <div className="px-6 sm:px-8 py-4 flex items-center justify-between gap-3 border-b border-slate-200/80 bg-white shrink-0 max-sm:px-4 max-sm:py-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 max-sm:w-9 max-sm:h-9 rounded-xl bg-crimson-primary text-white shadow-xs flex items-center justify-center shrink-0">
+              <span className="material-symbols-outlined text-[21px] max-sm:text-[19px]">
+                {initialVocab ? 'edit_note' : 'library_add'}
+              </span>
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <h2 className="font-headline text-lg sm:text-xl max-sm:text-base font-extrabold text-slate-900 tracking-[-0.015em] truncate">
+                  {initialVocab ? `Chỉnh sửa: ${initialVocab.word}` : 'Thêm từ vựng mới'}
+                </h2>
+                <span
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border shrink-0 transition-colors duration-200 ${currentPosConfig.badgeColor}`}
+                >
+                  <span>{currentPosConfig.shortLabel}</span>
+                  {word.trim() && (
+                    <span className="hidden sm:inline max-w-[140px] truncate text-white/90 font-semibold">
+                      · {word.trim()}
+                    </span>
+                  )}
+                </span>
+              </div>
+              <p className="text-xs text-slate-500 mt-0.5 truncate max-sm:hidden">
+                Nhập từ vựng, nét nghĩa và các cấu trúc đi kèm.
+              </p>
+            </div>
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            <kbd className="hidden sm:inline-flex items-center px-2 py-0.5 text-[11px] font-medium text-slate-400 bg-slate-100 rounded-md border border-slate-200">
+            <kbd className="[@media(hover:none)]:hidden hidden sm:inline-flex items-center px-2 py-0.5 text-[11px] font-medium text-slate-500 bg-slate-100 rounded-md border border-slate-200">
               ESC
             </kbd>
             <button
               onClick={handleRequestClose}
               disabled={isSaving}
-              className="w-9 h-9 rounded-xl flex items-center justify-center text-slate-400 hover:text-slate-800 hover:bg-slate-100 transition-colors cursor-pointer disabled:opacity-40"
+              className="touch-target w-9 h-9 rounded-xl flex items-center justify-center text-slate-400 hover:text-slate-800 hover:bg-slate-100 transition-colors cursor-pointer disabled:opacity-40"
               type="button"
               title="Đóng cửa sổ (ESC)"
               aria-label="Đóng cửa sổ"
@@ -2748,43 +2800,65 @@ export default function AddVocabModal({
         )}
 
         {/* Scrollable Content Body */}
-        <div className="px-6 sm:px-8 py-6 overflow-y-auto flex flex-col gap-6 bg-slate-50/70">
+        {/* [MOBILE] flex-1 min-h-0: co giãn đúng phần còn lại giữa Header và Footer khi bàn phím bật, cuộn lên xuống thoải mái */}
+        {/* [MOBILE] data-mobile-scroll-body: hook useMobileModalViewportRef cuộn ô đang nhập vào vùng nhìn thấy trong phần thân này */}
+        <div
+          data-mobile-scroll-body
+          style={{ WebkitOverflowScrolling: 'touch' }}
+          className="flex-1 min-h-0 px-6 sm:px-8 py-5 sm:py-6 max-sm:px-3.5 max-sm:py-4 overflow-y-auto overscroll-contain flex flex-col gap-5 sm:gap-6 bg-slate-50/85"
+        >
 
           {/* ========================================================= */}
-          {/* SECTION 1: THÔNG TIN CƠ BẢN, NGHĨA & PHÂN LOẠI           */}
+          {/* SECTION 1: THÔNG TIN CỐT LÕI (TỪ LOẠI, TỪ VỰNG, NGHĨA)    */}
           {/* ========================================================= */}
-          <div className="flex flex-col gap-3">
+          <div className="flex flex-col gap-2.5">
             <div className="flex items-center justify-between px-0.5">
-              <h3 className="font-headline font-bold text-sm text-slate-900">
-                Thông tin cơ bản
-              </h3>
+              <div className="flex items-center gap-2">
+                <span className="material-symbols-outlined text-[18px] text-crimson-primary shrink-0">
+                  menu_book
+                </span>
+                <h3 className="font-headline font-extrabold text-sm text-slate-900 tracking-tight">
+                  Thông tin cơ bản
+                </h3>
+              </div>
+              <span className="text-[11px] font-medium text-slate-500">
+                Trường có <span className="text-crimson-primary font-bold">*</span> là bắt buộc
+              </span>
             </div>
 
-            <div className="p-5 sm:p-6 rounded-2xl bg-white border border-slate-200/90 shadow-sm flex flex-col gap-5">
+            <div className="p-5 sm:p-6 max-sm:p-4 rounded-2xl bg-white border border-slate-200/90 shadow-[0_2px_10px_-4px_rgba(15,23,42,0.06)] flex flex-col gap-5 max-sm:gap-4">
               <div className="grid grid-cols-1 md:grid-cols-12 gap-4 sm:gap-5">
 
                 {/* 1. Chọn từ loại */}
                 <div className="md:col-span-12 flex flex-col gap-2">
-                  <label className="text-xs font-bold text-slate-800 block">
-                    Từ loại <span className="text-crimson-primary">*</span>
+                  <label className="text-xs font-bold text-slate-800 flex items-center justify-between gap-2">
+                    <span>
+                      Từ loại <span className="text-crimson-primary">*</span>
+                    </span>
+                    <span className="text-[11px] font-medium text-slate-500 hidden sm:inline">
+                      Chọn đúng từ loại để gợi ý cấu trúc phù hợp
+                    </span>
                   </label>
 
                   <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
-                    {POS_OPTIONS.map((opt) => {
+                    {POS_OPTIONS.map((opt, optIdx) => {
                       const isActive = pos === opt.id;
+                      const isLastOddMobile = optIdx === POS_OPTIONS.length - 1;
                       return (
                         <button
                           key={opt.id}
                           type="button"
-                          onClick={() => handleSelectPos(opt.id)}
-                          className={`px-2.5 py-2.5 rounded-xl text-xs flex flex-col items-center justify-center text-center gap-0.5 border transition-all cursor-pointer ${
-                            isActive ? opt.colorActive : opt.colorInactive
-                          }`}
+                          {...keepKeyboardOnTap(() => handleSelectPos(opt.id))}
+                          className={`px-2.5 py-2.5 max-sm:py-2 rounded-xl text-xs flex flex-col items-center justify-center text-center gap-0.5 border transition-all duration-150 cursor-pointer active:scale-[0.98] ${
+                            isLastOddMobile ? 'max-sm:col-span-2' : ''
+                          } ${isActive ? opt.colorActive : opt.colorInactive}`}
                         >
-                          <span className="font-bold tracking-tight text-xs leading-tight">{opt.shortLabel}</span>
+                          <span className="font-bold tracking-tight text-xs leading-tight">
+                            {opt.shortLabel}
+                          </span>
                           <span
                             className={`text-[10px] truncate max-w-full font-medium ${
-                              isActive ? 'text-white/85' : 'text-slate-400'
+                              isActive ? 'text-white/90' : 'text-slate-500'
                             }`}
                           >
                             {opt.viLabel}
@@ -2795,148 +2869,153 @@ export default function AddVocabModal({
                   </div>
                 </div>
 
-                {/* 2. Từ vựng / Cụm từ tiếng Anh */}
-                <div className={`${hasPhonetic ? 'md:col-span-6' : 'md:col-span-12'} flex flex-col gap-1.5`}>
-                  <label className="text-xs font-bold text-slate-800 flex items-center justify-between gap-2">
-                    <span>
-                      Từ vựng tiếng Anh <span className="text-crimson-primary">*</span>
-                    </span>
-                    <span className="text-[11px] font-normal text-slate-400 truncate">
-                      {pos === 'idiom'
-                        ? 'vd: on cloud nine, a hot potato'
-                        : pos === 'phrasal_verb'
-                        ? 'vd: pick up, look after, get over'
-                        : pos === 'collocation'
-                        ? 'vd: expand the knowledge, make a decision'
-                        : 'vd: lease, fluctuate, accountant'}
-                    </span>
-                  </label>
-                  <div className="relative">
-                    <input
-                      type="text"
-                      value={word}
-                      onChange={(e) => setWord(e.target.value)}
-                      onBlur={() => {
-                        if (!hasPhonetic) return;
-                        const trimmed = word.trim();
-                        // Sửa từ có sẵn mà chưa đổi chữ: giữ phiên âm đã lưu
-                        if (
-                          initialVocab?.phonetic &&
-                          trimmed.toLowerCase() === (initialVocab.word || '').trim().toLowerCase()
-                        ) {
-                          return;
-                        }
-                        if (trimmed && (!phonetic || trimmed.toLowerCase() !== lastFetchedWordRef.current.toLowerCase())) {
-                          fetchDictionaryData(trimmed);
-                        }
-                      }}
-                      placeholder={
-                        pos === 'idiom'
-                          ? 'Nhập thành ngữ hoặc cụm từ...'
+                {/* Khối tâm điểm: Từ vựng tiếng Anh & Phiên âm IPA */}
+                <div className="md:col-span-12 p-4 max-sm:p-3.5 rounded-2xl bg-slate-50/90 border border-slate-200/90 grid grid-cols-1 md:grid-cols-12 gap-3.5 sm:gap-4">
+                  {/* 2. Từ vựng / Cụm từ tiếng Anh */}
+                  <div className={`${hasPhonetic ? 'md:col-span-7' : 'md:col-span-12'} flex flex-col gap-1.5`}>
+                    <label className="text-xs font-bold text-slate-900 flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5">
+                        <span>
+                          Từ vựng tiếng Anh <span className="text-crimson-primary">*</span>
+                        </span>
+                      </span>
+                      <span className="text-[11px] font-normal text-slate-500 truncate">
+                        {pos === 'idiom'
+                          ? 'vd: on cloud nine, a hot potato'
                           : pos === 'phrasal_verb'
-                          ? 'Nhập cụm động từ (vd: pick up, look after)...'
+                          ? 'vd: pick up, look after, get over'
                           : pos === 'collocation'
-                          ? 'Nhập cụm collocation (vd: make a decision)...'
-                          : 'Nhập từ vựng tiếng Anh...'
-                      }
-                      className={`w-full h-10 pl-3.5 pr-8 bg-white rounded-xl text-sm font-semibold text-slate-900 placeholder:text-slate-400 placeholder:font-normal border transition-all outline-none ${
-                        exactDuplicateMatch || embeddedCollocationDuplicateMatch
-                          ? 'border-amber-400 focus:border-amber-500 focus:ring-2 focus:ring-amber-500/15'
-                          : 'border-slate-200 hover:border-slate-300 focus:border-crimson-primary focus:ring-2 focus:ring-crimson-primary/15'
-                      }`}
-                      required
-                      autoFocus
-                    />
-                    {word && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setWord('');
-                          setPhonetic('');
-                          setAudioUrl('');
-                          lastFetchedWordRef.current = '';
-                        }}
-                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-0.5 cursor-pointer"
-                        title="Xóa từ đang nhập"
-                      >
-                        <span className="material-symbols-outlined text-[16px]">cancel</span>
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                {/* 3. Phiên âm IPA & Audio (chỉ hiển thị cho Verb, Noun, Adjective, Adverb) */}
-                {hasPhonetic && (
-                  <div className="md:col-span-6 flex flex-col gap-1.5">
-                    <label className="text-xs font-bold text-slate-800 flex items-center justify-between gap-2">
-                      <span>Phiên âm IPA</span>
-                      {isFetchingDict ? (
-                        <span className="text-[11px] font-semibold text-crimson-primary flex items-center gap-1">
-                          <span className="material-symbols-outlined text-[13px] animate-spin">progress_activity</span>
-                          <span>Đang tra phiên âm...</span>
-                        </span>
-                      ) : (
-                        <span className="text-[11px] font-normal text-slate-400">
-                          {audioUrl ? 'Đã có âm thanh phát âm' : 'Tự động điền hoặc sửa trực tiếp'}
-                        </span>
-                      )}
+                          ? 'vd: expand the knowledge, make a decision'
+                          : 'vd: lease, fluctuate, accountant'}
+                      </span>
                     </label>
                     <div className="relative">
                       <input
                         type="text"
-                        value={phonetic}
-                        onChange={(e) => setPhonetic(e.target.value)}
-                        placeholder={isFetchingDict ? 'Đang lấy phiên âm...' : 'vd: /liːs/'}
-                        className={`w-full h-10 pl-3.5 pr-28 bg-white rounded-xl text-xs font-mono font-semibold text-slate-800 placeholder:text-slate-400 placeholder:font-sans placeholder:font-normal border transition-all outline-none ${
-                          isFetchingDict
-                            ? 'border-crimson-primary/40'
-                            : 'border-slate-200 hover:border-slate-300 focus:border-crimson-primary focus:ring-2 focus:ring-crimson-primary/15'
+                        value={word}
+                        onChange={(e) => setWord(e.target.value)}
+                        onBlur={() => {
+                          if (!hasPhonetic) return;
+                          const trimmed = word.trim();
+                          // Sửa từ có sẵn mà chưa đổi chữ: giữ phiên âm đã lưu
+                          if (
+                            initialVocab?.phonetic &&
+                            trimmed.toLowerCase() === (initialVocab.word || '').trim().toLowerCase()
+                          ) {
+                            return;
+                          }
+                          if (trimmed && (!phonetic || trimmed.toLowerCase() !== lastFetchedWordRef.current.toLowerCase())) {
+                            fetchDictionaryData(trimmed);
+                          }
+                        }}
+                        placeholder={
+                          pos === 'idiom'
+                            ? 'Nhập thành ngữ hoặc cụm từ...'
+                            : pos === 'phrasal_verb'
+                            ? 'Nhập cụm động từ (vd: pick up, look after)...'
+                            : pos === 'collocation'
+                            ? 'Nhập cụm collocation (vd: make a decision)...'
+                            : 'Nhập từ vựng tiếng Anh...'
+                        }
+                        className={`w-full h-12 pl-3.5 pr-9 bg-white rounded-xl font-headline text-base sm:text-lg font-extrabold tracking-tight text-slate-950 placeholder:font-body placeholder:text-sm placeholder:text-slate-400 placeholder:font-normal border shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-all outline-none ${
+                          exactDuplicateMatch || embeddedCollocationDuplicateMatch
+                            ? 'border-amber-400 focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20'
+                            : 'border-slate-300/90 hover:border-slate-400 focus:border-crimson-primary focus:ring-2 focus:ring-crimson-primary/20'
                         }`}
+                        required
+                        autoFocus={!isTouchDevice()}
                       />
-                      {isFetchingDict ? (
-                        <div className="absolute right-1.5 top-1/2 -translate-y-1/2 px-2.5 py-1 rounded-lg bg-slate-100 text-slate-600 text-[11px] font-semibold flex items-center gap-1">
-                          <span className="material-symbols-outlined text-[13px] animate-spin">progress_activity</span>
-                          <span>Đang tra</span>
-                        </div>
-                      ) : audioUrl ? (
+                      {word && (
                         <button
                           type="button"
-                          onPointerEnter={() => word.trim() && preloadVoice(word.trim())}
-                          onClick={() => speakVocabVoice(word.trim())}
-                          className="absolute right-1.5 top-1/2 -translate-y-1/2 px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-semibold transition-colors cursor-pointer flex items-center gap-1"
-                          title="Nghe thử phát âm"
+                          onClick={() => {
+                            setWord('');
+                            setPhonetic('');
+                            setAudioUrl('');
+                            lastFetchedWordRef.current = '';
+                          }}
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-1 cursor-pointer"
+                          title="Xóa từ đang nhập"
                         >
-                          <span className="material-symbols-outlined text-[14px]">volume_up</span>
-                          <span>Nghe thử</span>
+                          <span className="material-symbols-outlined text-[17px]">cancel</span>
                         </button>
-                      ) : word.trim() ? (
-                        <div className="absolute right-1.5 top-1/2 -translate-y-1/2 flex items-center gap-1">
-                          {!phonetic && (
-                            <button
-                              type="button"
-                              onClick={() => fetchDictionaryData(word)}
-                              className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold transition-colors cursor-pointer flex items-center gap-0.5"
-                              title="Tra phiên âm ngay"
-                            >
-                              <span className="material-symbols-outlined text-[13px]">search</span>
-                              <span>Tra IPA</span>
-                            </button>
-                          )}
+                      )}
+                    </div>
+                  </div>
+
+                  {/* 3. Phiên âm IPA & Audio (chỉ hiển thị cho Verb, Noun, Adjective, Adverb) */}
+                  {hasPhonetic && (
+                    <div className="md:col-span-5 flex flex-col gap-1.5">
+                      <label className="text-xs font-bold text-slate-800 flex items-center justify-between gap-2">
+                        <span>Phiên âm IPA</span>
+                        {isFetchingDict ? (
+                          <span className="text-[11px] font-semibold text-crimson-primary flex items-center gap-1">
+                            <span className="material-symbols-outlined text-[13px] animate-spin">progress_activity</span>
+                            <span>Đang tra...</span>
+                          </span>
+                        ) : (
+                          <span className="text-[11px] font-normal text-slate-500 truncate">
+                            {audioUrl ? 'Đã có âm thanh' : 'Tự động hoặc nhập tay'}
+                          </span>
+                        )}
+                      </label>
+                      <div className="relative">
+                        <input
+                          type="text"
+                          value={phonetic}
+                          onChange={(e) => setPhonetic(e.target.value)}
+                          placeholder={isFetchingDict ? 'Đang lấy phiên âm...' : 'vd: /liːs/'}
+                          className={`w-full h-12 pl-3.5 pr-28 bg-white rounded-xl text-sm font-mono font-semibold text-slate-800 placeholder:text-slate-400 placeholder:font-sans placeholder:text-xs placeholder:font-normal border shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-all outline-none ${
+                            isFetchingDict
+                              ? 'border-crimson-primary/40'
+                              : 'border-slate-300/90 hover:border-slate-400 focus:border-crimson-primary focus:ring-2 focus:ring-crimson-primary/20'
+                          }`}
+                        />
+                        {isFetchingDict ? (
+                          <div className="absolute right-2 top-1/2 -translate-y-1/2 px-2.5 py-1.5 rounded-lg bg-slate-100 text-slate-600 text-[11px] font-semibold flex items-center gap-1">
+                            <span className="material-symbols-outlined text-[13px] animate-spin">progress_activity</span>
+                            <span>Đang tra</span>
+                          </div>
+                        ) : audioUrl ? (
                           <button
                             type="button"
                             onPointerEnter={() => word.trim() && preloadVoice(word.trim())}
                             onClick={() => speakVocabVoice(word.trim())}
-                            className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold transition-colors cursor-pointer flex items-center gap-1"
+                            className="absolute right-2 top-1/2 -translate-y-1/2 px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-crimson-primary text-white text-[11px] font-semibold transition-colors cursor-pointer flex items-center gap-1 shadow-xs"
                             title="Nghe thử phát âm"
                           >
-                            <span className="material-symbols-outlined text-[13px]">volume_up</span>
-                            <span>Nghe</span>
+                            <span className="material-symbols-outlined text-[15px]">volume_up</span>
+                            <span>Nghe thử</span>
                           </button>
-                        </div>
-                      ) : null}
+                        ) : word.trim() ? (
+                          <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1">
+                            {!phonetic && (
+                              <button
+                                type="button"
+                                onClick={() => fetchDictionaryData(word)}
+                                className="px-2 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold transition-colors cursor-pointer flex items-center gap-0.5"
+                                title="Tra phiên âm ngay"
+                              >
+                                <span className="material-symbols-outlined text-[13px]">search</span>
+                                <span>Tra IPA</span>
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onPointerEnter={() => word.trim() && preloadVoice(word.trim())}
+                              onClick={() => speakVocabVoice(word.trim())}
+                              className="px-2 py-1.5 rounded-lg bg-slate-900 hover:bg-crimson-primary text-white text-[11px] font-semibold transition-colors cursor-pointer flex items-center gap-1"
+                              title="Nghe thử phát âm"
+                            >
+                              <span className="material-symbols-outlined text-[14px]">volume_up</span>
+                              <span>Nghe</span>
+                            </button>
+                          </div>
+                        ) : null}
+                      </div>
                     </div>
-                  </div>
-                )}
+                  )}
+                </div>
 
                 {/* Cảnh báo trùng lặp thời gian thực */}
                 {exactDuplicateMatch && (() => {
@@ -3105,12 +3184,12 @@ export default function AddVocabModal({
                 {/* 4. Nghĩa của từ (đưa ngay dưới Từ vựng & Phiên âm theo đúng luồng nhập liệu) */}
                 <div className="md:col-span-12 flex flex-col gap-2.5">
                   <div className="flex items-center justify-between gap-2">
-                    <label className="text-xs font-bold text-slate-800 flex items-center gap-2">
+                    <label className="text-xs font-bold text-slate-900 flex items-center gap-2">
                       <span>
                         Nghĩa của từ <span className="text-crimson-primary">*</span>
                       </span>
                       {meanings.length > 1 && (
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-600 border border-slate-200 tabular-nums">
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-900 text-white tabular-nums">
                           {meanings.length} nét nghĩa
                         </span>
                       )}
@@ -3119,7 +3198,7 @@ export default function AddVocabModal({
                     <button
                       type="button"
                       onClick={handleAddMeaning}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold text-slate-700 hover:text-crimson-primary bg-white hover:bg-slate-50 border border-slate-200 hover:border-slate-300 transition-colors cursor-pointer"
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-bold text-slate-900 hover:text-white bg-white hover:bg-slate-900 border border-slate-300 hover:border-slate-900 shadow-2xs transition-colors cursor-pointer active:scale-[0.98]"
                       title="Thêm nét nghĩa khác cho từ này"
                     >
                       <span className="material-symbols-outlined text-[15px]">add</span>
@@ -3143,28 +3222,29 @@ export default function AddVocabModal({
                             }
                           : m;
                       const meaningVal = itemObj.text || '';
-                      const hasAnySynonym = !!(itemObj.synonyms || itemObj.closeMeanings);
+                      const synonymCount =
+                        (itemObj.synonyms ? itemObj.synonyms.split(',').filter((s) => s.trim()).length : 0) +
+                        (itemObj.closeMeanings ? itemObj.closeMeanings.split(',').filter((s) => s.trim()).length : 0);
+                      const hasAnySynonym = synonymCount > 0;
 
                       return (
                         <div
                           key={itemObj.id || idx}
-                          className={`p-3.5 rounded-xl border transition-colors flex flex-col gap-3 ${
+                          className={`p-3.5 max-sm:p-3 rounded-2xl border transition-colors flex flex-col gap-3 ${
                             activeSynonymDropdownIdx === idx
                               ? 'bg-slate-50 border-slate-300'
-                              : 'bg-slate-50/60 border-slate-200/80'
+                              : 'bg-slate-50/75 border-slate-200/85'
                           }`}
                         >
                           {/* Hàng 1: Ô nhập nghĩa + nút thêm từ đồng nghĩa + nút xóa (chỉ hiện khi >= 2 nét nghĩa) */}
                           <div className="flex items-center gap-2">
                             <div className="relative flex-1 min-w-0">
-                              <span className="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-[17px] pointer-events-none">
-                                translate
+                              <span
+                                aria-hidden="true"
+                                className="absolute left-2.5 top-1/2 -translate-y-1/2 inline-flex items-center justify-center px-1.5 py-0.5 rounded-md bg-slate-900 text-white text-[10px] font-mono font-bold tracking-wide pointer-events-none select-none"
+                              >
+                                {idx > 0 ? `VI ${idx + 1}` : 'VI'}
                               </span>
-                              {idx > 0 && (
-                                <span className="absolute left-9 top-1/2 -translate-y-1/2 px-1.5 py-0.5 rounded text-[10px] font-bold bg-slate-200/80 text-slate-700 tabular-nums">
-                                  #{idx + 1}
-                                </span>
-                              )}
                               <input
                                 type="text"
                                 value={meaningVal}
@@ -3186,8 +3266,8 @@ export default function AddVocabModal({
                                       : 'vd: cực kỳ vui sướng, hạnh phúc ngập tràn'
                                     : `Nhập nét nghĩa #${idx + 1}...`
                                 }
-                                className={`w-full h-10 pr-8 bg-white rounded-xl text-xs font-semibold text-slate-900 placeholder:text-slate-400 placeholder:font-normal border border-slate-200 hover:border-slate-300 focus:border-crimson-primary focus:ring-2 focus:ring-crimson-primary/15 transition-all outline-none ${
-                                  idx > 0 ? 'pl-16' : 'pl-9'
+                                className={`w-full h-11 pr-8 bg-white rounded-xl text-sm font-bold text-slate-900 placeholder:text-slate-400 placeholder:text-xs placeholder:font-normal border border-slate-300/85 hover:border-slate-400 focus:border-crimson-primary focus:ring-2 focus:ring-crimson-primary/20 transition-all outline-none shadow-[0_1px_2px_rgba(15,23,42,0.03)] ${
+                                  idx > 0 ? 'pl-14' : 'pl-11'
                                 }`}
                                 required={idx === 0}
                                 autoFocus={idx > 0}
@@ -3209,11 +3289,11 @@ export default function AddVocabModal({
                               <button
                                 type="button"
                                 onClick={(e) => handleToggleSynonymDropdown(idx, e)}
-                                className={`h-10 px-3 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                                className={`h-11 px-3 max-sm:px-2.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
                                   activeSynonymDropdownIdx === idx
-                                    ? 'bg-slate-900 text-white border-slate-900'
+                                    ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
                                     : hasAnySynonym
-                                    ? 'bg-white text-slate-800 border-slate-300 hover:border-slate-400'
+                                    ? 'bg-white text-slate-900 border-slate-900 hover:bg-slate-50 shadow-2xs'
                                     : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-200 hover:border-slate-300'
                                 }`}
                                 title="Thêm từ đồng nghĩa hoặc nghĩa tương đương"
@@ -3222,9 +3302,24 @@ export default function AddVocabModal({
                                   sync_alt
                                 </span>
                                 <span className="hidden sm:inline">Đồng nghĩa</span>
+                                {hasAnySynonym && (
+                                  <span
+                                    className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold tabular-nums leading-none ${
+                                      activeSynonymDropdownIdx === idx
+                                        ? 'bg-white/20 text-white'
+                                        : 'bg-slate-900 text-white'
+                                    }`}
+                                  >
+                                    {synonymCount}
+                                  </span>
+                                )}
                                 <span
                                   className={`material-symbols-outlined text-[16px] transition-transform duration-200 ${
-                                    activeSynonymDropdownIdx === idx ? 'rotate-180 text-white/80' : 'text-slate-400'
+                                    activeSynonymDropdownIdx === idx
+                                      ? 'rotate-180 text-white/80'
+                                      : hasAnySynonym
+                                      ? 'text-slate-600'
+                                      : 'text-slate-400'
                                   }`}
                                 >
                                   expand_more
@@ -3291,7 +3386,7 @@ export default function AddVocabModal({
                               <button
                                 type="button"
                                 onClick={() => handleRemoveMeaning(idx)}
-                                className="w-10 h-10 flex items-center justify-center rounded-xl border bg-white hover:bg-slate-100 text-slate-400 hover:text-crimson-primary border-slate-200 transition-colors cursor-pointer shrink-0"
+                                className="w-11 h-11 flex items-center justify-center rounded-xl border bg-white hover:bg-slate-100 text-slate-400 hover:text-crimson-primary border-slate-200 hover:border-slate-300 transition-colors cursor-pointer shrink-0"
                                 title={`Xóa nét nghĩa #${idx + 1}`}
                                 aria-label={`Xóa nét nghĩa #${idx + 1}`}
                               >
@@ -3366,7 +3461,7 @@ export default function AddVocabModal({
                                                 {getWordSuggestions(activeWordAutocomplete.query).length} từ
                                               </span>
                                             </div>
-                                            <div className="max-h-48 overflow-y-auto divide-y divide-slate-100">
+                                            <div className="max-h-48 overflow-y-auto divide-y divide-slate-100 max-lg:overscroll-contain max-lg:touch-pan-y">
                                               {getWordSuggestions(activeWordAutocomplete.query).map((sug) => (
                                                 <button
                                                   key={sug.id || sug.word}
@@ -3503,7 +3598,7 @@ export default function AddVocabModal({
                                                 {getWordSuggestions(activeWordAutocomplete.query).length} từ
                                               </span>
                                             </div>
-                                            <div className="max-h-48 overflow-y-auto divide-y divide-slate-100">
+                                            <div className="max-h-48 overflow-y-auto divide-y divide-slate-100 max-lg:overscroll-contain max-lg:touch-pan-y">
                                               {getWordSuggestions(activeWordAutocomplete.query).map((sug) => (
                                                 <button
                                                   key={sug.id || sug.word}
@@ -3577,11 +3672,11 @@ export default function AddVocabModal({
                           })()}
 
                           {/* Ví dụ & Ghi chú xếp 2 cột gọn gàng trên desktop */}
-                          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2.5 border-t border-slate-200/70">
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2.5 border-t border-slate-200/80">
                             <div className="flex flex-col gap-1.5">
                               <div className="flex items-center justify-between">
-                                <label className="text-[11px] font-semibold text-slate-600 flex items-center gap-1.5">
-                                  <span className="material-symbols-outlined text-[14px] text-slate-400">
+                                <label className="text-[11px] font-bold text-slate-700 flex items-center gap-1.5">
+                                  <span className="material-symbols-outlined text-[15px] text-slate-500">
                                     format_quote
                                   </span>
                                   <span>Ví dụ {meanings.length > 1 ? `#${idx + 1}` : ''}</span>
@@ -3589,7 +3684,7 @@ export default function AddVocabModal({
                                 <button
                                   type="button"
                                   onClick={() => updateMeaningTextList(idx, 'exampleList', 'example', (l) => [...l, ''])}
-                                  className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-slate-500 hover:text-crimson-primary transition-colors cursor-pointer"
+                                  className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-[11px] font-bold text-slate-600 hover:text-slate-950 hover:bg-slate-200/70 transition-colors cursor-pointer"
                                 >
                                   <span className="material-symbols-outlined text-[13px]">add</span>
                                   <span>Thêm</span>
@@ -3633,8 +3728,8 @@ export default function AddVocabModal({
 
                             <div className="flex flex-col gap-1.5">
                               <div className="flex items-center justify-between">
-                                <label className="text-[11px] font-semibold text-slate-600 flex items-center gap-1.5">
-                                  <span className="material-symbols-outlined text-[14px] text-slate-400">
+                                <label className="text-[11px] font-bold text-slate-700 flex items-center gap-1.5">
+                                  <span className="material-symbols-outlined text-[15px] text-slate-500">
                                     sticky_note_2
                                   </span>
                                   <span>Ghi chú {meanings.length > 1 ? `#${idx + 1}` : ''}</span>
@@ -3642,7 +3737,7 @@ export default function AddVocabModal({
                                 <button
                                   type="button"
                                   onClick={() => updateMeaningTextList(idx, 'noteList', 'note', (l) => [...l, ''])}
-                                  className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-slate-500 hover:text-crimson-primary transition-colors cursor-pointer"
+                                  className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-[11px] font-bold text-slate-600 hover:text-slate-950 hover:bg-slate-200/70 transition-colors cursor-pointer"
                                 >
                                   <span className="material-symbols-outlined text-[13px]">add</span>
                                   <span>Thêm</span>
@@ -3690,8 +3785,32 @@ export default function AddVocabModal({
                   </div>
                 </div>
 
-                {/* Ngăn cách nhẹ giữa thông tin chính và phần phân loại / bổ sung */}
-                <div className="md:col-span-12 border-t border-slate-100 pt-1" />
+              </div>
+            </div>
+          </div>
+
+          {/* ========================================================= */}
+          {/* SECTION 2: PHÂN LOẠI & MINH HỌA (LIST, TOPIC, ẢNH, FAMILY)*/}
+          {/* ========================================================= */}
+          <div className="flex flex-col gap-2.5">
+            <div className="flex items-center justify-between gap-2 px-0.5">
+              <div className="flex items-center gap-2">
+                <span className="material-symbols-outlined text-[18px] text-slate-800 shrink-0">
+                  bookmarks
+                </span>
+                <h3 className="font-headline font-extrabold text-sm text-slate-900 tracking-tight">
+                  Phân loại &amp; Minh họa
+                </h3>
+              </div>
+              <span className="text-[11px] font-medium text-slate-500">
+                {selectedReadingLists.length + selectedCategories.length > 0
+                  ? `${selectedReadingLists.length} danh sách · ${selectedCategories.length} chủ đề`
+                  : 'Tùy chọn bổ sung'}
+              </span>
+            </div>
+
+            <div className="p-5 sm:p-6 max-sm:p-4 rounded-2xl bg-white border border-slate-200/90 shadow-[0_2px_10px_-4px_rgba(15,23,42,0.06)] flex flex-col gap-5">
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-4 sm:gap-5">
 
                 {/* 5. Danh sách bài đọc (đồng bộ kiểu dáng với Chủ đề) */}
                 <div className="md:col-span-6 flex flex-col gap-1.5 relative" ref={readingListDropdownRef}>
@@ -3706,7 +3825,7 @@ export default function AddVocabModal({
 
                   <button
                     type="button"
-                    onClick={() => setIsReadingListDropdownOpen((prev) => !prev)}
+                    {...keepKeyboardOnTap(() => setIsReadingListDropdownOpen((prev) => !prev))}
                     className={`w-full min-h-[40px] px-3 py-1.5 bg-white rounded-xl text-xs font-medium text-slate-700 border transition-all outline-none flex items-center justify-between gap-2 text-left cursor-pointer ${
                       isReadingListDropdownOpen
                         ? 'border-crimson-primary ring-2 ring-crimson-primary/15'
@@ -3761,7 +3880,7 @@ export default function AddVocabModal({
                   </button>
 
                   {isReadingListDropdownOpen && (
-                    <div className="absolute top-full left-0 right-0 mt-1.5 z-40 bg-white rounded-xl shadow-[0_12px_28px_rgba(15,23,42,0.12)] border border-slate-200 max-h-72 overflow-y-auto py-1">
+                    <div className="absolute top-full left-0 right-0 mt-1.5 z-40 bg-white rounded-xl shadow-[0_12px_28px_rgba(15,23,42,0.12)] border border-slate-200 max-h-72 overflow-y-auto py-1 max-lg:overscroll-contain max-lg:touch-pan-y">
                       <div className="px-3.5 py-1.5 border-b border-slate-100 flex items-center justify-between text-[11px] font-semibold text-slate-400">
                         <span>Chọn danh sách bài đọc</span>
                         <div className="flex items-center gap-3">
@@ -3800,7 +3919,7 @@ export default function AddVocabModal({
                             <button
                               key={rl.id}
                               type="button"
-                              onClick={() => toggleReadingList(rl.id)}
+                              {...keepKeyboardOnTap(() => toggleReadingList(rl.id))}
                               className={`w-full px-3.5 py-2 flex items-center justify-between gap-3 text-left transition-colors text-xs select-none cursor-pointer ${
                                 isSelected ? 'bg-slate-50 text-slate-900 font-semibold' : 'hover:bg-slate-50 text-slate-700'
                               }`}
@@ -3849,7 +3968,7 @@ export default function AddVocabModal({
 
                   <button
                     type="button"
-                    onClick={() => setIsCategoryDropdownOpen((prev) => !prev)}
+                    {...keepKeyboardOnTap(() => setIsCategoryDropdownOpen((prev) => !prev))}
                     className={`w-full min-h-[40px] px-3 py-1.5 bg-white rounded-xl text-xs font-medium text-slate-700 border transition-all outline-none flex items-center justify-between gap-2 text-left cursor-pointer ${
                       isCategoryDropdownOpen
                         ? 'border-crimson-primary ring-2 ring-crimson-primary/15'
@@ -3908,7 +4027,7 @@ export default function AddVocabModal({
                   </button>
 
                   {isCategoryDropdownOpen && (
-                    <div className="absolute top-full left-0 right-0 mt-1.5 z-40 bg-white rounded-xl shadow-[0_12px_28px_rgba(15,23,42,0.12)] border border-slate-200 py-1 max-h-60 overflow-y-auto">
+                    <div className="absolute top-full left-0 right-0 mt-1.5 z-40 bg-white rounded-xl shadow-[0_12px_28px_rgba(15,23,42,0.12)] border border-slate-200 py-1 max-h-60 overflow-y-auto max-lg:overscroll-contain max-lg:touch-pan-y">
                       <div className="px-3.5 py-1.5 border-b border-slate-100 flex items-center justify-between text-[11px] font-semibold text-slate-400">
                         <span>Chọn chủ đề</span>
                         <div className="flex items-center gap-2.5">
@@ -3965,20 +4084,25 @@ export default function AddVocabModal({
                           categories.map((cat) => {
                             const isSelected = selectedCategories.includes(cat.name);
                             return (
-                              <label
+                              <button
                                 key={cat.id}
-                                className={`px-3.5 py-2 flex items-center gap-2.5 cursor-pointer transition-colors text-xs select-none ${
+                                type="button"
+                                {...keepKeyboardOnTap(() => handleToggleCategory(cat.name))}
+                                className={`w-full px-3.5 py-2 flex items-center gap-2.5 text-left cursor-pointer transition-colors text-xs select-none ${
                                   isSelected
                                     ? 'bg-slate-50 font-semibold text-slate-900'
                                     : 'hover:bg-slate-50 text-slate-700'
                                 }`}
                               >
-                                <input
-                                  type="checkbox"
-                                  checked={isSelected}
-                                  onChange={() => handleToggleCategory(cat.name)}
-                                  className="w-4 h-4 rounded text-crimson-primary accent-crimson-primary border-slate-300 focus:ring-crimson-primary cursor-pointer"
-                                />
+                                <span
+                                  className={`w-4 h-4 rounded flex items-center justify-center shrink-0 border ${
+                                    isSelected
+                                      ? 'bg-crimson-primary border-crimson-primary text-white'
+                                      : 'border-slate-300 bg-white'
+                                  }`}
+                                >
+                                  {isSelected && <span className="material-symbols-outlined text-[12px]">check</span>}
+                                </span>
                                 <span
                                   className="material-symbols-outlined text-[16px] shrink-0"
                                   style={{ color: cat.colorCode || '#E31E24' }}
@@ -3991,7 +4115,7 @@ export default function AddVocabModal({
                                     {cat.count} từ
                                   </span>
                                 )}
-                              </label>
+                              </button>
                             );
                           })
                         )}
@@ -4144,7 +4268,7 @@ export default function AddVocabModal({
                     {isFamilyDropdownOpen && !selectedRootWord && (
                       <div className="absolute top-full right-0 w-full sm:w-[520px] mt-1.5 bg-white rounded-xl shadow-2xl border border-slate-200 z-50 overflow-hidden">
                         <div className="flex flex-col sm:flex-row divide-y sm:divide-y-0 sm:divide-x divide-slate-100 max-h-[300px]">
-                          <div className="sm:w-3/5 p-2 flex flex-col gap-1 overflow-y-auto max-h-[280px]">
+                          <div className="sm:w-3/5 p-2 flex flex-col gap-1 overflow-y-auto max-h-[280px] max-lg:overscroll-contain max-lg:touch-pan-y">
                             <div className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 flex items-center justify-between">
                               <span>Word Family ({filteredWordFamilies.length})</span>
                               {wordFamilySearchInput.trim() && (
@@ -4205,7 +4329,7 @@ export default function AddVocabModal({
                             )}
                           </div>
 
-                          <div className="sm:w-2/5 p-2.5 bg-slate-50/70 flex flex-col gap-1.5 overflow-y-auto max-h-[280px]">
+                          <div className="sm:w-2/5 p-2.5 bg-slate-50/70 flex flex-col gap-1.5 overflow-y-auto max-h-[280px] max-lg:overscroll-contain max-lg:touch-pan-y">
                             {hoveredFamily ? (
                               <>
                                 <div className="flex items-center justify-between pb-1 border-b border-slate-200/80">
@@ -4450,20 +4574,29 @@ export default function AddVocabModal({
           </div>
 
           {/* ========================================================= */}
-          {/* SECTION 2: CẤU TRÚC THEO TỪ LOẠI (Ẩn hoàn toàn với Idioms) */}
+          {/* SECTION 3: CẤU TRÚC THEO TỪ LOẠI (Ẩn hoàn toàn với Idioms)*/}
           {/* ========================================================= */}
           {pos !== 'idiom' && (
-            <div className="flex flex-col gap-3">
-              {/* Section 2 Header */}
+            <div className="flex flex-col gap-2.5">
+              {/* Section 3 Header */}
               <div className="flex items-center justify-between gap-2 px-0.5">
-                <h3 className="font-headline font-bold text-sm text-slate-900">
-                  {pos === 'v' && 'Pattern & Collocation'}
-                  {pos === 'n' && 'Tính đếm & Collocation'}
-                  {pos === 'adj' && 'Pattern & Collocation'}
-                  {pos === 'adv' && 'Pattern & Collocation'}
-                  {pos === 'phrasal_verb' && 'Cụm cùng động từ gốc'}
-                  {pos === 'collocation' && 'Từ gốc liên kết & ghi chú'}
-                </h3>
+                <div className="flex items-center gap-2">
+                  <span className="material-symbols-outlined text-[18px] text-slate-800 shrink-0">
+                    {pos === 'phrasal_verb'
+                      ? 'extension'
+                      : pos === 'collocation'
+                      ? 'link'
+                      : 'account_tree'}
+                  </span>
+                  <h3 className="font-headline font-extrabold text-sm text-slate-900 tracking-tight">
+                    {pos === 'v' && 'Pattern & Collocation'}
+                    {pos === 'n' && 'Tính đếm & Collocation'}
+                    {pos === 'adj' && 'Pattern & Collocation'}
+                    {pos === 'adv' && 'Pattern & Collocation'}
+                    {pos === 'phrasal_verb' && 'Cụm cùng động từ gốc'}
+                    {pos === 'collocation' && 'Từ gốc liên kết & ghi chú'}
+                  </h3>
+                </div>
 
                 <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${currentPosConfig.badgeColor}`}>
                   {currentPosConfig.shortLabel}
@@ -4472,7 +4605,7 @@ export default function AddVocabModal({
 
               {/* PHRASAL VERB */}
               {pos === 'phrasal_verb' && (
-                <div className="p-5 sm:p-6 rounded-2xl bg-white border border-slate-200/90 shadow-sm flex flex-col gap-4">
+                <div className="p-5 sm:p-6 max-sm:p-4 rounded-2xl bg-white border border-slate-200/90 shadow-[0_2px_10px_-4px_rgba(15,23,42,0.06)] flex flex-col gap-4">
                   <div className="flex items-start justify-between gap-3 flex-wrap">
                     <div className="flex items-start gap-3">
                       <div className="w-9 h-9 rounded-xl bg-teal-600 text-white flex items-center justify-center shrink-0">
@@ -4633,7 +4766,7 @@ export default function AddVocabModal({
 
               {/* COLLOCATION */}
               {pos === 'collocation' && (
-                <div className="p-5 sm:p-6 rounded-2xl bg-white border border-slate-200/90 shadow-sm flex flex-col gap-5">
+                <div className="p-5 sm:p-6 max-sm:p-4 rounded-2xl bg-white border border-slate-200/90 shadow-[0_2px_10px_-4px_rgba(15,23,42,0.06)] flex flex-col gap-5">
                   {/* Từ gốc liên kết */}
                   <div className="flex flex-col gap-2">
                     <div className="flex items-center justify-between gap-2">
@@ -4845,37 +4978,39 @@ export default function AddVocabModal({
 
               {/* VERB, NOUN, ADJECTIVE, ADVERB (Phẳng hóa, bỏ khung pastel lồng nhau) */}
               {pos !== 'phrasal_verb' && pos !== 'collocation' && (
-                <div className="p-5 sm:p-6 rounded-2xl bg-white border border-slate-200/90 shadow-sm flex flex-col gap-6">
+                <div className="p-5 sm:p-6 max-sm:p-4 rounded-2xl bg-white border border-slate-200/90 shadow-[0_2px_10px_-4px_rgba(15,23,42,0.06)] flex flex-col gap-6 max-sm:gap-5">
 
                   {/* Tính đếm danh từ (chỉ hiện cho Noun) */}
                   {pos === 'n' && (
-                    <div className="px-4 py-3 rounded-xl bg-slate-50/80 border border-slate-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="px-4 py-3.5 max-sm:px-3.5 rounded-xl bg-slate-50 border border-slate-200/90 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                       <div>
-                        <span className="text-xs font-bold text-slate-900">
-                          Tính đếm danh từ
+                        <span className="text-xs font-bold text-slate-900 inline-flex items-center gap-1.5">
+                          <span className="w-2 h-2 rounded-full bg-blue-600" />
+                          <span>Tính đếm danh từ</span>
                         </span>
                         <p className="text-[11px] text-slate-500 mt-0.5">
                           Xác định danh từ đếm được hay không đếm được.
                         </p>
                       </div>
 
-                      <div className="inline-flex rounded-xl bg-white p-1 border border-slate-200 gap-1 self-start sm:self-auto">
+                      <div className="inline-flex rounded-xl bg-white p-1 border border-slate-200 gap-1 self-start sm:self-auto max-sm:grid max-sm:grid-cols-3 max-sm:w-full">
                         {[
-                          { val: '[C]', label: 'Đếm được [C]' },
-                          { val: '[U]', label: 'Không đếm được [U]' },
-                          { val: '[C/U]', label: 'Cả hai [C/U]' },
+                          { val: '[C]', label: 'Đếm được [C]', shortLabel: 'Đếm [C]' },
+                          { val: '[U]', label: 'Không đếm được [U]', shortLabel: 'K.đếm [U]' },
+                          { val: '[C/U]', label: 'Cả hai [C/U]', shortLabel: 'Cả [C/U]' },
                         ].map((c) => (
                           <button
                             key={c.val}
                             type="button"
-                            onClick={() => setCountability(c.val)}
-                            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                            {...keepKeyboardOnTap(() => setCountability(c.val))}
+                            className={`px-3 max-sm:px-2 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer text-center whitespace-nowrap ${
                               countability === c.val
-                                ? 'bg-blue-600 text-white'
+                                ? 'bg-blue-600 text-white shadow-xs'
                                 : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
                             }`}
                           >
-                            {c.label}
+                            <span className="max-sm:hidden">{c.label}</span>
+                            <span className="hidden max-sm:inline">{c.shortLabel}</span>
                           </button>
                         ))}
                       </div>
@@ -4887,8 +5022,16 @@ export default function AddVocabModal({
                     <div className="flex flex-col gap-3">
                       <div className="flex items-center justify-between gap-3">
                         <div>
-                          <span className="text-xs font-bold text-slate-900">
-                            Pattern cấu trúc
+                          <span className="text-xs font-bold text-slate-900 inline-flex items-center gap-1.5">
+                            <span className="material-symbols-outlined text-[16px] text-crimson-primary">
+                              account_tree
+                            </span>
+                            <span>Pattern cấu trúc</span>
+                            {patterns.length > 0 && (
+                              <span className="px-1.5 py-0.5 rounded-md bg-crimson-primary text-white text-[10px] font-bold tabular-nums leading-none">
+                                {patterns.length}
+                              </span>
+                            )}
                           </span>
                           <p className="text-[11px] text-slate-500 mt-0.5">
                             {pos === 'v' && 'vd: + sth from sb, + to V, + sb into doing sth'}
@@ -4900,7 +5043,7 @@ export default function AddVocabModal({
                         <button
                           type="button"
                           onClick={handleAddPattern}
-                          className="px-3 py-1.5 rounded-lg bg-white border border-slate-200 hover:border-slate-300 hover:bg-slate-50 text-xs font-semibold text-slate-700 hover:text-crimson-primary transition-colors flex items-center gap-1 cursor-pointer shrink-0"
+                          className="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-900 border border-slate-300 hover:border-slate-900 text-xs font-bold text-slate-900 hover:text-white shadow-2xs transition-colors flex items-center gap-1 cursor-pointer shrink-0 active:scale-[0.98]"
                         >
                           <span className="material-symbols-outlined text-[15px]">add</span>
                           <span>Thêm pattern</span>
@@ -4911,11 +5054,11 @@ export default function AddVocabModal({
                         {patterns.map((pat, pIdx) => (
                           <div
                             key={pat.id}
-                            className="p-4 rounded-xl bg-slate-50/60 border border-slate-200/80 flex flex-col gap-3"
+                            className="p-4 max-sm:p-3.5 rounded-xl bg-slate-50/75 border border-slate-200/85 flex flex-col gap-3"
                           >
                             <div className="flex items-center justify-between gap-2">
                               <div className="flex items-center gap-2 min-w-0">
-                                <span className="px-2 py-0.5 rounded-md bg-white text-slate-700 text-[11px] font-bold font-mono border border-slate-200 shrink-0">
+                                <span className="px-2 py-0.5 rounded-md bg-white text-crimson-primary text-[11px] font-bold font-mono border border-slate-200 shrink-0 shadow-2xs">
                                   Pattern #{pIdx + 1}
                                 </span>
                                 {pat.pattern && (
@@ -5032,8 +5175,16 @@ export default function AddVocabModal({
                   <div className={`flex flex-col gap-3 ${pos !== 'n' ? 'pt-5 border-t border-slate-100' : ''}`}>
                     <div className="flex items-center justify-between gap-3">
                       <div>
-                        <span className="text-xs font-bold text-slate-900">
-                          Collocation đi kèm
+                        <span className="text-xs font-bold text-slate-900 inline-flex items-center gap-1.5">
+                          <span className="material-symbols-outlined text-[16px] text-collocation-indigo">
+                            link
+                          </span>
+                          <span>Collocation đi kèm</span>
+                          {collocations.length > 0 && (
+                            <span className="px-1.5 py-0.5 rounded-md bg-indigo-600 text-white text-[10px] font-bold tabular-nums leading-none">
+                              {collocations.length}
+                            </span>
+                          )}
                         </span>
                         <p className="text-[11px] text-slate-500 mt-0.5">
                           Các cụm từ cố định thường đi cùng từ này.
@@ -5043,7 +5194,7 @@ export default function AddVocabModal({
                       <button
                         type="button"
                         onClick={handleAddCollocation}
-                        className="px-3 py-1.5 rounded-lg bg-white border border-slate-200 hover:border-slate-300 hover:bg-slate-50 text-xs font-semibold text-slate-700 hover:text-indigo-700 transition-colors flex items-center gap-1 cursor-pointer shrink-0"
+                        className="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-900 border border-slate-300 hover:border-slate-900 text-xs font-bold text-slate-900 hover:text-white shadow-2xs transition-colors flex items-center gap-1 cursor-pointer shrink-0 active:scale-[0.98]"
                       >
                         <span className="material-symbols-outlined text-[15px]">add</span>
                         <span>Thêm collocation</span>
@@ -5063,15 +5214,15 @@ export default function AddVocabModal({
                         return (
                           <div
                             key={col.id}
-                            className={`p-4 rounded-xl bg-slate-50/60 border flex flex-col gap-3 transition-colors ${
+                            className={`p-4 max-sm:p-3.5 rounded-xl bg-slate-50/75 border flex flex-col gap-3 transition-colors ${
                               colDup
                                 ? 'border-amber-300 ring-1 ring-amber-200/70'
-                                : 'border-slate-200/80'
+                                : 'border-slate-200/85'
                             }`}
                           >
                             <div className="flex items-center justify-between gap-2 flex-wrap">
                               <div className="flex items-center gap-2 flex-wrap min-w-0">
-                                <span className="px-2 py-0.5 rounded-md bg-white text-slate-700 text-[11px] font-bold border border-slate-200 shrink-0">
+                                <span className="px-2 py-0.5 rounded-md bg-white text-collocation-indigo text-[11px] font-bold border border-slate-200 shrink-0 shadow-2xs">
                                   Collocation #{cIdx + 1}
                                 </span>
                                 {matchedStandalone && (
@@ -5299,12 +5450,12 @@ export default function AddVocabModal({
           </div>
         )}
 
-        {/* Modal Footer */}
-        <div className="px-6 sm:px-8 py-4 border-t border-slate-200/80 bg-white flex flex-wrap items-center justify-between gap-3 shrink-0">
-          <div className="hidden sm:flex items-center gap-2.5 text-[11px] text-slate-400 font-medium select-none">
+        {/* Modal Footer (chiều cao cố định trên mobile để không giật layout khi bật/tắt bàn phím) */}
+        <div className="px-6 sm:px-8 py-4 max-sm:px-4 max-sm:py-2.5 border-t border-slate-200/90 bg-white flex flex-wrap items-center justify-between gap-3 shrink-0 shadow-[0_-4px_16px_-8px_rgba(15,23,42,0.08)]">
+          <div className="hidden sm:flex items-center gap-2.5 text-[11px] text-slate-500 font-medium select-none">
             <span className="inline-flex items-center gap-1.5">
               <span>Nhấn</span>
-              <kbd className="inline-flex items-center px-1.5 py-0.5 bg-slate-100 text-slate-600 rounded border border-slate-200 font-mono text-[10px] font-semibold">
+              <kbd className="[@media(hover:none)]:hidden inline-flex items-center px-1.5 py-0.5 bg-slate-100 text-slate-700 rounded border border-slate-200 font-mono text-[10px] font-semibold">
                 {IS_MAC ? '⌘ + Enter' : 'Ctrl + Enter'}
               </kbd>
               <span>để lưu nhanh</span>
@@ -5312,21 +5463,21 @@ export default function AddVocabModal({
             {lastDraftSavedAt && !isPrefillOnlyNew && (
               <>
                 <span className="text-slate-300">·</span>
-                <span className="inline-flex items-center gap-1 text-slate-500">
-                  <span className="material-symbols-outlined text-[13px] text-slate-400">save</span>
+                <span className="inline-flex items-center gap-1 text-slate-600">
+                  <span className="material-symbols-outlined text-[13px] text-slate-500">save</span>
                   <span>Đã lưu nháp {formatDraftTime(lastDraftSavedAt)}</span>
                 </span>
               </>
             )}
           </div>
 
-          <div className="flex items-center gap-2.5 ml-auto">
+          <div className="flex items-center gap-2.5 ml-auto max-sm:w-full">
             {lastDraftSavedAt && !isPrefillOnlyNew && !restoredDraftAt && (
               <button
                 type="button"
                 disabled={isSaving}
                 onClick={handleDiscardDraft}
-                className="h-10 px-3 rounded-xl text-xs font-medium text-slate-500 hover:text-crimson-primary hover:bg-slate-50 transition-colors cursor-pointer disabled:opacity-40"
+                className="h-10 max-sm:h-11 px-3 rounded-xl text-xs font-semibold text-slate-500 hover:text-crimson-primary hover:bg-slate-100 transition-colors cursor-pointer disabled:opacity-40 shrink-0"
                 title="Xóa dữ liệu đang nhập và xóa bản nháp"
               >
                 Xóa nháp
@@ -5337,7 +5488,7 @@ export default function AddVocabModal({
               type="button"
               disabled={isSaving}
               onClick={handleRequestClose}
-              className="h-10 px-4 rounded-xl border border-slate-200 hover:border-slate-300 text-xs font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-50 transition-colors cursor-pointer disabled:opacity-40"
+              className="h-10 max-sm:h-11 px-4 rounded-xl border border-slate-200 hover:border-slate-300 text-xs font-bold text-slate-700 hover:text-slate-950 hover:bg-slate-50 transition-colors cursor-pointer disabled:opacity-40 shrink-0"
             >
               Hủy
             </button>
@@ -5346,7 +5497,7 @@ export default function AddVocabModal({
               type="button"
               disabled={isSaving}
               onClick={handleSubmit}
-              className="h-10 px-5 rounded-xl bg-crimson-primary hover:bg-crimson-dark active:scale-[0.98] text-white text-xs font-bold shadow-sm transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+              className="h-10 max-sm:h-11 px-6 rounded-xl bg-crimson-primary hover:bg-crimson-dark active:scale-[0.98] text-white text-xs font-bold shadow-[0_6px_16px_-4px_rgba(227,30,36,0.45)] hover:shadow-[0_8px_20px_-4px_rgba(185,28,28,0.5)] transition-all flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed max-sm:flex-1"
             >
               <span className={`material-symbols-outlined text-[17px] ${isSaving ? 'animate-spin' : ''}`}>
                 {isSaving ? 'progress_activity' : 'check'}

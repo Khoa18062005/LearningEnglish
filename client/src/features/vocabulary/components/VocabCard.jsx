@@ -49,6 +49,9 @@ export default function VocabCard({
   const [mergingColId, setMergingColId] = useState(null);
   const [mergePrefVersion, setMergePrefVersion] = useState(0);
   const mergePopoverRef = useRef(null);
+  const mobileMergePopoverRef = useRef(null); // [MOBILE]
+  const [isMobileActionsOpen, setIsMobileActionsOpen] = useState(false); // [MOBILE]
+  const mobileActionsRef = useRef(null); // [MOBILE]
 
   // Sync dismissed merge preferences across cards
   useEffect(() => {
@@ -61,7 +64,9 @@ export default function VocabCard({
   useEffect(() => {
     if (!isMergePopoverOpen) return;
     const handleClickOutside = (e) => {
-      if (mergePopoverRef.current && !mergePopoverRef.current.contains(e.target)) {
+      const inDesktop = mergePopoverRef.current && mergePopoverRef.current.contains(e.target);
+      const inMobile = mobileMergePopoverRef.current && mobileMergePopoverRef.current.contains(e.target);
+      if (!inDesktop && !inMobile) {
         setIsMergePopoverOpen(false);
       }
     };
@@ -72,12 +77,38 @@ export default function VocabCard({
       }
     };
     document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('touchstart', handleClickOutside);
     window.addEventListener('keydown', handleKeyDown);
     return () => {
       document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('touchstart', handleClickOutside);
       window.removeEventListener('keydown', handleKeyDown);
     };
   }, [isMergePopoverOpen]);
+
+  // [MOBILE] Đóng menu thao tác thẻ khi chạm ra ngoài hoặc nhấn ESC
+  useEffect(() => {
+    if (!isMobileActionsOpen) return;
+    const handleClickOutside = (e) => {
+      if (mobileActionsRef.current && !mobileActionsRef.current.contains(e.target)) {
+        setIsMobileActionsOpen(false);
+      }
+    };
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        setIsMobileActionsOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('touchstart', handleClickOutside);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('touchstart', handleClickOutside);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isMobileActionsOpen]);
 
   // Sync state when vocab changes
   useEffect(() => {
@@ -718,75 +749,40 @@ export default function VocabCard({
 
   if (!vocab) return null;
 
-  // POS badge styling — Tô màu đặc trực tiếp tương phản cao chữ trắng (không pastel, không chấm tròn)
-  const getPosBadge = () => {
+  // Cấu hình màu và nhãn cho thẻ Từ loại gắn góc trên trái (đồng bộ kiểu thẻ xN trên cả mobile & PC)
+  const getPosCornerMeta = () => {
     const pos = (vocab.pos || vocab.forms?.[0]?.pos || 'v').toLowerCase();
     const countability = vocab.countability || vocab.forms?.[0]?.countability;
-
-    const baseBadge =
-      'inline-flex items-center gap-1 px-3 py-1 rounded-full text-white font-bold text-xs shadow-2xs';
 
     switch (pos) {
       case 'n':
       case 'noun':
-        return (
-          <span className={`${baseBadge} bg-blue-600`}>
-            <span>Noun</span>
-            {countability && (
-              <span className="text-white/80 text-[11px] font-semibold">{countability}</span>
-            )}
-          </span>
-        );
+        return { label: 'Noun', subLabel: countability || '', bgClass: 'bg-blue-600' };
       case 'v':
       case 'verb':
-        return (
-          <span className={`${baseBadge} bg-crimson-primary`}>
-            Verb
-          </span>
-        );
+        return { label: 'Verb', subLabel: '', bgClass: 'bg-crimson-primary' };
       case 'adj':
       case 'adjective':
-        return (
-          <span className={`${baseBadge} bg-emerald-600`}>
-            Adjective
-          </span>
-        );
+        return { label: 'Adjective', subLabel: '', bgClass: 'bg-emerald-600' };
       case 'adv':
       case 'adverb':
-        return (
-          <span className={`${baseBadge} bg-violet-600`}>
-            Adverb
-          </span>
-        );
+        return { label: 'Adverb', subLabel: '', bgClass: 'bg-violet-600' };
       case 'phrasal_verb':
       case 'phrasal verb':
-        return (
-          <span className={`${baseBadge} bg-teal-600`}>
-            Phrasal Verb
-          </span>
-        );
+        return { label: 'Phrasal Verb', subLabel: '', bgClass: 'bg-teal-600' };
       case 'idiom':
       case 'idioms':
-        return (
-          <span className={`${baseBadge} bg-amber-600`}>
-            Idioms / Cụm từ
-          </span>
-        );
+        return { label: 'Idioms / Cụm từ', subLabel: '', bgClass: 'bg-amber-600' };
       case 'collocation':
       case 'collocations':
-        return (
-          <span className={`${baseBadge} bg-indigo-600`}>
-            Collocation
-          </span>
-        );
+        return { label: 'Collocation', subLabel: '', bgClass: 'bg-indigo-600' };
       default:
-        return (
-          <span className={`${baseBadge} bg-slate-700`}>
-            {vocab.posLabel || pos}
-          </span>
-        );
+        return { label: vocab.posLabel || pos, subLabel: '', bgClass: 'bg-slate-700' };
     }
   };
+
+  const posCorner = getPosCornerMeta();
+  const hasNoteListBadge = noteListCount >= 2;
 
   return (
     <div
@@ -797,27 +793,43 @@ export default function VocabCard({
       data-vocab-phonetic={phonetic || vocab?.phonetic || ''}
       data-vocab-meaning={generalMeaning || ''}
       onMouseEnter={() => vocab?.word && preloadVoice(vocab.word)}
-      className={`relative isolate bg-white rounded-3xl border border-slate-200/90 shadow-[0_4px_20px_-2px_rgba(0,0,0,0.04)] hover:shadow-[0_10px_30px_-4px_rgba(0,0,0,0.08)] transition-all p-5 sm:p-7 flex flex-col md:flex-row gap-6 lg:gap-[21px] group ${
-        isMergePopoverOpen ? 'z-30' : ''
+      /* [MOBILE] max-sm:px-4 max-sm:pb-4 max-sm:pt-10 max-sm:rounded-2xl max-sm:gap-3.5: chừa khoảng cho thẻ góc trên trái và gọn trên điện thoại */
+      className={`relative isolate bg-white rounded-3xl max-sm:rounded-2xl border border-slate-200/90 shadow-[0_4px_20px_-2px_rgba(0,0,0,0.04)] hover:shadow-[0_10px_30px_-4px_rgba(0,0,0,0.08)] transition-all p-5 sm:p-7 pt-9 sm:pt-10 max-sm:px-4 max-sm:pb-4 max-sm:pt-10 flex flex-col md:flex-row gap-6 max-sm:gap-3.5 lg:gap-[21px] group ${
+        isMergePopoverOpen || isMobileActionsOpen ? 'z-30' : ''
       }`}
     >
-      {/* Nhãn ×N: từ được ghi chú trong N danh sách bài đọc */}
-      {noteListCount >= 2 && (
+      {/* Cụm thẻ góc trên trái: [ Từ loại ] nối liền kề [ xN ] (áp dụng cả mobile & PC) */}
+      <div className="absolute top-0 left-0 z-20 inline-flex items-stretch max-w-[calc(100%-1rem)]">
         <span
-          className="absolute top-0 left-0 z-20 inline-flex items-center justify-center h-7 min-w-[44px] px-3 rounded-tl-3xl rounded-br-2xl bg-red-700 text-white text-[13px] font-semibold tabular-nums leading-none cursor-default"
-          title={
-            noteListNames.length > 0
-              ? `Có trong ${noteListCount} danh sách: ${noteListNames.join(', ')}`
-              : `Có trong ${noteListCount} danh sách`
-          }
+          className={`inline-flex items-center gap-1 h-7 px-3.5 max-sm:px-3 rounded-tl-3xl max-sm:rounded-tl-2xl text-white font-bold text-xs leading-none cursor-default ${posCorner.bgClass} ${
+            hasNoteListBadge ? 'border-r border-white/25' : 'rounded-br-2xl'
+          }`}
         >
-          x{noteListCount}
+          <span className="truncate">{posCorner.label}</span>
+          {posCorner.subLabel && (
+            <span className="text-white/80 text-[11px] font-semibold shrink-0">
+              {posCorner.subLabel}
+            </span>
+          )}
         </span>
-      )}
+
+        {hasNoteListBadge && (
+          <span
+            className="inline-flex items-center justify-center h-7 min-w-[42px] px-2.5 rounded-br-2xl bg-red-700 text-white text-[13px] font-semibold tabular-nums leading-none cursor-default shrink-0"
+            title={
+              noteListNames.length > 0
+                ? `Có trong ${noteListCount} danh sách: ${noteListNames.join(', ')}`
+                : `Có trong ${noteListCount} danh sách`
+            }
+          >
+            x{noteListCount}
+          </span>
+        )}
+      </div>
 
       {/* Ảnh minh họa mờ dần ở mép phải thẻ (z-10: nằm trên khung hình chữ nhật z-0 của Pattern/Collocation, nhưng nằm dưới chữ z-20) */}
       {cardImageUrl && (
-        <div className="pointer-events-none select-none absolute inset-0 rounded-3xl overflow-hidden z-10">
+        <div className="pointer-events-none select-none absolute inset-0 rounded-3xl max-sm:rounded-2xl overflow-hidden z-10">
           <img
             src={cardImageUrl}
             alt=""
@@ -825,7 +837,7 @@ export default function VocabCard({
             referrerPolicy="no-referrer"
             loading="lazy"
             onError={() => setFailedImageSrc(rawCardImageUrl)}
-            className="absolute inset-y-0 right-0 w-1/2 md:w-[42%] h-full object-cover opacity-80 group-hover:opacity-90 transition-opacity duration-300 [mask-image:linear-gradient(to_left,black_15%,transparent_95%)] [-webkit-mask-image:linear-gradient(to_left,black_15%,transparent_95%)]"
+            className="absolute inset-y-0 right-0 w-1/2 md:w-[42%] h-full object-cover opacity-80 max-sm:opacity-65 group-hover:opacity-90 transition-opacity duration-300 [mask-image:linear-gradient(to_left,black_15%,transparent_95%)] [-webkit-mask-image:linear-gradient(to_left,black_15%,transparent_95%)]"
           />
         </div>
       )}
@@ -833,13 +845,17 @@ export default function VocabCard({
       {/* ======================================================== */}
       {/* CỘT TRÁI: TỪ VỰNG, PHÁT ÂM, PHIÊN ÂM, TỪ LOẠI, TAGS      */}
       {/* ======================================================== */}
-      <div className="relative z-20 w-full md:w-[270px] lg:w-[340px] shrink-0 flex flex-col justify-between md:border-r md:border-slate-100 md:pr-6 gap-4">
+      <div
+        className={`relative w-full md:w-[270px] lg:w-[340px] shrink-0 flex flex-col justify-between md:border-r md:border-slate-100 md:pr-6 gap-4 max-sm:gap-2 ${
+          isMobileActionsOpen || isMergePopoverOpen ? 'z-40' : 'z-20'
+        }`}
+      >
         
         {/* Top: Word & Speaker button */}
         <div className="flex flex-col gap-1.5">
           <div className="flex items-start justify-between gap-2">
             <div className="flex flex-col gap-1 flex-1 min-w-0">
-              <h3 className="font-headline text-2xl lg:text-[26px] font-extrabold text-slate-900 tracking-tight leading-snug break-words">
+              <h3 className="font-headline text-2xl max-sm:text-[22px] lg:text-[26px] font-extrabold text-slate-900 tracking-tight leading-snug break-words">
                 {vocab.word}
               </h3>
               {!isPhrasePos && (phonetic || vocab.phonetic) && (
@@ -848,26 +864,297 @@ export default function VocabCard({
                 </div>
               )}
             </div>
-            
-            {onPronounce && (
-              <button
-                type="button"
-                onPointerEnter={() => vocab?.word && preloadVoice(vocab.word)}
-                onFocus={() => vocab?.word && preloadVoice(vocab.word)}
-                onClick={() => onPronounce(vocab.word, audioUrl || vocab.audioUrl)}
-                className="w-9 h-9 rounded-full bg-slate-100 hover:bg-surface-crimson-subtle text-slate-500 hover:text-crimson-primary flex items-center justify-center transition-colors shadow-2xs shrink-0 mt-0.5 cursor-pointer"
-                title="Phát âm từ vựng"
-              >
-                <span className="material-symbols-outlined text-[19px]">volume_up</span>
-              </button>
-            )}
-          </div>
-        </div>
 
-        {/* Bottom: POS Badge */}
-        <div className="flex flex-col gap-2 pt-2">
-          <div className="flex items-center gap-2 flex-wrap">
-            {getPosBadge()}
+            {/* [MOBILE] max-sm:-mt-4 max-sm:-mr-1: nâng nhẹ cụm nút loa và 3 chấm lên cân đối góc trên phải */}
+            <div className="flex items-center gap-1.5 shrink-0 mt-0.5 max-sm:-mt-4 max-sm:-mr-1">
+              {/* [MOBILE] Hiển thị trạng thái Sao / Lưu gọn nếu từ đang được đánh dấu */}
+              {(isFavorite || isBookmarked) && (
+                <div className="hidden max-sm:flex items-center gap-1">
+                  {isFavorite && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = toggleVocabStarred(vocab);
+                        setIsFavorite(next);
+                      }}
+                      className="w-7 h-7 rounded-full bg-amber-50 text-amber-500 border border-amber-200/80 flex items-center justify-center shadow-2xs cursor-pointer"
+                      title="Bỏ đánh dấu sao"
+                      aria-label="Bỏ đánh dấu sao"
+                    >
+                      <span className="material-symbols-outlined text-[16px]">star</span>
+                    </button>
+                  )}
+                  {isBookmarked && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = toggleVocabBookmarked(vocab);
+                        setIsBookmarked(next);
+                      }}
+                      className="w-7 h-7 rounded-full bg-surface-crimson-subtle text-crimson-primary border border-red-200/80 flex items-center justify-center shadow-2xs cursor-pointer"
+                      title="Bỏ lưu danh sách học"
+                      aria-label="Bỏ lưu danh sách học"
+                    >
+                      <span className="material-symbols-outlined text-[16px]">bookmark</span>
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {/* [MOBILE] Nút chuông gợi ý gom Collocation (nếu có) */}
+              {mergeableCollocations.length > 0 && (
+                <div ref={mobileMergePopoverRef} className="relative hidden max-sm:block">
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setIsMobileActionsOpen(false);
+                      setIsMergePopoverOpen((prev) => !prev);
+                    }}
+                    title={`Có ${mergeableCollocations.length} collocation lẻ có thể gom vào "${vocab.word}"`}
+                    aria-label={`Gợi ý gom ${mergeableCollocations.length} collocation vào từ ${vocab.word}`}
+                    className={`relative w-9 h-9 rounded-full flex items-center justify-center transition-all cursor-pointer shrink-0 ${
+                      isMergePopoverOpen
+                        ? 'bg-slate-900 text-white shadow-sm'
+                        : cardImageUrl
+                        ? 'bg-white/90 backdrop-blur-md text-slate-600 hover:text-slate-950 shadow-sm ring-1 ring-slate-900/5'
+                        : 'bg-slate-100 text-slate-500 hover:text-slate-950'
+                    }`}
+                  >
+                    <span className="material-symbols-outlined text-[18px]">
+                      {isMergePopoverOpen ? 'notifications_active' : 'notifications'}
+                    </span>
+                    <span
+                      className={`absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-crimson-primary ${
+                        isMergePopoverOpen ? 'ring-2 ring-slate-900' : 'ring-2 ring-white'
+                      }`}
+                    />
+                  </button>
+
+                  {isMergePopoverOpen && (
+                    <div
+                      onClick={(e) => e.stopPropagation()}
+                      className="absolute right-0 top-full mt-2 w-[min(310px,calc(100vw-3rem))] rounded-2xl bg-white border border-slate-200/90 shadow-[0_20px_50px_-12px_rgba(15,23,42,0.22)] overflow-hidden z-50 animate-in fade-in zoom-in-95 duration-150"
+                    >
+                      <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="material-symbols-outlined text-[18px] text-indigo-600 shrink-0">
+                            call_merge
+                          </span>
+                          <span className="text-xs font-extrabold text-slate-900 truncate">
+                            Gợi ý gom Collocation
+                          </span>
+                          <span className="px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[10px] font-bold tabular-nums shrink-0">
+                            {mergeableCollocations.length}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setIsMergePopoverOpen(false)}
+                          className="w-6 h-6 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100 flex items-center justify-center transition-colors cursor-pointer shrink-0"
+                          title="Đóng"
+                        >
+                          <span className="material-symbols-outlined text-[15px]">close</span>
+                        </button>
+                      </div>
+
+                      <div className="px-4 pt-2.5 pb-1 text-[11px] text-slate-500 leading-relaxed">
+                        Gom cụm lẻ vào thẳng từ <strong className="text-slate-800">{vocab.word}</strong> (dữ liệu nghĩa, ví dụ và danh sách bài đọc sẽ được giữ nguyên, thẻ lẻ được gỡ bỏ).
+                      </div>
+
+                      <div className="p-3 flex flex-col gap-2 max-h-[260px] overflow-y-auto custom-scrollbar">
+                        {mergeableCollocations.map((rc) => {
+                          const info = extractCollocationContent(rc);
+                          const isBusy = mergingColId === (rc.id || rc.word);
+                          return (
+                            <div
+                              key={rc.id || rc.word}
+                              className="p-3 rounded-xl bg-slate-50/90 border border-slate-200/80 flex flex-col gap-2"
+                            >
+                              <div className="flex flex-col gap-0.5 min-w-0">
+                                <span className="text-xs font-bold text-collocation-indigo truncate">
+                                  {info.phrase}
+                                </span>
+                                {info.meaning && (
+                                  <span className="text-[11px] text-slate-600 line-clamp-2">
+                                    {info.meaning}
+                                  </span>
+                                )}
+                              </div>
+
+                              <div className="flex items-center justify-end gap-1.5 pt-0.5">
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => dismissCollocationMerge(vocab, rc)}
+                                  className="h-7 px-2.5 rounded-lg bg-white hover:bg-slate-100 text-slate-600 border border-slate-200 text-[11px] font-semibold transition-colors cursor-pointer disabled:opacity-50"
+                                >
+                                  Bỏ qua
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={async () => {
+                                    setMergingColId(rc.id || rc.word);
+                                    try {
+                                      await onMergeCollocation(vocab, rc);
+                                    } finally {
+                                      setMergingColId(null);
+                                    }
+                                  }}
+                                  className="h-7 px-3 rounded-lg bg-slate-900 hover:bg-indigo-600 text-white text-[11px] font-bold inline-flex items-center gap-1 transition-colors cursor-pointer active:scale-95 disabled:opacity-50"
+                                >
+                                  <span
+                                    className={`material-symbols-outlined text-[14px] ${
+                                      isBusy ? 'animate-spin' : ''
+                                    }`}
+                                  >
+                                    {isBusy ? 'progress_activity' : 'call_merge'}
+                                  </span>
+                                  <span>{isBusy ? 'Đang gom...' : 'Gom vào từ này'}</span>
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {onPronounce && (
+                <button
+                  type="button"
+                  onPointerEnter={() => vocab?.word && preloadVoice(vocab.word)}
+                  onFocus={() => vocab?.word && preloadVoice(vocab.word)}
+                  onClick={() => onPronounce(vocab.word, audioUrl || vocab.audioUrl)}
+                  /* [MOBILE] touch-target: vùng chạm 44px trên cảm ứng */
+                  className="touch-target w-9 h-9 rounded-full bg-slate-100 hover:bg-surface-crimson-subtle text-slate-500 hover:text-crimson-primary flex items-center justify-center transition-colors shadow-2xs shrink-0 cursor-pointer"
+                  title="Phát âm từ vựng"
+                >
+                  <span className="material-symbols-outlined text-[19px]">volume_up</span>
+                </button>
+              )}
+
+              {/* [MOBILE] Nút menu tùy chọn thẻ nằm góc trên phải cạnh nút Loa, bấm mới xổ Sao/Lưu/Sửa/Xóa */}
+              <div ref={mobileActionsRef} className="relative hidden max-sm:block">
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setIsMergePopoverOpen(false);
+                    setIsMobileActionsOpen((prev) => !prev);
+                  }}
+                  className={`w-9 h-9 rounded-full flex items-center justify-center transition-colors shadow-2xs shrink-0 cursor-pointer ${
+                    isMobileActionsOpen
+                      ? 'bg-slate-900 text-white'
+                      : cardImageUrl
+                      ? 'bg-white/90 backdrop-blur-md text-slate-600 hover:text-slate-900 ring-1 ring-slate-900/5'
+                      : 'bg-slate-100 text-slate-500 hover:text-slate-800'
+                  }`}
+                  title="Tùy chọn thẻ từ vựng"
+                  aria-label="Tùy chọn thẻ từ vựng"
+                  aria-expanded={isMobileActionsOpen}
+                >
+                  <span className="material-symbols-outlined text-[19px]">more_vert</span>
+                </button>
+
+                {isMobileActionsOpen && (
+                  <div
+                    onClick={(e) => e.stopPropagation()}
+                    className="absolute right-0 top-full mt-1.5 w-44 rounded-2xl bg-white border border-slate-200/90 shadow-xl py-1.5 z-50 animate-in fade-in zoom-in-95 duration-100"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = toggleVocabStarred(vocab);
+                        setIsFavorite(next);
+                        setIsMobileActionsOpen(false);
+                      }}
+                      className={`w-full px-3.5 py-2 text-left text-xs font-semibold flex items-center gap-2.5 transition-colors cursor-pointer ${
+                        isFavorite
+                          ? 'text-amber-600 bg-amber-50/70'
+                          : 'text-slate-700 hover:bg-slate-50'
+                      }`}
+                    >
+                      <span className="material-symbols-outlined text-[18px]">
+                        {isFavorite ? 'star' : 'star_outline'}
+                      </span>
+                      <span>{isFavorite ? 'Bỏ đánh dấu sao' : 'Đánh dấu sao'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = toggleVocabBookmarked(vocab);
+                        setIsBookmarked(next);
+                        setIsMobileActionsOpen(false);
+                      }}
+                      className={`w-full px-3.5 py-2 text-left text-xs font-semibold flex items-center gap-2.5 transition-colors cursor-pointer ${
+                        isBookmarked
+                          ? 'text-crimson-primary bg-surface-crimson-subtle/70'
+                          : 'text-slate-700 hover:bg-slate-50'
+                      }`}
+                    >
+                      <span className="material-symbols-outlined text-[18px]">
+                        {isBookmarked ? 'bookmark' : 'bookmark_border'}
+                      </span>
+                      <span>{isBookmarked ? 'Bỏ lưu ôn tập' : 'Lưu ôn tập'}</span>
+                    </button>
+
+                    {(onEdit || onDelete) && (
+                      <div className="my-1 border-t border-slate-100" />
+                    )}
+
+                    {onEdit && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsMobileActionsOpen(false);
+                          onEdit(vocab);
+                        }}
+                        className="w-full px-3.5 py-2 text-left text-xs font-semibold text-slate-700 hover:bg-blue-50 hover:text-blue-600 flex items-center gap-2.5 transition-colors cursor-pointer"
+                      >
+                        <span className="material-symbols-outlined text-[18px]">edit</span>
+                        <span>Chỉnh sửa</span>
+                      </button>
+                    )}
+
+                    {onDelete && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsMobileActionsOpen(false);
+                          onDelete(vocab.id);
+                        }}
+                        className="w-full px-3.5 py-2 text-left text-xs font-semibold text-rose-600 hover:bg-rose-50 flex items-center gap-2.5 transition-colors cursor-pointer"
+                      >
+                        <span className="material-symbols-outlined text-[18px]">delete</span>
+                        <span>Xóa từ vựng</span>
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* [MOBILE] Nút đóng khi thẻ hiển thị trong VocabDetailModal */}
+              {onClose && (
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className={`hidden max-sm:flex w-9 h-9 rounded-full text-slate-500 hover:text-slate-800 items-center justify-center transition-colors cursor-pointer shrink-0 ${
+                    cardImageUrl
+                      ? 'bg-white/90 backdrop-blur-md shadow-sm ring-1 ring-slate-900/5'
+                      : 'bg-slate-100 hover:bg-slate-200/80'
+                  }`}
+                  title="Đóng (ESC)"
+                  aria-label="Đóng thẻ"
+                >
+                  <span className="material-symbols-outlined text-[19px]">close</span>
+                </button>
+              )}
+            </div>
           </div>
         </div>
 
@@ -876,7 +1163,7 @@ export default function VocabCard({
       {/* ======================================================== */}
       {/* CỘT PHẢI: NGHĨA [VI], PATTERNS, COLLOCATIONS, VÍ DỤ/NOTE */}
       {/* ======================================================== */}
-      <div className="flex-1 flex flex-col gap-4 justify-between">
+      <div className="flex-1 max-sm:min-w-0 flex flex-col gap-4 max-sm:gap-3 justify-between">
         
         {/* HÀNG 1: NGHĨA TIẾNG VIỆT CHUNG VỚI ICON [VI] & ACTIONS */}
         <div
@@ -888,7 +1175,7 @@ export default function VocabCard({
         >
           <div className="relative z-20 flex flex-col gap-3 flex-1 min-w-0">
             {visibleMeanings.map((mItem, mIdx) => (
-              <div key={mIdx} className="flex flex-col gap-2">
+              <div key={mIdx} className="flex flex-col gap-2 max-sm:min-w-0">
                 <div className="flex items-start gap-2.5">
                   <span className="inline-flex items-center justify-center px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-xs font-bold border border-slate-300/80 shrink-0 mt-0.5 font-mono shadow-2xs">
                     VI
@@ -918,7 +1205,8 @@ export default function VocabCard({
 
                 {/* Từ đồng nghĩa riêng của từng nét nghĩa */}
                 {isExpanded && mItem.synonyms.length > 0 && (
-                  <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                  /* [MOBILE] cuộn ngang mượt trên 1 hàng khi có nhiều từ đồng nghĩa */
+                  <div className="flex flex-wrap items-center gap-1.5 text-xs max-sm:flex-nowrap max-sm:overflow-x-auto no-scrollbar max-sm:w-full">
                     <button
                       type="button"
                       onClick={(e) => {
@@ -929,7 +1217,7 @@ export default function VocabCard({
                           onSelectRelatedWord(mItem.synonyms[0], vocab.word);
                         }
                       }}
-                      className="inline-flex items-center gap-1 mr-0.5 text-[11px] font-bold uppercase tracking-wider text-slate-400 hover:text-slate-800 transition-colors shrink-0 cursor-pointer group/lbl"
+                      className="inline-flex items-center gap-1 mr-0.5 text-[11px] font-bold uppercase tracking-wider text-slate-400 hover:text-slate-800 transition-colors shrink-0 max-sm:whitespace-nowrap cursor-pointer group/lbl"
                       title={`Bấm để mở hộp thoại xem toàn bộ các từ đồng nghĩa (${mItem.synonyms.join(', ')})`}
                     >
                       <span className="material-symbols-outlined text-[13px] text-slate-400 group-hover/lbl:text-slate-700 transition-colors">
@@ -947,7 +1235,7 @@ export default function VocabCard({
                             onSelectRelatedWord(word, vocab.word);
                           }
                         }}
-                        className="inline-flex items-center px-2.5 py-0.5 rounded-lg text-xs font-semibold bg-white/95 text-slate-800 border border-slate-200/90 hover:bg-slate-900 hover:border-slate-900 hover:text-white shadow-2xs active:scale-95 transition-all cursor-pointer"
+                        className="inline-flex items-center px-2.5 py-0.5 rounded-lg text-xs font-semibold bg-white/95 text-slate-800 border border-slate-200/90 hover:bg-slate-900 hover:border-slate-900 hover:text-white shadow-2xs active:scale-95 transition-all cursor-pointer max-sm:shrink-0 max-sm:whitespace-nowrap"
                         title={`Bấm để mở nhanh thẻ từ vựng: "${word}"`}
                       >
                         <span>{word}</span>
@@ -958,7 +1246,8 @@ export default function VocabCard({
 
                 {/* Nghĩa tương đương riêng của từng nét nghĩa */}
                 {isExpanded && mItem.closeMeanings.length > 0 && (
-                  <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                  /* [MOBILE] cuộn ngang mượt trên 1 hàng khi có nhiều từ gần nghĩa */
+                  <div className="flex flex-wrap items-center gap-1.5 text-xs max-sm:flex-nowrap max-sm:overflow-x-auto no-scrollbar max-sm:w-full">
                     <button
                       type="button"
                       onClick={(e) => {
@@ -969,7 +1258,7 @@ export default function VocabCard({
                           onSelectRelatedWord(mItem.closeMeanings[0], vocab.word);
                         }
                       }}
-                      className="inline-flex items-center gap-1 mr-0.5 text-[11px] font-bold uppercase tracking-wider text-slate-400 hover:text-slate-800 transition-colors shrink-0 cursor-pointer group/lbl"
+                      className="inline-flex items-center gap-1 mr-0.5 text-[11px] font-bold uppercase tracking-wider text-slate-400 hover:text-slate-800 transition-colors shrink-0 max-sm:whitespace-nowrap cursor-pointer group/lbl"
                       title={`Bấm để mở hộp thoại xem toàn bộ các từ có nghĩa tương đương (${mItem.closeMeanings.join(', ')})`}
                     >
                       <span className="text-[14px] text-slate-400 group-hover/lbl:text-slate-700 leading-none font-bold transition-colors" aria-hidden="true">≈</span>
@@ -985,7 +1274,7 @@ export default function VocabCard({
                             onSelectRelatedWord(word, vocab.word);
                           }
                         }}
-                        className="inline-flex items-center px-2.5 py-0.5 rounded-lg text-xs font-semibold bg-white/95 text-slate-800 border border-slate-200/90 hover:bg-slate-900 hover:border-slate-900 hover:text-white shadow-2xs active:scale-95 transition-all cursor-pointer"
+                        className="inline-flex items-center px-2.5 py-0.5 rounded-lg text-xs font-semibold bg-white/95 text-slate-800 border border-slate-200/90 hover:bg-slate-900 hover:border-slate-900 hover:text-white shadow-2xs active:scale-95 transition-all cursor-pointer max-sm:shrink-0 max-sm:whitespace-nowrap"
                         title={`Bấm để mở nhanh thẻ từ vựng: "${word}"`}
                       >
                         <span>{word}</span>
@@ -998,7 +1287,8 @@ export default function VocabCard({
 
             {/* Hiển thị Từ đồng nghĩa chung nếu chưa hiển thị ở từng nét nghĩa */}
             {isExpanded && !hasItemLevelDetails && globalSynonyms.length > 0 && (
-              <div className="flex flex-wrap items-center gap-1.5 text-xs">
+              /* [MOBILE] cuộn ngang mượt trên 1 hàng khi có nhiều từ đồng nghĩa */
+              <div className="flex flex-wrap items-center gap-1.5 text-xs max-sm:flex-nowrap max-sm:overflow-x-auto no-scrollbar max-sm:w-full">
                 <button
                   type="button"
                   onClick={(e) => {
@@ -1009,7 +1299,7 @@ export default function VocabCard({
                       onSelectRelatedWord(globalSynonyms[0], vocab.word);
                     }
                   }}
-                  className="inline-flex items-center gap-1 mr-0.5 text-[11px] font-bold uppercase tracking-wider text-slate-400 hover:text-slate-800 transition-colors shrink-0 cursor-pointer group/lbl"
+                  className="inline-flex items-center gap-1 mr-0.5 text-[11px] font-bold uppercase tracking-wider text-slate-400 hover:text-slate-800 transition-colors shrink-0 max-sm:whitespace-nowrap cursor-pointer group/lbl"
                   title={`Bấm để mở hộp thoại xem toàn bộ các từ đồng nghĩa (${globalSynonyms.join(', ')})`}
                 >
                   <span className="material-symbols-outlined text-[13px] text-slate-400 group-hover/lbl:text-slate-700 transition-colors">
@@ -1027,7 +1317,7 @@ export default function VocabCard({
                         onSelectRelatedWord(word, vocab.word);
                       }
                     }}
-                    className="inline-flex items-center px-2.5 py-0.5 rounded-lg text-xs font-semibold bg-white/95 text-slate-800 border border-slate-200/90 hover:bg-slate-900 hover:border-slate-900 hover:text-white shadow-2xs active:scale-95 transition-all cursor-pointer"
+                    className="inline-flex items-center px-2.5 py-0.5 rounded-lg text-xs font-semibold bg-white/95 text-slate-800 border border-slate-200/90 hover:bg-slate-900 hover:border-slate-900 hover:text-white shadow-2xs active:scale-95 transition-all cursor-pointer max-sm:shrink-0 max-sm:whitespace-nowrap"
                     title={`Bấm để mở nhanh thẻ từ vựng: "${word}"`}
                   >
                     <span>{word}</span>
@@ -1038,7 +1328,8 @@ export default function VocabCard({
 
             {/* Hiển thị Nghĩa tương đương chung nếu chưa hiển thị ở từng nét nghĩa */}
             {isExpanded && !hasItemLevelDetails && globalCloseMeanings.length > 0 && (
-              <div className="flex flex-wrap items-center gap-1.5 text-xs">
+              /* [MOBILE] cuộn ngang mượt trên 1 hàng khi có nhiều từ gần nghĩa */
+              <div className="flex flex-wrap items-center gap-1.5 text-xs max-sm:flex-nowrap max-sm:overflow-x-auto no-scrollbar max-sm:w-full">
                 <button
                   type="button"
                   onClick={(e) => {
@@ -1049,7 +1340,7 @@ export default function VocabCard({
                       onSelectRelatedWord(globalCloseMeanings[0], vocab.word);
                     }
                   }}
-                  className="inline-flex items-center gap-1 mr-0.5 text-[11px] font-bold uppercase tracking-wider text-slate-400 hover:text-slate-800 transition-colors shrink-0 cursor-pointer group/lbl"
+                  className="inline-flex items-center gap-1 mr-0.5 text-[11px] font-bold uppercase tracking-wider text-slate-400 hover:text-slate-800 transition-colors shrink-0 max-sm:whitespace-nowrap cursor-pointer group/lbl"
                   title={`Bấm để mở hộp thoại xem toàn bộ các từ có nghĩa tương đương (${globalCloseMeanings.join(', ')})`}
                 >
                   <span className="text-[14px] text-slate-400 group-hover/lbl:text-slate-700 leading-none font-bold transition-colors" aria-hidden="true">≈</span>
@@ -1065,7 +1356,7 @@ export default function VocabCard({
                         onSelectRelatedWord(word, vocab.word);
                       }
                     }}
-                    className="inline-flex items-center px-2.5 py-0.5 rounded-lg text-xs font-semibold bg-white/95 text-slate-800 border border-slate-200/90 hover:bg-slate-900 hover:border-slate-900 hover:text-white shadow-2xs active:scale-95 transition-all cursor-pointer"
+                    className="inline-flex items-center px-2.5 py-0.5 rounded-lg text-xs font-semibold bg-white/95 text-slate-800 border border-slate-200/90 hover:bg-slate-900 hover:border-slate-900 hover:text-white shadow-2xs active:scale-95 transition-all cursor-pointer max-sm:shrink-0 max-sm:whitespace-nowrap"
                     title={`Bấm để mở nhanh thẻ từ vựng: "${word}"`}
                   >
                     <span>{word}</span>
@@ -1076,7 +1367,8 @@ export default function VocabCard({
           </div>
 
           {/* Action Buttons: Chuông gợi ý gom Collocation (nếu có) + Bánh răng cài đặt */}
-          <div className="relative z-30 flex items-center gap-1.5 shrink-0 -mt-1.5">
+          {/* [MOBILE] max-sm:hidden: trên điện thoại đã gom gọn lên góc trên phải cạnh nút Loa */}
+          <div className="relative z-30 flex items-center gap-1.5 shrink-0 -mt-1.5 max-sm:hidden">
             {mergeableCollocations.length > 0 && (
               <div ref={mergePopoverRef} className="relative">
                 <button
@@ -1108,7 +1400,8 @@ export default function VocabCard({
                 {isMergePopoverOpen && (
                   <div
                     onClick={(e) => e.stopPropagation()}
-                    className="absolute right-0 top-full mt-2 w-[310px] sm:w-[360px] rounded-2xl bg-white border border-slate-200/90 shadow-[0_20px_50px_-12px_rgba(15,23,42,0.22)] overflow-hidden z-50 animate-in fade-in zoom-in-95 duration-150"
+                    /* [MOBILE] không tràn mép trái trên màn hình 320-360px */
+                    className="max-sm:w-[calc(100vw-3rem)] max-sm:max-w-[310px] absolute right-0 top-full mt-2 w-[310px] sm:w-[360px] rounded-2xl bg-white border border-slate-200/90 shadow-[0_20px_50px_-12px_rgba(15,23,42,0.22)] overflow-hidden z-50 animate-in fade-in zoom-in-95 duration-150"
                   >
                     <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2 min-w-0">
@@ -1205,7 +1498,8 @@ export default function VocabCard({
               }`}
             >
               {/* 4 icon sổ theo chiều ngang sang trái khi hover vào icon bánh răng */}
-              <div className="flex items-center overflow-hidden max-w-0 opacity-0 group-hover/actions:max-w-[160px] group-hover/actions:opacity-100 group-focus-within/actions:max-w-[160px] group-focus-within/actions:opacity-100 transition-all duration-300 ease-out">
+              {/* [MOBILE] Màn hình cảm ứng không có hover: luôn hiện 4 nút thao tác */}
+              <div className="flex items-center overflow-hidden max-w-0 opacity-0 group-hover/actions:max-w-[160px] group-hover/actions:opacity-100 group-focus-within/actions:max-w-[160px] group-focus-within/actions:opacity-100 transition-all duration-300 ease-out [@media(hover:none)]:max-w-[160px] [@media(hover:none)]:opacity-100">
                 <div className="flex items-center gap-1 pr-1">
                   <button
                     type="button"
@@ -1298,8 +1592,9 @@ export default function VocabCard({
 
         {/* HÀNG 1.5: TỪ GỐC LIÊN KẾT CỦA COLLOCATION (BÊN DƯỚI ĐƯỜNG KẺ BORDER-B) */}
         {isExpanded && isCollocation && allCollocationRootWords.length > 0 && (
-          <div className="relative z-20 flex flex-wrap items-center gap-1.5 text-xs">
-            <span className="inline-flex items-center gap-1 mr-0.5 text-[11px] font-bold uppercase tracking-wider text-slate-400 shrink-0">
+          /* [MOBILE] cuộn ngang mượt trên 1 hàng khi có nhiều từ gốc liên kết */
+          <div className="relative z-20 flex flex-wrap items-center gap-1.5 text-xs max-sm:flex-nowrap max-sm:overflow-x-auto no-scrollbar max-sm:w-full">
+            <span className="inline-flex items-center gap-1 mr-0.5 text-[11px] font-bold uppercase tracking-wider text-slate-400 shrink-0 max-sm:whitespace-nowrap">
               <span className="material-symbols-outlined text-[13px] text-slate-400">
                 link
               </span>
@@ -1315,7 +1610,7 @@ export default function VocabCard({
                     onSelectRelatedWord(word, vocab.word);
                   }
                 }}
-                className="inline-flex items-center px-2.5 py-0.5 rounded-lg text-xs font-semibold bg-white/95 text-slate-800 border border-slate-200/90 hover:bg-slate-900 hover:border-slate-900 hover:text-white shadow-2xs active:scale-95 transition-all cursor-pointer"
+                className="inline-flex items-center px-2.5 py-0.5 rounded-lg text-xs font-semibold bg-white/95 text-slate-800 border border-slate-200/90 hover:bg-slate-900 hover:border-slate-900 hover:text-white shadow-2xs active:scale-95 transition-all cursor-pointer max-sm:shrink-0 max-sm:whitespace-nowrap"
                 title={`Bấm để mở nhanh thẻ từ vựng gốc: "${word}"`}
               >
                 <span>{word}</span>
@@ -1342,7 +1637,7 @@ export default function VocabCard({
               {patterns.map((pat, pIdx) => (
                 <div
                   key={`p-${pIdx}`}
-                  className="relative p-3.5 rounded-2xl flex flex-col gap-2 group/pat"
+                  className="relative p-3.5 rounded-2xl flex flex-col gap-2 max-sm:min-w-0 group/pat"
                 >
                   {/* Khung nền hình chữ nhật ở tầng z-0 (nằm dưới ảnh minh họa z-10) */}
                   <div
@@ -1351,12 +1646,13 @@ export default function VocabCard({
                   />
 
                   {/* Pattern thẳng hàng với Nghĩa (z-20: luôn nổi trên ảnh minh họa) */}
-                  <div className="relative z-20 flex items-center gap-2.5 flex-wrap">
-                    <span className="font-mono text-xs sm:text-sm font-bold text-crimson-primary bg-white px-2.5 py-0.5 rounded-lg border border-red-200/70 shadow-2xs">
+                  {/* [MOBILE] giữ trên cùng 1 hàng, phần dài hơn sẽ cuộn ngang mượt mà */}
+                  <div className="relative z-20 flex items-center gap-2.5 flex-wrap max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:gap-2 no-scrollbar max-sm:w-full">
+                    <span className="font-mono text-xs sm:text-sm font-bold text-crimson-primary bg-white px-2.5 py-0.5 rounded-lg border border-red-200/70 shadow-2xs max-sm:shrink-0 max-sm:whitespace-nowrap">
                       {pat.pattern}
                     </span>
-                    <span className="text-slate-300 font-bold">—</span>
-                    <span className="text-xs sm:text-sm font-semibold text-slate-800">
+                    <span className="text-slate-300 font-bold max-sm:shrink-0">—</span>
+                    <span className="text-xs sm:text-sm font-semibold text-slate-800 max-sm:shrink-0 max-sm:whitespace-nowrap max-sm:pr-1">
                       {pat.meaning || generalMeaning}
                     </span>
                   </div>
@@ -1420,7 +1716,7 @@ export default function VocabCard({
                         ? `Bấm để mở thẻ Collocation: "${col.linkedWord}"`
                         : undefined
                     }
-                    className={`relative p-3.5 rounded-2xl flex flex-col gap-2 group/col ${
+                    className={`relative p-3.5 rounded-2xl flex flex-col gap-2 max-sm:min-w-0 group/col ${
                       canOpenLinked ? 'cursor-pointer' : ''
                     }`}
                   >
@@ -1435,14 +1731,15 @@ export default function VocabCard({
                     />
 
                     {/* Collocation thẳng hàng với Nghĩa (z-20: luôn nổi trên ảnh minh họa) */}
-                    <div className="relative z-20 flex items-center gap-2.5 flex-wrap">
-                      <span className="text-xs sm:text-sm font-bold text-collocation-indigo bg-white px-2.5 py-0.5 rounded-lg border border-indigo-200/70 shadow-2xs">
+                    {/* [MOBILE] giữ trên cùng 1 hàng, phần dài hơn sẽ cuộn ngang mượt mà */}
+                    <div className="relative z-20 flex items-center gap-2.5 flex-wrap max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:gap-2 no-scrollbar max-sm:w-full">
+                      <span className="text-xs sm:text-sm font-bold text-collocation-indigo bg-white px-2.5 py-0.5 rounded-lg border border-indigo-200/70 shadow-2xs max-sm:shrink-0 max-sm:whitespace-nowrap">
                         {col.phrase}
                       </span>
                       {col.meaning && (
                         <>
-                          <span className="text-slate-300 font-bold">—</span>
-                          <span className="text-xs sm:text-sm font-semibold text-slate-800">
+                          <span className="text-slate-300 font-bold max-sm:shrink-0">—</span>
+                          <span className="text-xs sm:text-sm font-semibold text-slate-800 max-sm:shrink-0 max-sm:whitespace-nowrap max-sm:pr-1">
                             {col.meaning}
                           </span>
                         </>
@@ -1547,7 +1844,7 @@ export default function VocabCard({
                   return (
                     <div
                       key={`pv-${pvIdx}`}
-                      className="relative p-3.5 rounded-2xl flex flex-col gap-2 group/pv"
+                      className="relative p-3.5 rounded-2xl flex flex-col gap-2 max-sm:min-w-0 group/pv"
                     >
                       {/* Khung nền hình chữ nhật ở tầng z-0 (nằm dưới ảnh minh họa z-10) */}
                       <div
@@ -1556,12 +1853,13 @@ export default function VocabCard({
                       />
 
                       {/* Phrasal Verb thẳng hàng với Nghĩa (z-20: luôn nổi trên ảnh minh họa) */}
-                      <div className="relative z-20 flex items-center gap-2.5 flex-wrap">
-                        <span className="text-xs sm:text-sm font-bold font-mono text-teal-900 bg-white px-2.5 py-0.5 rounded-lg border border-teal-200/70 shadow-2xs">
+                      {/* [MOBILE] giữ trên cùng 1 hàng, phần dài hơn sẽ cuộn ngang mượt mà */}
+                      <div className="relative z-20 flex items-center gap-2.5 flex-wrap max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:gap-2 no-scrollbar max-sm:w-full">
+                        <span className="text-xs sm:text-sm font-bold font-mono text-teal-900 bg-white px-2.5 py-0.5 rounded-lg border border-teal-200/70 shadow-2xs max-sm:shrink-0 max-sm:whitespace-nowrap">
                           {phraseText}
                         </span>
-                        <span className="text-slate-300 font-bold">—</span>
-                        <span className="text-xs sm:text-sm font-semibold text-slate-800">
+                        <span className="text-slate-300 font-bold max-sm:shrink-0">—</span>
+                        <span className="text-xs sm:text-sm font-semibold text-slate-800 max-sm:shrink-0 max-sm:whitespace-nowrap max-sm:pr-1">
                           {pvMeaning}
                         </span>
                       </div>
@@ -1609,7 +1907,7 @@ export default function VocabCard({
                           ? `Bấm để mở thẻ Phrasal Verb: "${linkedPv.phrase}"`
                           : undefined
                       }
-                      className={`relative p-3.5 rounded-2xl flex flex-col gap-2 group/pv ${
+                      className={`relative p-3.5 rounded-2xl flex flex-col gap-2 max-sm:min-w-0 group/pv ${
                         canOpen ? 'cursor-pointer' : ''
                       }`}
                     >
@@ -1621,14 +1919,15 @@ export default function VocabCard({
                             : 'group-hover/pv:border-teal-200'
                         }`}
                       />
-                      <div className="relative z-20 flex items-center gap-2.5 flex-wrap">
-                        <span className="text-xs sm:text-sm font-bold font-mono text-teal-900 bg-white px-2.5 py-0.5 rounded-lg border border-teal-200/70 shadow-2xs">
+                      {/* [MOBILE] giữ trên cùng 1 hàng, phần dài hơn sẽ cuộn ngang mượt mà */}
+                      <div className="relative z-20 flex items-center gap-2.5 flex-wrap max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:gap-2 no-scrollbar max-sm:w-full">
+                        <span className="text-xs sm:text-sm font-bold font-mono text-teal-900 bg-white px-2.5 py-0.5 rounded-lg border border-teal-200/70 shadow-2xs max-sm:shrink-0 max-sm:whitespace-nowrap">
                           {linkedPv.phrase}
                         </span>
                         {linkedPv.meaning && (
                           <>
-                            <span className="text-slate-300 font-bold">—</span>
-                            <span className="text-xs sm:text-sm font-semibold text-slate-800">
+                            <span className="text-slate-300 font-bold max-sm:shrink-0">—</span>
+                            <span className="text-xs sm:text-sm font-semibold text-slate-800 max-sm:shrink-0 max-sm:whitespace-nowrap max-sm:pr-1">
                               {linkedPv.meaning}
                             </span>
                           </>
@@ -1674,12 +1973,13 @@ export default function VocabCard({
 
         {/* FOOTER CỦA CARD: WORD FAMILY (KHI MỞ RỘNG) + NÚT THU GỌN/XEM THÊM & NÚT DANH SÁCH (GÓC DƯỚI PHẢI) */}
         {hasVisibleWordFamily && (
+          /* [MOBILE] cuộn ngang mượt trên 1 hàng khi có nhiều từ trong Word Family */
           <div
-            className={`flex items-center gap-1.5 flex-wrap text-xs ${
+            className={`flex items-center gap-1.5 flex-wrap text-xs max-sm:flex-nowrap max-sm:overflow-x-auto no-scrollbar max-sm:w-full ${
               hasVisibleMiddleContent ? 'pt-2.5 border-t border-slate-100' : ''
             }`}
           >
-            <span className="relative z-20 text-[10px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1 mr-0.5 shrink-0">
+            <span className="relative z-20 text-[10px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1 mr-0.5 shrink-0 max-sm:whitespace-nowrap">
               <span className="material-symbols-outlined text-[13px]">home</span>
               Word Family:
             </span>
@@ -1694,7 +1994,7 @@ export default function VocabCard({
                   }
                 }}
                 title={`Bấm để mở nhanh thẻ từ vựng: "${wf}"`}
-                className="relative z-20 inline-flex items-center px-2.5 py-0.5 rounded-lg text-[11px] border bg-white/95 text-slate-700 border-slate-200/90 font-medium hover:bg-slate-100 hover:border-slate-300 hover:text-slate-900 transition-all cursor-pointer active:scale-95"
+                className="relative z-20 inline-flex items-center px-2.5 py-0.5 rounded-lg text-[11px] border bg-white/95 text-slate-700 border-slate-200/90 font-medium hover:bg-slate-100 hover:border-slate-300 hover:text-slate-900 transition-all cursor-pointer active:scale-95 max-sm:shrink-0 max-sm:whitespace-nowrap"
               >
                 <span>{wf}</span>
               </button>
@@ -1704,14 +2004,15 @@ export default function VocabCard({
 
         {/* FOOTER CỦA CARD: CỤM PHRASAL VERB CÙNG ĐỘNG TỪ GỐC (KHI MỞ RỘNG) */}
         {hasVisiblePhrasalCluster && (
+          /* [MOBILE] cuộn ngang mượt trên 1 hàng khi có nhiều cụm động từ cùng gốc */
           <div
-            className={`flex items-center gap-1.5 flex-wrap text-xs ${
+            className={`flex items-center gap-1.5 flex-wrap text-xs max-sm:flex-nowrap max-sm:overflow-x-auto no-scrollbar max-sm:w-full ${
               hasVisibleMiddleContent || hasVisibleWordFamily
                 ? 'pt-2.5 border-t border-slate-100'
                 : ''
             }`}
           >
-            <span className="relative z-20 text-[10px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1 mr-0.5 shrink-0">
+            <span className="relative z-20 text-[10px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1 mr-0.5 shrink-0 max-sm:whitespace-nowrap">
               <span className="material-symbols-outlined text-[13px] text-teal-600">extension</span>
               Cùng gốc {phrasalClusterInfo.rootVerb}:
             </span>
@@ -1733,7 +2034,7 @@ export default function VocabCard({
                       ? `Đang xem "${sib.phrase}"`
                       : `Bấm để mở nhanh thẻ Phrasal Verb: "${sib.phrase}"${sib.meaning ? ` — ${sib.meaning}` : ''}`
                   }
-                  className={`relative z-20 inline-flex items-center px-2.5 py-0.5 rounded-lg text-[11px] border shadow-2xs transition-all ${
+                  className={`relative z-20 inline-flex items-center px-2.5 py-0.5 rounded-lg text-[11px] border shadow-2xs transition-all max-sm:shrink-0 max-sm:whitespace-nowrap ${
                     isCurrentPhrase
                       ? 'bg-slate-100 text-slate-900 border-slate-300 font-bold cursor-default'
                       : 'bg-white/95 text-slate-700 border-slate-200/90 font-medium hover:bg-slate-100 hover:border-slate-300 hover:text-slate-900 cursor-pointer active:scale-95'
@@ -1747,12 +2048,13 @@ export default function VocabCard({
         )}
 
         {(hasCollapsibleContent || (showReadingList && readingListItems.length > 0)) && (
-          <div className="relative z-20 flex items-center justify-between gap-2 flex-wrap mt-auto pt-1">
+          /* [MOBILE] max-sm:flex-nowrap: giữ "Thu gọn" bên trái và dải danh sách bài đọc cuộn ngang trên 1 hàng bên phải */
+          <div className="relative z-20 flex items-center justify-between gap-2 flex-wrap max-sm:flex-nowrap max-sm:gap-2.5 mt-auto pt-1">
             {hasCollapsibleContent ? (
               <button
                 type="button"
                 onClick={() => setIsExpanded(!isExpanded)}
-                className="inline-flex items-center gap-1 text-xs font-semibold text-slate-500 hover:text-crimson-primary transition-colors cursor-pointer select-none"
+                className="inline-flex items-center gap-1 text-xs font-semibold text-slate-500 hover:text-crimson-primary transition-colors cursor-pointer select-none max-sm:shrink-0 max-sm:whitespace-nowrap"
               >
                 <span>{isExpanded ? 'Thu gọn' : 'Xem thêm'}</span>
                 <span className="material-symbols-outlined text-[16px]">
@@ -1760,11 +2062,12 @@ export default function VocabCard({
                 </span>
               </button>
             ) : (
-              <span />
+              <span className="max-sm:hidden" />
             )}
 
             {showReadingList && readingListItems.length > 0 && (
-              <div className="flex items-center justify-end gap-1.5 flex-wrap ml-auto">
+              /* [MOBILE] cuộn ngang khi nằm trong nhiều danh sách bài đọc; phần tử đầu max-sm:ml-auto để khi ít vẫn căn sát phải */
+              <div className="flex items-center justify-end gap-1.5 flex-wrap ml-auto max-sm:flex-1 max-sm:min-w-0 max-sm:flex-nowrap max-sm:justify-start max-sm:overflow-x-auto no-scrollbar">
                 {readingListItems.map((listItem, idx) => {
                   const canNavigate = Boolean(onSelectReadingList && listItem.id);
                   return (
@@ -1783,7 +2086,9 @@ export default function VocabCard({
                           ? `Mở danh sách "${listItem.label}"`
                           : listItem.label
                       }
-                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-bold transition-all duration-150 ${
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-bold transition-all duration-150 max-sm:shrink-0 max-sm:whitespace-nowrap ${
+                        idx === 0 ? 'max-sm:ml-auto' : ''
+                      } ${
                         cardImageUrl
                           ? 'bg-white/95 backdrop-blur-md text-slate-800 border-slate-200/95 shadow-sm'
                           : 'bg-slate-50 text-slate-700 border-slate-200/95 shadow-2xs'

@@ -243,7 +243,8 @@ export default function OtpBlackHoleVerifier({
       <div className="w-full max-w-[400px] flex flex-col items-center text-center">
         {/* SÂN KHẤU 2D VECTOR (360 × 270) */}
         <div
-          className={`relative w-[340px] sm:w-[360px] h-[270px] flex items-center justify-center overflow-visible ${
+          /* [MOBILE] Màn hình rộng < 380px (iPhone SE, Android nhỏ): thu nhỏ cả khối để không tràn ngang */
+          className={`relative w-[340px] sm:w-[360px] h-[270px] flex items-center justify-center overflow-visible max-[380px]:scale-[0.82] max-[380px]:origin-center ${
             isError ? 'bh-reject-shake' : ''
           }`}
         >

@@ -315,11 +315,11 @@ export default function AddReadingListModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-slate-900/60 backdrop-blur-sm overflow-y-auto animate-in fade-in duration-200">
-      <div className="relative w-full max-w-[780px] bg-white rounded-2xl sm:rounded-3xl shadow-[0_25px_60px_-15px_rgba(15,23,42,0.3)] flex flex-col my-auto max-h-[92vh] overflow-hidden border border-slate-200/90 ring-1 ring-black/5 animate-in zoom-in-95 duration-150">
+        <div /* [MOBILE] modal: lề nhỏ hơn và chiều cao theo màn hình thật (dvh) trên điện thoại */ className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-slate-900/60 backdrop-blur-sm overflow-y-auto animate-in fade-in duration-200 max-sm:p-2">
+      <div className="relative w-full max-w-[780px] bg-white rounded-2xl sm:rounded-3xl shadow-[0_25px_60px_-15px_rgba(15,23,42,0.3)] flex flex-col my-auto max-h-[92vh] max-sm:max-h-[calc(100dvh-1rem)] overflow-hidden border border-slate-200/90 ring-1 ring-black/5 animate-in zoom-in-95 duration-150">
         
         {/* Modal Header */}
-        <div className="px-6 sm:px-8 py-4 flex items-center justify-between border-b border-slate-100 bg-white shrink-0">
+        <div className="px-6 sm:px-8 py-4 flex items-center justify-between border-b border-slate-100 bg-white shrink-0 max-sm:px-4">
           <div className="flex items-center gap-2.5">
             <span className="material-symbols-outlined text-[24px] text-crimson-primary shrink-0">
               article

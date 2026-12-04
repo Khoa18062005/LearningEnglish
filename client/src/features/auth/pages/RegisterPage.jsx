@@ -315,7 +315,7 @@ export default function RegisterPage({
   };
 
   return (
-    <div className="h-screen w-full overflow-hidden bg-white lg:bg-[linear-gradient(to_right,#ffffff_50%,#B91C1C_50%)] flex flex-col lg:flex-row selection:bg-surface-crimson-soft selection:text-crimson-dark">
+    <div /* [MOBILE] max-lg:h-dvh: chiều cao theo màn hình thật, không bị thanh địa chỉ che */ className="h-screen max-lg:h-dvh w-full overflow-hidden bg-white lg:bg-[linear-gradient(to_right,#ffffff_50%,#B91C1C_50%)] flex flex-col lg:flex-row selection:bg-surface-crimson-soft selection:text-crimson-dark">
       {/* Left Form Column: Cuộn độc lập, ngăn chặn overscroll ra ngoài window */}
       <div className="w-full lg:w-1/2 h-full overflow-y-auto overscroll-contain flex flex-col items-center justify-start py-8 sm:py-10 px-6 sm:px-10 lg:px-12 bg-white custom-scrollbar">
         <div
@@ -676,7 +676,7 @@ export default function RegisterPage({
 
       {/* Loading Modal Overlay khi đang tạo mã OTP & gửi email */}
       {loading && (
-        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-200">
+                <div /* [MOBILE] modal: lề nhỏ hơn và chiều cao theo màn hình thật (dvh) trên điện thoại */ className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-200 max-sm:p-2">
           <div className="bg-white rounded-3xl p-7 sm:p-8 max-w-[420px] w-full shadow-2xl border border-slate-100 flex flex-col items-center text-center animate-in zoom-in-95 duration-200">
             {/* Animated Icon with Glowing Rings */}
             <div className="relative mb-5 flex items-center justify-center">

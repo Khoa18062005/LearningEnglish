@@ -56,14 +56,15 @@ export default function VocabDetailModal({
       role="dialog"
       aria-modal="true"
       data-stacked-detail={stacked ? 'true' : undefined}
-      className={`fixed inset-0 ${stacked ? 'z-[70]' : 'z-50'} flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-200`}
+      className={`fixed inset-0 ${stacked ? 'z-[70]' : 'z-50'} flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-200 max-sm:p-2`}
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
       <div
         ref={modalRef}
-        className="w-full max-w-[1240px] max-h-[92vh] overflow-y-auto rounded-2xl sm:rounded-3xl shadow-2xl custom-scrollbar animate-in zoom-in-95 duration-200"
+        /* [MOBILE] modal: lề nhỏ hơn và chiều cao theo màn hình thật (dvh) trên điện thoại */
+        className="w-full max-w-[1240px] max-h-[92vh] overflow-y-auto rounded-2xl sm:rounded-3xl shadow-2xl custom-scrollbar animate-in zoom-in-95 duration-200 max-sm:max-h-[calc(100dvh-1rem)] max-lg:overscroll-contain"
       >
         <VocabCard
           vocab={activeVocab}

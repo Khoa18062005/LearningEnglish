@@ -650,9 +650,10 @@ export default function DatePicker({
       {/* Popover Calendar Dropdown (Tự động mở lên trên hoặc xuống dưới tùy theo khoảng trống) */}
       {isOpen && (
         <div
+          /* [MOBILE] Lịch không tràn mép phải trên màn hình 320-360px */
           className={`absolute left-0 ${
             openUpward ? 'bottom-full mb-2' : 'top-full mt-2'
-          } z-[100] w-[310px] sm:w-[325px] bg-white rounded-2xl shadow-[0_16px_40px_rgba(0,0,0,0.22)] border border-slate-200/90 p-3.5 animate-in fade-in zoom-in-95 duration-150 select-none`}
+          } z-[100] w-[310px] sm:w-[325px] max-sm:w-[calc(100vw-3rem)] max-sm:max-w-[310px] bg-white rounded-2xl shadow-[0_16px_40px_rgba(0,0,0,0.22)] border border-slate-200/90 p-3.5 animate-in fade-in zoom-in-95 duration-150 select-none`}
         >
           {/* Header: Custom Month & Year Selectors + Arrow Nav */}
           <div className="flex items-center justify-between gap-1 pb-3 border-b border-slate-100 relative">

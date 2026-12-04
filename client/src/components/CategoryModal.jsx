@@ -149,12 +149,13 @@ function CategoryModalContent({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-slate-900/55 backdrop-blur-sm overflow-y-auto"
+      /* [MOBILE] modal: lề nhỏ hơn và chiều cao theo màn hình thật (dvh) trên điện thoại */
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-slate-900/55 backdrop-blur-sm overflow-y-auto max-sm:p-2"
       role="dialog"
       aria-modal="true"
       aria-labelledby="category-modal-title"
     >
-      <div className="relative w-full max-w-[640px] bg-white rounded-2xl shadow-[0_24px_60px_-15px_rgba(15,23,42,0.28)] flex flex-col my-auto max-h-[92vh] overflow-hidden border border-slate-200/90">
+      <div className="relative w-full max-w-[640px] bg-white rounded-2xl shadow-[0_24px_60px_-15px_rgba(15,23,42,0.28)] flex flex-col my-auto max-h-[92vh] max-sm:max-h-[calc(100dvh-1rem)] overflow-hidden border border-slate-200/90">
         {/* Header tối giản đồng bộ với AddVocabModal */}
         <div className="px-6 pt-5 pb-4 flex items-start justify-between gap-4 border-b border-slate-100 bg-white shrink-0">
           <div className="min-w-0">
@@ -377,7 +378,7 @@ function CategoryModalContent({
                 <span className="text-[11px] font-mono text-slate-400 uppercase">{colorCode}</span>
               </div>
 
-              <div className="grid grid-cols-8 gap-2">
+              <div className="grid grid-cols-8 gap-2 max-sm:gap-1.5">
                 {PRESET_COLORS.map((c) => {
                   const isSelected = colorCode.toLowerCase() === c.value.toLowerCase();
                   return (

@@ -827,7 +827,8 @@ export default function Sidebar({
 
   return (
     <aside
-      className={`fixed left-0 top-0 h-full w-[260px] z-50 flex flex-col justify-between overflow-hidden border-r transition-transform duration-300 ease-in-out ${
+      /* [MOBILE] max-sm:w-[86vw]: màn 320-360px vẫn chừa mép để bấm ra ngoài đóng ngăn kéo; safe-area né tai thỏ / thanh Home */
+      className={`max-sm:w-[86vw] max-sm:max-w-[320px] max-lg:pt-[env(safe-area-inset-top)] max-lg:pb-[env(safe-area-inset-bottom)] fixed left-0 top-0 h-full w-[260px] z-50 flex flex-col justify-between overflow-hidden border-r transition-transform duration-300 ease-in-out ${
         isCosmicMode
           ? 'bg-[#091022] border-slate-800/90 shadow-[1px_0_24px_rgba(0,0,0,0.45)] text-slate-200'
           : 'bg-card-white border-slate-line shadow-[0_1px_8px_rgba(0,0,0,0.04)]'

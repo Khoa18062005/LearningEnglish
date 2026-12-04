@@ -37,7 +37,7 @@ export default function ProfilePage({
 
   if (!currentUser) {
     return (
-      <div className="flex flex-col items-center justify-center min-h-[60vh] px-4 text-center">
+      <div /* [MOBILE] max-lg:h-dvh: chiều cao theo màn hình thật, không bị thanh địa chỉ che */ className="flex flex-col items-center justify-center min-h-[60vh] max-lg:min-h-[60dvh] px-4 text-center">
         <div className="w-16 h-16 rounded-2xl bg-surface-crimson-soft text-crimson-primary flex items-center justify-center mb-4 shadow-sm">
           <span className="material-symbols-outlined text-[32px]">lock</span>
         </div>
@@ -105,8 +105,11 @@ export default function ProfilePage({
       {/* ======================================================== */}
       {/* TOP RED HERO CARD (Profile Banner + Mascot + 4 Stat Cards) */}
       {/* ======================================================== */}
-      <section className="px-6 lg:px-8 pt-5">
-        <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-[#c41b26] via-[#d3212c] to-[#c61e27] shadow-lg border border-red-500/25 px-6 py-5 sm:px-8 sm:py-5 text-white transition-all">
+      <section /* [MOBILE] max-sm:px-4: lề ngang 16px trên điện thoại */ className="max-sm:px-4 px-6 lg:px-8 pt-5">
+        <div
+          /* [MOBILE] max-sm:px-4 max-sm:py-4: gọn lề cover đỏ trên điện thoại */
+          className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-[#c41b26] via-[#d3212c] to-[#c61e27] shadow-lg border border-red-500/25 px-6 py-5 sm:px-8 sm:py-5 max-sm:px-4 max-sm:py-4 text-white transition-all"
+        >
           {/* Decorative glowing halos in background */}
           <div className="absolute -left-12 -top-12 w-80 h-80 bg-white/15 rounded-full blur-2xl pointer-events-none" />
           <div className="absolute -right-12 -bottom-12 w-72 h-72 bg-white/10 rounded-full blur-2xl pointer-events-none" />
@@ -123,11 +126,13 @@ export default function ProfilePage({
             <circle cx="100" cy="100" r="100" fill="none" stroke="currentColor" strokeWidth="1" />
           </svg>
 
-          <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
+          {/* [MOBILE] max-sm:flex-col-reverse max-sm:gap-4: trên điện thoại đặt ảnh phi hành gia bên trên, 4 thẻ thuộc tính bên dưới */}
+          <div className="relative z-10 flex flex-col max-sm:flex-col-reverse max-sm:gap-4 md:flex-row md:items-center justify-between gap-6">
             {/* Cột trái: Badges + Tiêu đề + Dòng chào mừng + 4 Thẻ thông tin căn giữa đều đối xứng */}
             <div className="flex flex-col gap-3.5 sm:gap-4 flex-1 min-w-0 max-w-3xl lg:max-w-4xl">
               {/* Badges & Title */}
-              <div className="flex flex-col gap-1.5">
+              {/* [MOBILE] max-sm:hidden: ẩn badge, tiêu đề và lời chào trên cover đỏ điện thoại */}
+              <div className="flex flex-col gap-1.5 max-sm:hidden">
                 <div className="flex items-center gap-2">
                   <span className="px-2 py-0.5 rounded-md bg-yellow-400/30 text-yellow-200 text-[10px] font-black uppercase tracking-wider border border-yellow-300/60 backdrop-blur-xs select-none shadow-[0_0_12px_rgba(250,204,21,0.25)]">
                     USER PROFILE
@@ -216,7 +221,8 @@ export default function ProfilePage({
             </div>
 
             {/* Cột phải: Phi hành gia to đẹp nổi bật, xác định chiều cao chuẩn xác */}
-            <div className="relative shrink-0 flex items-center justify-center self-center md:self-auto group/mascot pr-1 sm:pr-4">
+            {/* [MOBILE] max-sm:pr-0: căn giữa cân đối trên điện thoại */}
+            <div className="relative shrink-0 flex items-center justify-center self-center md:self-auto group/mascot pr-1 sm:pr-4 max-sm:pr-0">
               <div className="absolute inset-0 bg-white/20 rounded-full blur-2xl scale-90 animate-pulse group-hover/mascot:scale-110 transition-transform duration-300" />
               <img
                 src={astronautImg}
@@ -231,10 +237,11 @@ export default function ProfilePage({
       {/* ======================================================== */}
       {/* MAIN TWO-COLUMN LAYOUT: Left (Info) | Right (Radar)      */}
       {/* ======================================================== */}
-      <section className="px-6 lg:px-8 pt-5">
+      <section /* [MOBILE] max-sm:px-4: lề ngang 16px trên điện thoại */ className="max-sm:px-4 px-6 lg:px-8 pt-5">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
           {/* HÀNG 1 - CỘT TRÁI: THÔNG TIN CÁ NHÂN */}
-          <div className="lg:col-span-4 xl:col-span-4 flex flex-col">
+          {/* [MOBILE] max-lg:order-last: trên giao diện mobile (<1024px) đưa Thông tin cá nhân xuống dưới cùng, bên dưới ma trận tích lũy */}
+          <div className="lg:col-span-4 xl:col-span-4 flex flex-col max-lg:order-last">
             <UserProfileCard
               currentUser={currentUser}
               onOpenEditModal={() => setIsEditProfileModalOpen(true)}

@@ -83,6 +83,14 @@ export default function VocabActivityHeatmap({
   const containerRef = useRef(null);
   const scaleContainerRef = useRef(null);
   const yearDropdownRef = useRef(null);
+  // [MOBILE] Trên màn hình hẹp, heatmap cuộn ngang: tự cuộn tới cuối để thấy các tuần gần nhất
+  const heatmapScrollRef = useRef(null);
+  useEffect(() => {
+    const el = heatmapScrollRef.current;
+    if (el && el.scrollWidth > el.clientWidth) {
+      el.scrollLeft = el.scrollWidth;
+    }
+  }, []);
 
   // Đóng dropdown khi click ra ngoài
   useEffect(() => {
@@ -403,7 +411,7 @@ export default function VocabActivityHeatmap({
         </div>
 
         {/* LƯỚI BIỂU ĐỒ HEATMAP */}
-        <div className="w-full overflow-x-auto py-4 sm:py-5 flex items-center">
+        <div ref={heatmapScrollRef} className="w-full overflow-x-auto py-4 sm:py-5 flex items-center">
           <div className="min-w-[860px] w-full">
             <svg
               width="100%"

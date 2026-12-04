@@ -83,10 +83,14 @@ export default function PhrasalVerbsPage({
       {/* ======================================================== */}
       {/* SEARCH, FILTER & SORT TOOLBAR (Đồng bộ h-11, không banner) */}
       {/* ======================================================== */}
-      <section className="px-6 lg:px-8 pt-5 pb-5">
-        <div className="flex flex-col lg:flex-row items-stretch lg:items-center gap-3">
+      <section
+        /* Ghim cố định thanh tìm kiếm & bộ lọc khi cuộn danh sách dài trên cả PC lẫn điện thoại */
+        className="sticky top-0 z-[35] bg-canvas-slate/95 backdrop-blur-md max-sm:px-4 px-6 lg:px-8 py-3.5 sm:py-4"
+      >
+        <div className="flex flex-col lg:flex-row items-stretch lg:items-center gap-3 max-sm:gap-2.5">
           {/* Thanh tìm kiếm */}
-          <div className="relative flex-1 min-w-0 h-11 flex items-center">
+          {/* [MOBILE] max-lg:flex-none max-lg:w-full: tránh flex-1 trong flex-col làm xẹp chiều cao h-11 của ô tìm kiếm */}
+          <div className="relative flex-1 max-lg:flex-none max-lg:w-full min-w-0 h-11 flex items-center">
             <span className="material-symbols-outlined absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-[19px] pointer-events-none">
               search
             </span>
@@ -95,7 +99,7 @@ export default function PhrasalVerbsPage({
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               placeholder="Tìm theo động từ gốc (pick, take...), cụm phrasal verb hoặc nghĩa tiếng Việt..."
-              className="w-full h-full pl-10 pr-24 bg-white border border-slate-200/90 rounded-xl text-[13px] outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-600/10 transition-all text-slate-900 placeholder:text-slate-400 shadow-2xs"
+              className={`w-full h-full pl-10 ${searchTerm ? 'pr-24' : 'pr-24 max-lg:pr-4'} bg-white border border-slate-200/90 rounded-xl text-[13px] outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-600/10 transition-all text-slate-900 placeholder:text-slate-400 shadow-2xs`}
             />
             {searchTerm && (
               <div className="absolute right-2.5 top-1/2 -translate-y-1/2 flex items-center gap-1.5">
@@ -114,18 +118,18 @@ export default function PhrasalVerbsPage({
             )}
           </div>
 
-          <div className="flex items-center gap-2.5 flex-wrap sm:flex-nowrap shrink-0">
+          <div className="flex items-center gap-2.5 flex-wrap sm:flex-nowrap shrink-0 max-sm:w-full">
             {/* Bộ lọc nhanh Tất cả / Từ 2 cụm */}
             {showMultiFilterToggle && (
               <div
                 role="group"
                 aria-label="Lọc số lượng cụm"
-                className="flex items-center gap-1 p-1 h-11 bg-slate-100/95 rounded-xl border border-slate-200/80 shadow-2xs shrink-0"
+                className="flex items-center gap-1 p-1 h-11 bg-slate-100/95 rounded-xl border border-slate-200/80 shadow-2xs shrink-0 max-sm:w-full"
               >
                 <button
                   type="button"
                   onClick={() => setMinCountFilter('all')}
-                  className={`h-full px-2.5 rounded-lg text-xs inline-flex items-center justify-center whitespace-nowrap border transition-all duration-150 cursor-pointer ${
+                  className={`h-full px-2.5 rounded-lg text-xs inline-flex items-center justify-center whitespace-nowrap border transition-all duration-150 cursor-pointer max-sm:flex-1 ${
                     minCountFilter === 'all'
                       ? 'bg-teal-600 text-white font-bold border-teal-600 shadow-xs'
                       : 'border-transparent text-slate-600 font-medium hover:text-slate-950 hover:bg-slate-200/75'
@@ -136,7 +140,7 @@ export default function PhrasalVerbsPage({
                 <button
                   type="button"
                   onClick={() => setMinCountFilter('multi')}
-                  className={`h-full px-2.5 rounded-lg text-xs inline-flex items-center justify-center whitespace-nowrap border transition-all duration-150 cursor-pointer ${
+                  className={`h-full px-2.5 rounded-lg text-xs inline-flex items-center justify-center whitespace-nowrap border transition-all duration-150 cursor-pointer max-sm:flex-1 ${
                     minCountFilter === 'multi'
                       ? 'bg-teal-600 text-white font-bold border-teal-600 shadow-xs'
                       : 'border-transparent text-slate-600 font-medium hover:text-slate-950 hover:bg-slate-200/75'
@@ -151,7 +155,7 @@ export default function PhrasalVerbsPage({
             <div
               role="group"
               aria-label="Sắp xếp cụm Phrasal Verb"
-              className="flex items-center gap-1 p-1 h-11 bg-slate-100/95 rounded-xl border border-slate-200/80 shadow-2xs shrink-0 overflow-x-auto no-scrollbar"
+              className="flex items-center gap-1 p-1 h-11 bg-slate-100/95 rounded-xl border border-slate-200/80 shadow-2xs shrink-0 overflow-x-auto no-scrollbar max-sm:w-full"
             >
               {SORT_OPTIONS.map((opt) => {
                 const isActive = sortBy === opt.id;
@@ -161,7 +165,7 @@ export default function PhrasalVerbsPage({
                     type="button"
                     onClick={() => setSortBy(opt.id)}
                     title={opt.title || opt.label}
-                    className={`h-full px-3 rounded-lg text-xs inline-flex items-center justify-center gap-1.5 whitespace-nowrap border transition-all duration-150 cursor-pointer shrink-0 ${
+                    className={`h-full px-3 max-sm:px-2 rounded-lg text-xs inline-flex items-center justify-center gap-1.5 max-sm:gap-1 whitespace-nowrap border transition-all duration-150 cursor-pointer shrink-0 max-sm:flex-auto ${
                       isActive
                         ? 'bg-slate-900 text-white font-bold border-slate-900 shadow-xs'
                         : 'border-transparent text-slate-600 font-medium hover:text-slate-950 hover:bg-slate-200/75'
@@ -188,7 +192,7 @@ export default function PhrasalVerbsPage({
       {/* ======================================================== */}
       {/* GRID OF PHRASAL VERB ROOT CLUSTERS                       */}
       {/* ======================================================== */}
-      <section className="px-6 lg:px-8 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 items-stretch">
+      <section /* [MOBILE] max-sm:px-4: lề ngang 16px trên điện thoại */ className="max-sm:px-4 px-6 lg:px-8 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 items-stretch">
         {groupsToDisplay.length === 0 ? (
           <div className="col-span-full py-20 flex flex-col items-center justify-center text-center bg-white rounded-2xl border border-slate-200/80 shadow-2xs px-6">
             <div className="w-12 h-12 rounded-2xl bg-teal-600 text-white flex items-center justify-center mb-3 shadow-xs">

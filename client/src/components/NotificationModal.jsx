@@ -96,7 +96,7 @@ export default function NotificationModal({
     <div
       role="dialog"
       aria-modal="true"
-      className={`fixed inset-0 ${zIndex || 'z-[70]'} flex items-center justify-center p-4 bg-slate-950/50 backdrop-blur-[2px] animate-in fade-in duration-150`}
+      className={`fixed inset-0 ${zIndex || 'z-[70]'} flex items-center justify-center p-4 bg-slate-950/50 backdrop-blur-[2px] animate-in fade-in duration-150 max-sm:p-2`} /* [MOBILE] modal: lề nhỏ hơn và chiều cao theo màn hình thật (dvh) trên điện thoại */
       onClick={onClose}
     >
       <div

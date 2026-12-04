@@ -1031,7 +1031,7 @@ export default function QuizStage({
       : customTotalInput || (isDerivedCustomTotal ? String(totalSelectedQuestions) : '');
 
     stageContent = (
-      <div className="relative isolate min-h-[calc(100vh-64px)] w-full flex items-center justify-center px-4 sm:px-6 py-7 overflow-hidden">
+      <div /* [MOBILE] max-lg:h-dvh: chiều cao theo màn hình thật, không bị thanh địa chỉ che */ className="relative isolate min-h-[calc(100vh-64px)] max-lg:min-h-[calc(100dvh-64px)] w-full flex items-center justify-center px-4 sm:px-6 py-7 overflow-hidden">
         <CosmicBackdrop2D />
 
         <div
@@ -1514,7 +1514,7 @@ export default function QuizStage({
         : 'Đã hoàn tất — cùng ôn lại các từ còn nhầm nhé!';
 
     stageContent = (
-      <div className="relative isolate min-h-[calc(100vh-64px)] w-full px-4 sm:px-6 py-8 overflow-hidden">
+      <div /* [MOBILE] max-lg:h-dvh: chiều cao theo màn hình thật, không bị thanh địa chỉ che */ className="relative isolate min-h-[calc(100vh-64px)] max-lg:min-h-[calc(100dvh-64px)] w-full px-4 sm:px-6 py-8 overflow-hidden">
         <CosmicBackdrop2D />
 
         <div className="relative z-10 max-w-[960px] mx-auto flex flex-col gap-5 animate-in fade-in duration-300">
@@ -1852,7 +1852,7 @@ export default function QuizStage({
     const hintPreview = buildHintDisplay(currentQuestion.correctAnswer, hintLevel);
 
     stageContent = (
-      <div className="relative isolate min-h-[calc(100vh-64px)] w-full flex flex-col items-center justify-center px-4 sm:px-6 py-6 overflow-hidden">
+      <div /* [MOBILE] max-lg:h-dvh: chiều cao theo màn hình thật, không bị thanh địa chỉ che */ className="relative isolate min-h-[calc(100vh-64px)] max-lg:min-h-[calc(100dvh-64px)] w-full flex flex-col items-center justify-center px-4 sm:px-6 py-6 overflow-hidden">
         <CosmicBackdrop2D />
 
         <div
@@ -1959,8 +1959,8 @@ export default function QuizStage({
             </div>
 
             {currentQuestion.inputMode === 'mcq' && !isCurrentAnswered && (
-              <span className="hidden sm:inline-flex items-center gap-1 text-[11px] font-medium text-slate-400">
-                Phím tắt <kbd className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-mono text-[10px]">1–{currentQuestion.options.length}</kbd>
+              <span className="hidden sm:inline-flex items-center gap-1 text-[11px] font-medium text-slate-400 [@media(hover:none)]:hidden">
+                Phím tắt <kbd className="[@media(hover:none)]:hidden px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-mono text-[10px]">1–{currentQuestion.options.length}</kbd>
               </span>
             )}
           </div>
@@ -2507,7 +2507,8 @@ export default function QuizStage({
           aria-modal="true"
           aria-labelledby="quiz-exit-confirm-title"
           onClick={() => setExitConfirmMode(null)}
-          className="fixed inset-0 z-[75] flex items-center justify-center px-4 bg-[#050A18]/75 backdrop-blur-xs animate-in fade-in duration-150"
+          /* [MOBILE] modal: lề nhỏ hơn và chiều cao theo màn hình thật (dvh) trên điện thoại */
+          className="fixed inset-0 z-[75] flex items-center justify-center px-4 bg-[#050A18]/75 backdrop-blur-xs animate-in fade-in duration-150 max-sm:px-2"
         >
           <div
             onClick={(e) => e.stopPropagation()}

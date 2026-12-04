@@ -85,7 +85,8 @@ export default function SortDropdown({ sortBy = 'newest', onSortChange, classNam
       <button
         type="button"
         onClick={() => setIsOpen(!isOpen)}
-        className={`h-11 px-3.5 flex items-center gap-1.5 rounded-xl text-xs font-semibold whitespace-nowrap border transition-all duration-150 cursor-pointer ${
+        /* [MOBILE] Cố định chiều rộng max-sm:w-[120px] để không nhảy kích thước và hiển thị đủ "Gần nhất"; màn <360px tự co theo icon */
+        className={`h-11 px-3.5 max-sm:w-[120px] max-sm:px-2 max-[360px]:w-auto flex items-center max-sm:justify-between gap-1.5 max-sm:gap-1 rounded-xl text-xs font-semibold whitespace-nowrap border transition-all duration-150 cursor-pointer ${
           isOpen || isCustomSort
             ? currentOption.id === 'starred'
               ? 'bg-amber-50/70 text-amber-900 border-amber-300 shadow-xs ring-2 ring-amber-400/15'
@@ -96,25 +97,28 @@ export default function SortDropdown({ sortBy = 'newest', onSortChange, classNam
         }`}
         title={`Đang chọn: ${currentOption.label}`}
       >
-        <span
-          className={`material-symbols-outlined text-[18px] ${
-            currentOption.id === 'starred'
-              ? 'text-amber-500'
+        <span className="flex items-center gap-1.5 max-sm:gap-1 min-w-0">
+          <span
+            className={`material-symbols-outlined text-[18px] shrink-0 ${
+              currentOption.id === 'starred'
+                ? 'text-amber-500'
+                : currentOption.id === 'bookmarked'
+                ? 'text-crimson-primary'
+                : 'text-crimson-primary'
+            }`}
+          >
+            {currentOption.id === 'starred'
+              ? 'star'
               : currentOption.id === 'bookmarked'
-              ? 'text-crimson-primary'
-              : 'text-crimson-primary'
-          }`}
-        >
-          {currentOption.id === 'starred'
-            ? 'star'
-            : currentOption.id === 'bookmarked'
-            ? 'bookmark'
-            : 'swap_vert'}
+              ? 'bookmark'
+              : 'swap_vert'}
+          </span>
+          <span className="hidden sm:inline">{currentOption.label}</span>
+          {/* [MOBILE] tự cắt gọn bằng truncate trong khung cố định, ẩn chữ ở màn rất hẹp (<360px) */}
+          <span className="sm:hidden truncate max-[360px]:hidden">{currentOption.shortLabel}</span>
         </span>
-        <span className="hidden sm:inline">{currentOption.label}</span>
-        <span className="sm:hidden">{currentOption.shortLabel}</span>
         <span
-          className={`material-symbols-outlined text-[16px] transition-transform duration-200 text-slate-400 ${
+          className={`material-symbols-outlined text-[16px] shrink-0 transition-transform duration-200 text-slate-400 ${
             isOpen ? 'rotate-180 text-crimson-primary' : ''
           }`}
         >
@@ -123,7 +127,7 @@ export default function SortDropdown({ sortBy = 'newest', onSortChange, classNam
       </button>
 
       {isOpen && (
-        <div className="absolute right-0 top-full mt-1.5 w-56 bg-white rounded-xl shadow-xl border border-slate-200/90 py-1.5 z-50 animate-in fade-in zoom-in-95 duration-100 divide-y divide-slate-100">
+        <div className="absolute right-0 top-full mt-1.5 w-56 max-sm:w-[min(14rem,calc(100vw-2rem))] bg-white rounded-xl shadow-xl border border-slate-200/90 py-1.5 z-50 animate-in fade-in zoom-in-95 duration-100 divide-y divide-slate-100">
           
           {/* Section 1: Sắp xếp từ vựng theo */}
           <div className="pb-1">

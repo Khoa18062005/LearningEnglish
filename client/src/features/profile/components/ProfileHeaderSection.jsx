@@ -29,7 +29,7 @@ export default function ProfileHeaderSection({
   const [isCollapsed, setIsCollapsed] = useState(false);
 
   return (
-    <section className="px-6 lg:px-8 pt-5 pb-2">
+    <section /* [MOBILE] max-sm:px-4: lề ngang 16px trên điện thoại */ className="max-sm:px-4 px-6 lg:px-8 pt-5 pb-2">
       {/* Top Banner Control Bar (Header of Profile Section) */}
       <div className="flex items-center justify-between mb-2.5">
         <div className="flex items-center gap-2">

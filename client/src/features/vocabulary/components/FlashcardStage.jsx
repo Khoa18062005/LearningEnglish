@@ -775,6 +775,27 @@ export default function FlashcardStage({
     }
   }, [currentIndex, isCompleted, clearFlipTimers]);
 
+  // [MOBILE] Vuốt ngang trên thẻ để chuyển thẻ (thay cho phím ←/→ trên điện thoại). Chạm để lật vẫn giữ nguyên.
+  const swipeStartRef = useRef(null);
+  const handleCardTouchStart = (e) => {
+    const t = e.touches?.[0];
+    swipeStartRef.current = t ? { x: t.clientX, y: t.clientY } : null;
+  };
+  const handleCardTouchEnd = (e) => {
+    const start = swipeStartRef.current;
+    swipeStartRef.current = null;
+    const t = e.changedTouches?.[0];
+    if (!start || !t) return;
+    const dx = t.clientX - start.x;
+    const dy = t.clientY - start.y;
+    if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+    if (dx < 0) {
+      if (!isCompleted) handleGoNextCard();
+    } else {
+      handleGoPrevCard();
+    }
+  };
+
   const handleRevealNext = useCallback(() => {
     if (isCompleted || flipPhase !== 'idle') return;
     if (revealStep >= maxStep) {
@@ -1140,6 +1161,9 @@ export default function FlashcardStage({
             >
               {/* THẺ FLASHCARD CHÍNH (Hiệu ứng 2D Vector Flip thuần GPU, không đổi kích thước khung) */}
               <article
+                /* [MOBILE] Vuốt trái/phải để chuyển thẻ */
+                onTouchStart={handleCardTouchStart}
+                onTouchEnd={handleCardTouchEnd}
                 className={`relative w-full rounded-3xl bg-white border border-slate-200/90 shadow-[0_20px_50px_-14px_rgba(15,23,42,0.11)] overflow-hidden flex flex-col [transform:translateZ(0)] ${cardFlipClass}`}
               >
               {isFrontFace ? (
@@ -1148,7 +1172,8 @@ export default function FlashcardStage({
                 /* ================================================================ */
                 <div
                   onClick={handleRevealNext}
-                  className="group/front relative min-h-[430px] flex flex-col justify-between p-6 sm:p-8 cursor-pointer select-none bg-white"
+                  /* [MOBILE] Thẻ thấp hơn trên điện thoại màn nhỏ để còn thấy thanh điều khiển */
+                  className="max-sm:min-h-[min(430px,calc(100dvh-14rem))] group/front relative min-h-[430px] flex flex-col justify-between p-6 sm:p-8 cursor-pointer select-none bg-white"
                 >
                   {/* Thanh nhấn Crimson thanh mảnh trên đỉnh thẻ */}
                   <div className="absolute inset-x-0 top-0 h-1.5 bg-gradient-to-r from-[#b91c1c] via-[#e31e24] to-[#fb7185]" />
@@ -1275,7 +1300,7 @@ export default function FlashcardStage({
                         >
                           <VectorSoundWave active={isSpeaking} />
                           <span>{isSpeaking ? 'Đang phát âm...' : 'Nghe phát âm'}</span>
-                          <kbd className="px-1.5 py-0.5 rounded-md bg-white text-slate-500 text-[10px] font-mono border border-slate-200">
+                          <kbd className="[@media(hover:none)]:hidden px-1.5 py-0.5 rounded-md bg-white text-slate-500 text-[10px] font-mono border border-slate-200">
                             R
                           </kbd>
                         </button>
@@ -1329,7 +1354,7 @@ export default function FlashcardStage({
                 /* ================================================================ */
                 /* MẶT SAU (BACK STUDY CANVAS): 3 VÙNG CHUẨN + LẬT TỪNG TẦNG MƯỢT  */
                 /* ================================================================ */
-                <div className="flex flex-col min-h-[430px]">
+                <div className="flex flex-col min-h-[430px] max-sm:min-h-[min(430px,calc(100dvh-14rem))]">
                   {/* Thanh bước tầng kiến thức + Nút Lật mặt trước / Star / Bookmark / Hiện tất cả */}
                   <div className="px-5 sm:px-6 py-3 border-b border-slate-100 bg-slate-50/70 flex items-center justify-between gap-3 flex-wrap">
                     <div
@@ -1372,7 +1397,7 @@ export default function FlashcardStage({
                       >
                         <span className="material-symbols-outlined text-[15px]">flip</span>
                         <span className="hidden sm:inline">Mặt trước</span>
-                        <kbd className="hidden md:inline px-1 py-0.2 rounded bg-slate-100 text-slate-500 text-[9px] font-mono border border-slate-200">
+                        <kbd className="[@media(hover:none)]:hidden hidden md:inline px-1 py-0.2 rounded bg-slate-100 text-slate-500 text-[9px] font-mono border border-slate-200">
                           F
                         </kbd>
                       </button>
@@ -1487,7 +1512,7 @@ export default function FlashcardStage({
                           >
                             <VectorSoundWave active={isSpeaking} />
                             <span>{isSpeaking ? 'Đang phát âm...' : 'Nghe phát âm'}</span>
-                            <kbd className="ml-auto px-1.5 py-0.5 rounded bg-red-50 text-crimson-primary text-[10px] font-mono border border-red-200/80">
+                            <kbd className="[@media(hover:none)]:hidden ml-auto px-1.5 py-0.5 rounded bg-red-50 text-crimson-primary text-[10px] font-mono border border-red-200/80">
                               R
                             </kbd>
                           </button>
@@ -1505,7 +1530,7 @@ export default function FlashcardStage({
                     </div>
 
                     {/* VÙNG 2 (GIỮA): NỘI DUNG MỞ TỪNG TẦNG + THẺ MỜI MỞ TẦNG KẾ TIẾP */}
-                    <div className="p-6 sm:p-7 flex flex-col gap-4 overflow-y-auto max-h-[52vh] custom-scrollbar bg-white">
+                    <div className="p-6 sm:p-7 flex flex-col gap-4 overflow-y-auto max-h-[52vh] max-sm:max-h-[48dvh] max-lg:overscroll-contain custom-scrollbar bg-white">
                       {/* Trường hợp đang ở Bước 1 (mới mở Ảnh gợi ý, chưa mở Nghĩa tiếng Việt) */}
                       {!isLayerVisible('meaning') ? (
                         <div className="flex-1 flex flex-col items-center justify-center text-center py-6 px-4 gap-3 flashcard-layer-in">
@@ -1528,7 +1553,7 @@ export default function FlashcardStage({
                           >
                             <span className="material-symbols-outlined text-[16px]">description</span>
                             <span>Mở Nghĩa tiếng Việt</span>
-                            <kbd className="px-1.5 py-0.5 rounded bg-white/20 text-white text-[10px] font-mono">
+                            <kbd className="[@media(hover:none)]:hidden px-1.5 py-0.5 rounded bg-white/20 text-white text-[10px] font-mono">
                               Space
                             </kbd>
                           </button>
@@ -1794,7 +1819,8 @@ export default function FlashcardStage({
           </div>
 
           {/* BOTTOM NAVIGATION BAR */}
-          <div className="flex items-center justify-between gap-3 pt-2 max-w-[1040px] w-full mx-auto">
+          {/* [MOBILE] safe-area: thanh điều hướng thẻ không bị thanh Home iPhone che */}
+          <div className="flex items-center justify-between gap-3 pt-2 max-w-[1040px] w-full mx-auto max-sm:pb-[env(safe-area-inset-bottom)]">
             <button
               type="button"
               onClick={handleGoPrevCard}
@@ -1834,7 +1860,7 @@ export default function FlashcardStage({
                   <span>Mở {nextLayer?.label || 'bước tiếp theo'}</span>
                 </>
               )}
-              <kbd className="hidden sm:inline-flex items-center px-1.5 py-0.5 rounded bg-white/20 text-white text-[10px] font-mono">
+              <kbd className="[@media(hover:none)]:hidden hidden sm:inline-flex items-center px-1.5 py-0.5 rounded bg-white/20 text-white text-[10px] font-mono">
                 Space
               </kbd>
             </button>
@@ -1882,36 +1908,37 @@ export default function FlashcardStage({
               </div>
             )}
 
-            <div className="hidden sm:flex items-center justify-center gap-4 text-[11px] text-slate-400 select-none">
+            {/* [MOBILE] Ẩn bảng phím tắt trên màn hình cảm ứng (không có bàn phím) */}
+            <div className="hidden sm:flex items-center justify-center gap-4 text-[11px] text-slate-400 select-none [@media(hover:none)]:hidden">
               <span>
-                <kbd className="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-600 font-mono text-[10px]">
+                <kbd className="[@media(hover:none)]:hidden px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-600 font-mono text-[10px]">
                   Space
                 </kbd>{' '}
                 Lật / Mở tiếp
               </span>
               <span>
-                <kbd className="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-600 font-mono text-[10px]">
+                <kbd className="[@media(hover:none)]:hidden px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-600 font-mono text-[10px]">
                   F
                 </kbd>{' '}
                 Lật 2 mặt
               </span>
               <span>
-                <kbd className="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-600 font-mono text-[10px]">
+                <kbd className="[@media(hover:none)]:hidden px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-600 font-mono text-[10px]">
                   ←
                 </kbd>{' '}
-                <kbd className="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-600 font-mono text-[10px]">
+                <kbd className="[@media(hover:none)]:hidden px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-600 font-mono text-[10px]">
                   →
                 </kbd>{' '}
                 Chuyển thẻ
               </span>
               <span>
-                <kbd className="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-600 font-mono text-[10px]">
+                <kbd className="[@media(hover:none)]:hidden px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-600 font-mono text-[10px]">
                   R
                 </kbd>{' '}
                 Phát âm
               </span>
               <span>
-                <kbd className="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-600 font-mono text-[10px]">
+                <kbd className="[@media(hover:none)]:hidden px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-600 font-mono text-[10px]">
                   ESC
                 </kbd>{' '}
                 Thoát

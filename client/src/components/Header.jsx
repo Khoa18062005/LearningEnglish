@@ -47,7 +47,8 @@ export default function Header({
 
   return (
     <header
-      className={`relative shrink-0 w-full h-16 backdrop-blur-xl border-b z-40 flex items-center justify-between px-4 sm:px-6 gap-3 sm:gap-4 ${
+      /* [MOBILE] max-sm:px-3 max-sm:gap-2: Header chật ở màn 360px */
+      className={`relative shrink-0 w-full h-16 backdrop-blur-xl border-b z-40 flex items-center justify-between px-4 sm:px-6 gap-3 sm:gap-4 max-sm:px-3 max-sm:gap-2 ${
         isCosmicMode
           ? 'bg-[#091022]/95 border-slate-800/90 text-slate-100'
           : 'bg-card-white/90 border-slate-line/80'
@@ -61,7 +62,8 @@ export default function Header({
             type="button"
             onClick={onToggleSidebar}
             title="Mở rộng thanh điều hướng (Ctrl+B)"
-            className={`w-9 h-9 rounded-xl flex items-center justify-center border shadow-2xs transition-colors cursor-pointer active:scale-95 shrink-0 animate-in fade-in zoom-in-95 duration-200 group ${
+            /* [MOBILE] touch-target: vùng chạm 44px trên màn hình cảm ứng (xem index.css) */
+            className={`touch-target w-9 h-9 rounded-xl flex items-center justify-center border shadow-2xs transition-colors cursor-pointer active:scale-95 shrink-0 animate-in fade-in zoom-in-95 duration-200 group ${
               isCosmicMode
                 ? 'bg-slate-900 border-slate-700/90 text-slate-200 hover:text-white hover:bg-slate-800'
                 : 'text-text-high-contrast hover:text-crimson-primary hover:bg-surface-crimson-subtle border-slate-200/80 bg-white'
@@ -101,8 +103,9 @@ export default function Header({
         )}
 
         <div className="flex items-center gap-2 min-w-0 truncate">
+          {/* [MOBILE] max-sm:hidden: trên điện thoại chỉ giữ tên trang hiện tại trong breadcrumb */}
           <span
-            className={`font-bold flex items-center gap-1.5 shrink-0 ${
+            className={`font-bold flex items-center gap-1.5 shrink-0 max-sm:hidden ${
               isCosmicMode ? 'text-white' : 'text-text-high-contrast'
             }`}
           >
@@ -110,7 +113,7 @@ export default function Header({
             <span className={isSidebarCollapsed ? 'inline' : 'hidden md:inline'}>LexiconVocab LMS</span>
           </span>
           <span
-            className={`material-symbols-outlined text-[14px] shrink-0 ${
+            className={`material-symbols-outlined text-[14px] shrink-0 max-sm:hidden ${
               isCosmicMode ? 'text-slate-500' : 'text-text-disabled'
             }`}
           >
@@ -132,12 +135,12 @@ export default function Header({
               <button
                 type="button"
                 onClick={onNavigateListVocabulary}
-                className="shrink-0 text-text-muted hover:text-crimson-primary hover:underline underline-offset-4 decoration-2 transition-colors cursor-pointer"
+                className="shrink-0 text-text-muted hover:text-crimson-primary hover:underline underline-offset-4 decoration-2 transition-colors cursor-pointer max-sm:hidden"
                 title="Về trang List Vocabulary"
               >
                 List Vocabulary
               </button>
-              <span className="text-text-disabled shrink-0">/</span>
+              <span className="text-text-disabled shrink-0 max-sm:hidden">/</span>
               {currentView === 'reading-list' && currentFolderName && onNavigateFolder ? (
                 <button
                   type="button"
@@ -216,7 +219,7 @@ export default function Header({
             className="h-9 pl-3 pr-2.5 rounded-xl bg-surface-crimson-subtle hover:bg-crimson-primary text-crimson-primary hover:text-white border border-border-crimson-tint hover:border-crimson-primary text-xs font-bold inline-flex items-center gap-1.5 shadow-2xs transition-all cursor-pointer active:scale-95 group/exit"
           >
             <span className="hidden sm:inline">Thoát Flashcard</span>
-            <kbd className="hidden md:inline-flex items-center px-1.5 py-0.5 rounded bg-white/80 group-hover/exit:bg-white/20 text-[10px] font-mono text-crimson-primary group-hover/exit:text-white border border-border-crimson-tint/80 group-hover/exit:border-white/30 transition-colors">
+            <kbd className="[@media(hover:none)]:hidden hidden md:inline-flex items-center px-1.5 py-0.5 rounded bg-white/80 group-hover/exit:bg-white/20 text-[10px] font-mono text-crimson-primary group-hover/exit:text-white border border-border-crimson-tint/80 group-hover/exit:border-white/30 transition-colors">
               ESC
             </kbd>
             <span className="material-symbols-outlined text-[18px]">close</span>
@@ -227,7 +230,8 @@ export default function Header({
           <button
             type="button"
             onClick={onOpenAddModal}
-            className="lg:hidden flex items-center gap-1 px-3 py-1.5 rounded-lg bg-crimson-primary text-white text-xs font-semibold"
+            /* [MOBILE] max-sm:hidden: trên điện thoại đã có nút nổi (FAB) thêm từ ở góc dưới */
+            className="lg:hidden flex items-center gap-1 px-3 py-1.5 rounded-lg bg-crimson-primary text-white text-xs font-semibold max-sm:hidden"
           >
             <span className="material-symbols-outlined text-[16px]">add</span>
             <span>Thêm từ</span>
@@ -237,7 +241,8 @@ export default function Header({
         <button
           type="button"
           title="Thông báo"
-          className={`w-9 h-9 rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
+          /* [MOBILE] max-sm:hidden: nút chưa có chức năng, nhường chỗ cho breadcrumb trên điện thoại */
+          className={`w-9 h-9 rounded-lg flex items-center justify-center transition-colors cursor-pointer max-sm:hidden ${
             isCosmicMode
               ? 'text-slate-400 hover:text-white hover:bg-slate-800/80'
               : 'text-text-muted hover:text-crimson-primary hover:bg-surface-crimson-subtle'
@@ -249,7 +254,8 @@ export default function Header({
         <button
           type="button"
           title="Cài đặt hệ thống"
-          className={`w-9 h-9 rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
+          /* [MOBILE] max-sm:hidden: nút chưa có chức năng, nhường chỗ cho breadcrumb trên điện thoại */
+          className={`w-9 h-9 rounded-lg flex items-center justify-center transition-colors cursor-pointer max-sm:hidden ${
             isCosmicMode
               ? 'text-slate-400 hover:text-white hover:bg-slate-800/80'
               : 'text-text-muted hover:text-crimson-primary hover:bg-surface-crimson-subtle'
@@ -258,7 +264,8 @@ export default function Header({
           <span className="material-symbols-outlined text-[20px]">settings</span>
         </button>
 
-        <div className={`h-5 w-px mx-1 ${isCosmicMode ? 'bg-slate-800' : 'bg-slate-line'}`}></div>
+        {/* [MOBILE] max-sm:hidden: bỏ vạch ngăn trên điện thoại */}
+        <div className={`h-5 w-px mx-1 max-sm:hidden ${isCosmicMode ? 'bg-slate-800' : 'bg-slate-line'}`}></div>
 
         {/* User Profile / Auth Action */}
         {currentUser ? (

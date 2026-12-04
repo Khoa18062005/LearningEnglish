@@ -970,3 +970,53 @@ body {
     transform: none !important;
   }
 }
+
+/* ======================================================================
+   [MOBILE] RESPONSIVE ĐIỆN THOẠI — chỉ bổ sung, không ghi đè giao diện desktop
+   Xem zdocument/responsive.md. Tìm mọi chỗ sửa bằng: grep -rn "\[MOBILE\]" client
+   ====================================================================== */
+@media (max-width: 767.98px) {
+  /* [MOBILE] iOS Safari tự phóng to trang khi focus ô nhập có cỡ chữ < 16px */
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),
+  select,
+  textarea,
+  .ProseMirror[contenteditable='true'] {
+    font-size: 16px !important;
+  }
+}
+
+@media (max-width: 1023.98px) {
+  /* [MOBILE] Chặn cuộn ngang ngoài ý muốn do khối trang trí absolute rộng */
+  html,
+  body {
+    overflow-x: hidden;
+    overflow-x: clip;
+  }
+  /* [MOBILE] Không kéo dãn lộ nền khi cuộn quá đầu/cuối trang */
+  body {
+    overscroll-behavior-y: none;
+  }
+}
+
+@media (hover: none) {
+  /* [MOBILE] Bỏ vệt xám mặc định khi chạm trên iOS/Android */
+  * {
+    -webkit-tap-highlight-color: transparent;
+  }
+}
+
+/* [MOBILE] Mở rộng vùng chạm tới 44x44px mà không đổi kích thước hiển thị của nút */
+@media (pointer: coarse) {
+  .touch-target {
+    position: relative;
+  }
+  .touch-target::after {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 44px;
+    height: 44px;
+    transform: translate(-50%, -50%);
+  }
+}

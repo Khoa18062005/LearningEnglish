@@ -193,7 +193,7 @@ export default function MoveFolderConfirmModal({
 
   return createPortal(
     <div
-      className={`fixed inset-0 ${zIndex} flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm`}
+      className={`fixed inset-0 ${zIndex} flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm max-sm:p-2`} /* [MOBILE] modal: lề nhỏ hơn và chiều cao theo màn hình thật (dvh) trên điện thoại */
       onClick={busy ? undefined : onClose}
     >
       {/* Modal Container */}

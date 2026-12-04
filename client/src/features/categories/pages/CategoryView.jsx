@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import VocabCard from '../../vocabulary/components/VocabCard';
 import SortDropdown, { sortVocabularies } from '../../../components/SortDropdown';
+import PosFilterDropdown from '../../../components/PosFilterDropdown'; // [MOBILE]
 
 export default function CategoryView({
   category,
@@ -165,11 +166,11 @@ export default function CategoryView({
 
   return (
     <div className="flex flex-col w-full pb-16">
-      <div className="px-6 lg:px-8 pt-5 pb-1 max-w-[1600px] mx-auto w-full flex flex-col gap-5">
+      <div /* [MOBILE] max-sm:px-4: lề ngang 16px trên điện thoại */ className="max-sm:px-4 px-6 lg:px-8 pt-5 pb-1 max-w-[1600px] mx-auto w-full flex flex-col gap-5">
         {/* ======================================================== */}
         {/* TOP HERO BANNER CARD (GIỐNG THẺ LIST ĐỎ GRADIENT EDTECH) */}
         {/* ======================================================== */}
-        <section className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-[#c41b26] via-[#d3212c] to-[#c61e27] shadow-lg border border-red-500/25 p-6 lg:p-7 transition-all text-white">
+        <section /* [MOBILE] banner gọn hơn trên điện thoại */ className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-[#c41b26] via-[#d3212c] to-[#c61e27] shadow-lg border border-red-500/25 p-6 lg:p-7 max-sm:p-4 transition-all text-white">
           {/* Decorative glowing halos in background */}
           <div className="absolute -left-12 -top-12 w-80 h-80 bg-white/15 rounded-full blur-2xl pointer-events-none" />
           <div className="absolute -right-12 -bottom-12 w-72 h-72 bg-white/10 rounded-full blur-2xl pointer-events-none" />
@@ -197,7 +198,7 @@ export default function CategoryView({
                     TOPIC VOCABULARY
                   </span>
 
-                  <h1 className="font-headline text-xl lg:text-2xl font-black text-white tracking-tight leading-none drop-shadow-xs">
+                  <h1 className="font-headline text-xl lg:text-2xl font-black text-white tracking-tight leading-none drop-shadow-xs max-sm:break-words">
                     {category.name}
                   </h1>
 
@@ -354,10 +355,11 @@ export default function CategoryView({
         {/* ======================================================== */}
         {/* SEARCH & POS FILTERS TOOLBAR                             */}
         {/* ======================================================== */}
-        <div className="flex flex-wrap lg:flex-nowrap items-center gap-2.5 lg:gap-3">
+        {/* Ghim cố định thanh tìm kiếm & bộ lọc khi cuộn danh sách dài trên cả PC lẫn điện thoại */}
+        <div className="sticky top-0 z-[35] bg-canvas-slate/95 backdrop-blur-md -mx-6 lg:-mx-8 max-sm:-mx-4 px-6 lg:px-8 max-sm:px-4 py-2.5 sm:py-3 flex flex-wrap max-sm:flex-nowrap lg:flex-nowrap items-center gap-2.5 max-sm:gap-1.5 lg:gap-3">
           {/* Search Input (Bên trái) */}
-          <div className="relative flex-1 min-w-[200px] lg:max-w-[340px] h-11">
-            <span className="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-text-muted text-[19px] pointer-events-none">
+          <div /* [MOBILE] max-sm:min-w-0: co giãn cạnh 2 dropdown trên cùng 1 hàng */ className="relative flex-1 min-w-[200px] max-sm:min-w-0 lg:max-w-[340px] h-11">
+            <span className="material-symbols-outlined absolute left-3 max-sm:left-2.5 top-1/2 -translate-y-1/2 text-text-muted text-[19px] pointer-events-none">
               search
             </span>
             <input
@@ -365,13 +367,13 @@ export default function CategoryView({
               value={searchTerm}
               onChange={(e) => setSearchTerm && setSearchTerm(e.target.value)}
               placeholder="Tìm kiếm từ vựng, pattern, collocation, nghĩa..."
-              className="w-full h-full pl-9 pr-8 bg-white rounded-xl text-xs text-text-high-contrast placeholder:text-text-disabled focus:outline-none focus:ring-2 focus:ring-crimson-primary/20 border border-slate-200/90 focus:border-crimson-primary shadow-xs transition-all"
+              className="w-full h-full pl-9 pr-8 max-sm:pr-7 bg-white rounded-xl text-xs text-text-high-contrast placeholder:text-text-disabled focus:outline-none focus:ring-2 focus:ring-crimson-primary/20 border border-slate-200/90 focus:border-crimson-primary shadow-xs transition-all"
             />
             {searchTerm && (
               <button
                 type="button"
                 onClick={() => setSearchTerm && setSearchTerm('')}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-text-muted hover:text-text-high-contrast text-xs cursor-pointer"
+                className="absolute right-2.5 max-sm:right-2 top-1/2 -translate-y-1/2 text-text-muted hover:text-text-high-contrast text-xs cursor-pointer"
                 title="Xóa tìm kiếm"
               >
                 <span className="material-symbols-outlined text-[16px]">close</span>
@@ -379,8 +381,17 @@ export default function CategoryView({
             )}
           </div>
 
+          {/* [MOBILE] Menu dropdown từ loại cho điện thoại, nằm ngay bên phải thanh tìm kiếm */}
+          <PosFilterDropdown
+            posOptions={posOptions}
+            selectedPos={selectedPos}
+            onSelectPos={setSelectedPos}
+            className="hidden max-sm:inline-block"
+          />
+
           {/* POS Filter Pills (Ở giữa) */}
-          <div className="flex items-center gap-1 p-1 h-11 bg-slate-100 rounded-xl border border-slate-200/80 shadow-xs overflow-x-auto no-scrollbar min-w-0 max-w-full lg:shrink xl:shrink-0">
+          {/* [MOBILE] max-sm:hidden: trên điện thoại thay bằng PosFilterDropdown ở trên */}
+          <div className="flex items-center gap-1 p-1 h-11 bg-slate-100 rounded-xl border border-slate-200/80 shadow-xs overflow-x-auto no-scrollbar min-w-0 max-w-full lg:shrink xl:shrink-0 max-sm:hidden">
             {posOptions.map((opt) => {
               const isActive = selectedPos === opt.id;
               return (

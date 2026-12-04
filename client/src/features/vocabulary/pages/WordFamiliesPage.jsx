@@ -341,10 +341,14 @@ export default function WordFamiliesPage({
       {/* ======================================================== */}
       {/* BALANCED SEARCH & SORT TOOLBAR (Đồng bộ h-11, thẳng lưới) */}
       {/* ======================================================== */}
-      <section className="px-6 lg:px-8 pt-5 pb-5">
-        <div className="flex flex-col md:flex-row items-stretch md:items-center gap-3">
+      <section
+        /* Ghim cố định thanh tìm kiếm & bộ lọc khi cuộn danh sách dài trên cả PC lẫn điện thoại */
+        className="sticky top-0 z-[35] bg-canvas-slate/95 backdrop-blur-md max-sm:px-4 px-6 lg:px-8 py-3.5 sm:py-4"
+      >
+        <div className="flex flex-col md:flex-row items-stretch md:items-center gap-3 max-sm:gap-2.5">
           {/* Thanh tìm kiếm cân đối chiếm không gian linh hoạt */}
-          <div className="relative flex-1 min-w-0 h-11 flex items-center">
+          {/* [MOBILE] max-md:flex-none max-md:w-full: tránh flex-1 (flex-basis: 0%) trong flex-col làm xẹp chiều cao h-11 của ô tìm kiếm */}
+          <div className="relative flex-1 max-md:flex-none max-md:w-full min-w-0 h-11 flex items-center">
             <span className="material-symbols-outlined absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-[19px] pointer-events-none">
               search
             </span>
@@ -353,7 +357,7 @@ export default function WordFamiliesPage({
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               placeholder="Tìm theo gốc từ, từ thành viên hoặc nghĩa tiếng Việt..."
-              className="w-full h-full pl-10 pr-24 bg-white border border-slate-200/90 rounded-xl text-[13px] outline-none focus:border-crimson-primary focus:ring-2 focus:ring-crimson-primary/10 transition-all text-slate-900 placeholder:text-slate-400 shadow-2xs"
+              className={`w-full h-full pl-10 ${searchTerm ? 'pr-24' : 'pr-24 max-md:pr-4'} bg-white border border-slate-200/90 rounded-xl text-[13px] outline-none focus:border-crimson-primary focus:ring-2 focus:ring-crimson-primary/10 transition-all text-slate-900 placeholder:text-slate-400 shadow-2xs`}
             />
             {searchTerm && (
               <div className="absolute right-2.5 top-1/2 -translate-y-1/2 flex items-center gap-1.5">
@@ -373,10 +377,11 @@ export default function WordFamiliesPage({
           </div>
 
           {/* Bộ lọc sắp xếp: Ngày tạo gần nhất, Ngày tạo xa nhất, A–Z, Z–A */}
+          {/* [MOBILE] max-md:w-full + max-md:flex-auto trên từng nút: chia đều 4 nút hết chiều ngang, không còn khoảng trống thừa bên phải */}
           <div
             role="group"
             aria-label="Sắp xếp gia đình từ"
-            className="flex items-center gap-1 p-1 h-11 bg-slate-100/95 rounded-xl border border-slate-200/80 shadow-2xs shrink-0 overflow-x-auto no-scrollbar"
+            className="flex items-center gap-1 p-1 h-11 bg-slate-100/95 rounded-xl border border-slate-200/80 shadow-2xs shrink-0 overflow-x-auto no-scrollbar max-md:w-full"
           >
             {SORT_OPTIONS.map((opt) => {
               const isActive = sortBy === opt.id;
@@ -386,7 +391,7 @@ export default function WordFamiliesPage({
                   type="button"
                   onClick={() => setSortBy(opt.id)}
                   title={opt.title || opt.label}
-                  className={`h-full px-3 rounded-lg text-xs inline-flex items-center justify-center gap-1.5 whitespace-nowrap border transition-all duration-150 cursor-pointer shrink-0 ${
+                  className={`h-full px-3 max-sm:px-2 rounded-lg text-xs inline-flex items-center justify-center gap-1.5 max-sm:gap-1 whitespace-nowrap border transition-all duration-150 cursor-pointer shrink-0 max-md:flex-auto ${
                     isActive
                       ? 'bg-slate-900 text-white font-bold border-slate-900 shadow-xs'
                       : 'border-transparent text-slate-600 font-medium hover:text-slate-950 hover:bg-slate-200/75'
@@ -412,7 +417,7 @@ export default function WordFamiliesPage({
 
       {/* Smart Auto-Detected Word Family Suggestions */}
       {visibleSuggestions.length > 0 && (
-        <section className="px-6 lg:px-8 pb-5 flex flex-col gap-3">
+        <section /* [MOBILE] max-sm:px-4: lề ngang 16px trên điện thoại */ className="max-sm:px-4 px-6 lg:px-8 pb-5 flex flex-col gap-3">
           <div className="flex items-center justify-between gap-3 flex-wrap">
             <div className="flex items-center gap-2.5">
               <span className="inline-flex items-center gap-1.5 text-sm font-headline font-extrabold text-slate-900">
@@ -555,7 +560,7 @@ export default function WordFamiliesPage({
       {/* ======================================================== */}
       {/* GRID OF WORD FAMILY CARDS                                */}
       {/* ======================================================== */}
-      <section className="px-6 lg:px-8 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 items-stretch">
+      <section /* [MOBILE] max-sm:px-4: lề ngang 16px trên điện thoại */ className="max-sm:px-4 px-6 lg:px-8 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 items-stretch">
         {familiesToDisplay.length === 0 ? (
           <div
             className={`col-span-full ${

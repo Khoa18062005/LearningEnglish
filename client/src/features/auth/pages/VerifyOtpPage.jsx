@@ -256,7 +256,7 @@ export default function VerifyOtpPage({
   );
 
   return (
-    <div className="h-screen w-full overflow-hidden bg-white lg:bg-[linear-gradient(to_right,#ffffff_50%,#B91C1C_50%)] flex flex-col lg:flex-row selection:bg-surface-crimson-soft selection:text-crimson-dark">
+    <div /* [MOBILE] max-lg:h-dvh: chiều cao theo màn hình thật, không bị thanh địa chỉ che */ className="h-screen max-lg:h-dvh w-full overflow-hidden bg-white lg:bg-[linear-gradient(to_right,#ffffff_50%,#B91C1C_50%)] flex flex-col lg:flex-row selection:bg-surface-crimson-soft selection:text-crimson-dark">
       {/* Left Form Column */}
       <div className="w-full lg:w-1/2 h-full overflow-y-auto overscroll-contain flex flex-col items-center justify-center py-8 px-6 sm:px-10 lg:px-12 bg-white">
         <div className="max-w-[460px] w-full my-auto">
@@ -303,6 +303,8 @@ export default function VerifyOtpPage({
                       ref={(el) => (inputRefs.current[idx] = el)}
                       type="text"
                       inputMode="numeric"
+                      // [MOBILE] iOS/Android tự gợi ý điền mã OTP nhận từ email/SMS vào ô đầu tiên
+                      autoComplete={idx === 0 ? 'one-time-code' : 'off'}
                       maxLength={1}
                       value={digit}
                       onChange={(e) => handleChange(idx, e.target.value)}

@@ -2161,11 +2161,12 @@ export default function ListVocabularyPage({
       {/* Modal Xem chi tiết: Hiển thị trọn vẹn tất cả danh sách bài đọc của thư mục */}
       {viewingFolderGroup && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-slate-900/55 backdrop-blur-sm overflow-y-auto"
+          /* [MOBILE] modal: lề nhỏ hơn và chiều cao theo màn hình thật (dvh) trên điện thoại */
+          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-slate-900/55 backdrop-blur-sm overflow-y-auto max-sm:p-2"
           onClick={() => setViewingFolderId(null)}
         >
           <div
-            className="relative w-full max-w-[1160px] bg-white rounded-2xl shadow-2xl flex flex-col my-auto max-h-[92vh] overflow-hidden border border-slate-200/90"
+            className="relative w-full max-w-[1160px] bg-white rounded-2xl shadow-2xl flex flex-col my-auto max-h-[92vh] max-sm:max-h-[calc(100dvh-1rem)] overflow-hidden border border-slate-200/90"
             onClick={(e) => e.stopPropagation()}
             onDragOver={handleModalBodyDragOver}
             onDragLeave={handleModalBodyDragLeave}

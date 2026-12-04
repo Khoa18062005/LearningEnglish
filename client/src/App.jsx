@@ -25,6 +25,7 @@ import {
 } from './features/vocabulary/utils/vocabDraftStorage';
 import { speakVocabVoice, preloadVoices, stopVoicePlayback } from './utils/voiceEngine';
 import QuizStage from './features/quiz/components/QuizStage';
+import { useIsCompactLayout, isCompactLayout, isTouchDevice } from './hooks/useMediaQuery'; // [MOBILE]
 import QuizPortalOverlay from './features/quiz/components/QuizPortalOverlay';
 import {
   loadQuizSessionFromStorage,
@@ -546,6 +547,8 @@ export default function App() {
 
   // Trạng thái thu nhỏ thanh điều hướng bên trái (Sidebar)
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(() => {
+    // [MOBILE] Điện thoại / máy tính bảng (< 1024px): luôn bắt đầu với sidebar đóng để không che nội dung
+    if (isCompactLayout()) return true;
     try {
       return localStorage.getItem('sidebar_collapsed') === 'true';
     } catch {
@@ -556,12 +559,96 @@ export default function App() {
   const handleToggleSidebar = useCallback(() => {
     setIsSidebarCollapsed((prev) => {
       const next = !prev;
-      try {
-        localStorage.setItem('sidebar_collapsed', String(next));
-      } catch {}
+      // [MOBILE] Chỉ lưu lựa chọn khi ở desktop: mở/đóng ngăn kéo trên điện thoại không ảnh hưởng desktop
+      if (!isCompactLayout()) {
+        try {
+          localStorage.setItem('sidebar_collapsed', String(next));
+        } catch {}
+      }
       return next;
     });
   }, []);
+
+  // [MOBILE] Theo dõi layout nhỏ (< 1024px)
+  const isCompact = useIsCompactLayout();
+  const prevMobileNavKeyRef = useRef(null);
+
+  // [MOBILE] Chuyển qua lại mốc 1024px: vào layout nhỏ thì đóng ngăn kéo; về desktop thì khôi phục lựa chọn đã lưu
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return undefined;
+    const mql = window.matchMedia('(max-width: 1023.98px)');
+    const onChange = () => {
+      if (mql.matches) {
+        setIsSidebarCollapsed(true);
+        return;
+      }
+      try {
+        setIsSidebarCollapsed(localStorage.getItem('sidebar_collapsed') === 'true');
+      } catch {
+        setIsSidebarCollapsed(false);
+      }
+    };
+    mql.addEventListener('change', onChange);
+    return () => mql.removeEventListener('change', onChange);
+  }, []);
+
+  // [MOBILE] Bàn phím ảo mở ra có thể che ô đang nhập (nhất là trong modal / Quiz dạng gõ):
+  // Chỉ cuộn container cuộn gần nhất (không gọi el.scrollIntoView toàn trang để tránh iOS Safari đẩy modal position:fixed khuất khỏi màn hình)
+  useEffect(() => {
+    if (!isTouchDevice()) return undefined;
+    let timer;
+    const findScrollParent = (node) => {
+      let parent = node.parentElement;
+      while (parent && parent !== document.body && parent !== document.documentElement) {
+        const style = window.getComputedStyle(parent);
+        if (/(auto|scroll)/.test(style.overflowY) && parent.scrollHeight > parent.clientHeight) {
+          return parent;
+        }
+        parent = parent.parentElement;
+      }
+      return null;
+    };
+    const onFocusIn = (e) => {
+      const el = e.target;
+      if (!(el instanceof HTMLElement)) return;
+      if (!el.matches('input, textarea, select, [contenteditable="true"]')) return;
+      // Modal đã đồng bộ visualViewport trực tiếp: để trình duyệt tự canh ô nhập, tránh cuộn kép gây giật khi chuyển ô
+      if (el.closest('[data-no-auto-focus-scroll="true"]')) return;
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        if (document.activeElement !== el) return;
+        const scrollParent = findScrollParent(el);
+        if (scrollParent) {
+          const parentRect = scrollParent.getBoundingClientRect();
+          const elRect = el.getBoundingClientRect();
+          const outOfView = elRect.top < parentRect.top + 16 || elRect.bottom > parentRect.bottom - 16;
+          if (outOfView) {
+            const targetTop =
+              scrollParent.scrollTop +
+              (elRect.top - parentRect.top) -
+              Math.max(24, (parentRect.height - elRect.height) / 2);
+            scrollParent.scrollTo({ top: Math.max(0, targetTop), behavior: 'smooth' });
+          }
+        } else {
+          el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        }
+      }, 280);
+    };
+    document.addEventListener('focusin', onFocusIn);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener('focusin', onFocusIn);
+    };
+  }, []);
+
+  // [MOBILE] Chọn một mục trong sidebar trên điện thoại thì tự đóng ngăn kéo
+  useEffect(() => {
+    const navKey = `${currentView}|${selectedReadingListId || ''}|${selectedCategory || ''}|${selectedFolderId || ''}`;
+    if (prevMobileNavKeyRef.current !== null && prevMobileNavKeyRef.current !== navKey && isCompactLayout()) {
+      setIsSidebarCollapsed(true);
+    }
+    prevMobileNavKeyRef.current = navKey;
+  }, [currentView, selectedReadingListId, selectedCategory, selectedFolderId]);
 
   // Phím tắt bàn phím tiện lợi (Ctrl+B hoặc Cmd+B) để thu nhỏ / mở rộng sidebar
   useEffect(() => {
@@ -2572,7 +2659,7 @@ export default function App() {
   // Trang chủ: DOL English
   if (currentView === 'home') {
     return (
-      <div className="min-h-screen bg-white">
+      <div /* [MOBILE] max-lg:h-dvh: chiều cao theo màn hình thật, không bị thanh địa chỉ che */ className="min-h-screen max-lg:min-h-dvh bg-white">
         <HomePage
           currentUser={currentUser}
           onNavigateLogin={() => navigateTo('login')}
@@ -2604,7 +2691,7 @@ export default function App() {
   // Trang riêng: Đăng nhập
   if (currentView === 'login') {
     return (
-      <div className="h-screen w-full overflow-hidden bg-white lg:bg-[linear-gradient(to_right,#ffffff_50%,#B91C1C_50%)]">
+      <div /* [MOBILE] max-lg:h-dvh: chiều cao theo màn hình thật, không bị thanh địa chỉ che */ className="h-screen max-lg:h-dvh w-full overflow-hidden bg-white lg:bg-[linear-gradient(to_right,#ffffff_50%,#B91C1C_50%)]">
         <LoginPage
           key={authEmailPrefill}
           initialEmail={authEmailPrefill}
@@ -2651,7 +2738,7 @@ export default function App() {
   // Trang riêng: Đăng ký
   if (currentView === 'register') {
     return (
-      <div className="h-screen w-full overflow-hidden bg-white lg:bg-[linear-gradient(to_right,#ffffff_50%,#B91C1C_50%)]">
+      <div /* [MOBILE] max-lg:h-dvh: chiều cao theo màn hình thật, không bị thanh địa chỉ che */ className="h-screen max-lg:h-dvh w-full overflow-hidden bg-white lg:bg-[linear-gradient(to_right,#ffffff_50%,#B91C1C_50%)]">
         <RegisterPage
           initialData={pendingRegistrationData}
           onNavigateLogin={() => navigateTo('login')}
@@ -2684,7 +2771,7 @@ export default function App() {
   // Trang riêng: Xác thực OTP 6 số
   if (currentView === 'verify-otp') {
     return (
-      <div className="h-screen w-full overflow-hidden bg-white lg:bg-[linear-gradient(to_right,#ffffff_50%,#B91C1C_50%)]">
+      <div /* [MOBILE] max-lg:h-dvh: chiều cao theo màn hình thật, không bị thanh địa chỉ che */ className="h-screen max-lg:h-dvh w-full overflow-hidden bg-white lg:bg-[linear-gradient(to_right,#ffffff_50%,#B91C1C_50%)]">
         <VerifyOtpPage
           registrationData={pendingRegistrationData}
           onNavigateHome={() => navigateTo('home')}
@@ -2716,18 +2803,20 @@ export default function App() {
 
   return (
     <div
-      className={`h-screen overflow-hidden font-body antialiased ${
+      /* [MOBILE] max-lg:h-dvh: chiều cao theo màn hình thật, không bị thanh địa chỉ che */ 
+      className={`h-screen max-lg:h-dvh overflow-hidden font-body antialiased ${
         isCosmicDark ? 'bg-[#091022] text-slate-100' : 'bg-canvas-slate text-text-body'
       }`}
     >
       {/* Nút Floating Action Button (FAB) thêm từ vựng mới (ẩn khi đang ở chế độ Flashcard hoặc Quiz Vũ trụ) */}
-      {!flashcardSession && !isCosmicDark && (
+      {/* [MOBILE] Ẩn FAB khi ngăn kéo sidebar đang mở trên màn nhỏ; né thanh Home iPhone (safe-area) */}
+      {!flashcardSession && !isCosmicDark && !(isCompact && !isSidebarCollapsed) && (
       <button
         type="button"
         onClick={handleOpenAddModal}
         title="Thêm từ vựng mới"
         aria-label="Thêm từ vựng mới"
-        className="fixed bottom-6 right-6 z-40 w-14 h-14 rounded-full bg-crimson-primary hover:bg-crimson-dark text-white flex items-center justify-center shadow-lg hover:shadow-xl hover:scale-105 active:scale-95 transition-all duration-200 cursor-pointer group focus:outline-none focus:ring-4 focus:ring-red-300/50"
+        className="max-sm:bottom-[calc(1rem+env(safe-area-inset-bottom))] max-sm:right-4 fixed bottom-6 right-6 z-40 w-14 h-14 rounded-full bg-crimson-primary hover:bg-crimson-dark text-white flex items-center justify-center shadow-lg hover:shadow-xl hover:scale-105 active:scale-95 transition-all duration-200 cursor-pointer group focus:outline-none focus:ring-4 focus:ring-red-300/50"
       >
         <svg
           className="w-7 h-7 text-white transition-transform duration-200 group-hover:rotate-90"
@@ -2781,7 +2870,8 @@ export default function App() {
       {/* Backdrop overlay khi Sidebar đang mở trên thiết bị màn hình nhỏ (<lg) */}
       {!isSidebarCollapsed && (
         <div
-          className="fixed inset-0 bg-slate-900/30 backdrop-blur-2xs z-45 lg:hidden transition-opacity duration-300"
+          /* [MOBILE] max-lg:z-[45]: class z-45 không tồn tại trong Tailwind 3 nên lớp phủ trước đây không có z-index; touch-none: vuốt trên lớp phủ không cuộn nội dung */
+          className="fixed inset-0 bg-slate-900/30 backdrop-blur-2xs z-45 lg:hidden transition-opacity duration-300 max-lg:z-[45] max-lg:touch-none"
           onClick={handleToggleSidebar}
           aria-label="Đóng thanh điều hướng"
         />
@@ -2872,7 +2962,8 @@ export default function App() {
         )}
 
         {/* Dynamic Page Views */}
-        <main id="app-main-scroll" ref={mainScrollRef} className="flex-1 min-h-0 stable-scroll-y">
+        {/* [MOBILE] max-sm:pb-24: chừa chỗ để FAB không che nội dung cuối trang */}
+        <main id="app-main-scroll" ref={mainScrollRef} className="flex-1 min-h-0 stable-scroll-y max-sm:pb-24">
           {quizSession && quizSession.isViewSwitched ? (
             <div
               className={`min-h-full transition-all duration-350 ease-in ${
@@ -3123,7 +3214,7 @@ export default function App() {
           )}
 
           {currentView === 'topic-vocabulary' && (
-            <div className="px-6 lg:px-8 pt-5 pb-8 max-w-[1600px] mx-auto w-full">
+            <div /* [MOBILE] max-sm:px-4: lề ngang 16px trên điện thoại */ className="max-sm:px-4 px-6 lg:px-8 pt-5 pb-8 max-w-[1600px] mx-auto w-full">
               <TopicVocabularyPage
                 categories={categories}
                 vocabList={vocabList}

@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useRef } from 'react';
+import { isTouchDevice } from '../../../hooks/useMediaQuery'; // [MOBILE]
 import { useEditor, EditorContent } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import Highlight from '@tiptap/extension-highlight';
@@ -525,12 +526,39 @@ export default function ReadingPassageReader({
       const rect = range.getBoundingClientRect();
       const containerRect = containerRef.current?.getBoundingClientRect();
       if (containerRect) {
-        const top = Math.max(0, rect.top - containerRect.top - 46);
+        // [MOBILE] Trên cảm ứng đặt bong bóng DƯỚI vùng chọn để không trùng menu Sao chép của hệ điều hành
+        const top = isTouchDevice()
+          ? rect.bottom - containerRect.top + 12
+          : Math.max(0, rect.top - containerRect.top - 46);
         const left = Math.max(10, Math.min(containerRect.width - 240, rect.left - containerRect.left + rect.width / 2 - 110));
         setBubblePos({ top, left, from: validFrom, to: validTo });
       }
     }
   };
+
+  // [MOBILE] Điện thoại không phát mouseup khi chọn văn bản bằng nhấn giữ: mở bong bóng khi vùng chọn ổn định
+  const handleMouseUpRef = useRef(null);
+  useEffect(() => {
+    handleMouseUpRef.current = handleMouseUp;
+  });
+  useEffect(() => {
+    if (!isTouchDevice()) return undefined;
+    let timer;
+    const onSelectionChange = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        const sel = window.getSelection();
+        if (sel && !sel.isCollapsed && containerRef.current?.contains(sel.anchorNode)) {
+          handleMouseUpRef.current?.();
+        }
+      }, 350);
+    };
+    document.addEventListener('selectionchange', onSelectionChange);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener('selectionchange', onSelectionChange);
+    };
+  }, []);
 
   if (!editor) {
     return (
@@ -584,7 +612,8 @@ export default function ReadingPassageReader({
       {bubblePos && (
         <div
           style={{ top: `${bubblePos.top}px`, left: `${bubblePos.left}px` }}
-          className="absolute z-50 p-1 bg-white/95 backdrop-blur-md rounded-xl shadow-xl border border-slate-200/90 flex items-center gap-1 animate-in fade-in zoom-in-95 duration-150 select-none ring-1 ring-black/5"
+          /* [MOBILE] Không tràn khỏi màn hình hẹp; ô màu to hơn trên cảm ứng */
+          className="absolute z-50 p-1 bg-white/95 backdrop-blur-md rounded-xl shadow-xl border border-slate-200/90 flex items-center gap-1 animate-in fade-in zoom-in-95 duration-150 select-none ring-1 ring-black/5 max-sm:max-w-[calc(100vw-2rem)] max-sm:flex-wrap"
         >
           <span className="material-symbols-outlined text-[15px] text-slate-400 pl-1">
             ink_highlighter
@@ -599,7 +628,7 @@ export default function ReadingPassageReader({
                 applyHighlight(h.value);
               }}
               title={h.label}
-              className="w-5 h-5 rounded-md border border-black/10 hover:scale-125 transition-transform cursor-pointer shadow-2xs shrink-0"
+              className="w-5 h-5 rounded-md border border-black/10 hover:scale-125 transition-transform cursor-pointer shadow-2xs shrink-0 [@media(pointer:coarse)]:w-7 [@media(pointer:coarse)]:h-7"
               style={{ backgroundColor: h.value }}
             />
           ))}
@@ -614,7 +643,7 @@ export default function ReadingPassageReader({
               applyHighlight(null);
             }}
             title="Xóa Highlight đoạn này"
-            className="w-5 h-5 rounded-md border border-dashed border-slate-300 hover:border-rose-400 hover:bg-rose-50 text-slate-400 hover:text-rose-600 flex items-center justify-center transition-colors cursor-pointer shrink-0"
+            className="[@media(pointer:coarse)]:w-7 [@media(pointer:coarse)]:h-7 w-5 h-5 rounded-md border border-dashed border-slate-300 hover:border-rose-400 hover:bg-rose-50 text-slate-400 hover:text-rose-600 flex items-center justify-center transition-colors cursor-pointer shrink-0"
           >
             <span className="material-symbols-outlined text-[13px]">format_color_reset</span>
           </button>

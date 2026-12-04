@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import VocabCard from '../components/VocabCard';
 import SortDropdown, { sortVocabularies } from '../../../components/SortDropdown';
+import PosFilterDropdown from '../../../components/PosFilterDropdown'; // [MOBILE]
 import astronautImg from '../../../assets/Chibi_PhiHanhGia.png';
 import { vocabApi } from '../../../api/vocabApi';
 
@@ -340,15 +341,21 @@ export default function MasterListPage({
     );
   }).length;
 
-  const displayedVocabCount = hasActiveFilter ? totalCount : (totalCount || vocabList.length);
+  // Ô "Từ vựng" trên banner luôn là TỔNG số từ trong kho, không đổi theo bộ lọc từ loại / chủ đề / tìm kiếm
+  // (giống các ô Pattern, Collocation, Phrasal Verb, Idioms bên cạnh vốn đã tính trên toàn bộ kho).
+  // totalCount từ API chỉ dùng tạm khi danh sách đầy đủ chưa tải xong và đang không lọc.
+  const displayedVocabCount = vocabList.length || (hasActiveFilter ? 0 : totalCount);
 
   return (
     <div className="flex flex-col w-full pb-16">
       {/* ======================================================== */}
       {/* TOP RED HERO CARD (Master Vocabulary + Astronaut Mascot) */}
       {/* ======================================================== */}
-      <section className="px-6 lg:px-8 pt-5 pb-3">
-        <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-[#be1824] via-[#d3202b] to-[#b91622] shadow-lg shadow-red-950/10 border border-red-400/20 px-6 py-5 sm:px-8 sm:py-6 text-white">
+      <section /* [MOBILE] max-sm:px-4: lề ngang 16px trên điện thoại */ className="max-sm:px-4 px-6 lg:px-8 pt-5 pb-1">
+        <div
+          /* [MOBILE] max-sm:px-4 max-sm:py-4: gọn lề cover đỏ trên điện thoại */
+          className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-[#be1824] via-[#d3202b] to-[#b91622] shadow-lg shadow-red-950/10 border border-red-400/20 px-6 py-5 sm:px-8 sm:py-6 max-sm:px-4 max-sm:py-4 text-white"
+        >
           {/* Subtle ambient depth */}
           <div
             aria-hidden="true"
@@ -372,23 +379,30 @@ export default function MasterListPage({
 
           <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
             {/* Left Column: Title, Concise Subtitle, Separated Actions & Metrics */}
-            <div className="flex flex-col gap-5 flex-1 min-w-0">
+            <div className="flex flex-col gap-5 max-sm:gap-3.5 flex-1 min-w-0">
               <div className="flex flex-col gap-1.5">
-                <h1 className="font-headline text-2xl sm:text-[26px] lg:text-[30px] font-extrabold text-white tracking-[-0.02em] leading-tight">
+                <h1 className="font-headline text-2xl sm:text-[26px] lg:text-[30px] max-sm:text-xl max-sm:text-center font-extrabold text-white tracking-[-0.02em] leading-tight">
                   Tất cả từ vựng
                 </h1>
-                <p className="text-xs sm:text-sm text-rose-50/90 leading-relaxed max-w-2xl">
+                {/* [MOBILE] max-sm:hidden: ẩn dòng mô tả phụ trên điện thoại cho cover gọn gàng */}
+                <p className="text-xs sm:text-sm text-rose-50/90 leading-relaxed max-w-2xl max-sm:hidden">
                   Kho từ vựng trung tâm — tra cứu nghĩa, pattern, collocation, phrasal verb và idioms.
                 </p>
               </div>
 
-              <div className="flex flex-wrap items-center gap-x-5 gap-y-4">
+              {/* [MOBILE] max-sm:flex-col max-sm:items-stretch: xếp nút bấm và dải chỉ số cân 2 hàng full chiều ngang */}
+              <div className="flex flex-wrap items-center gap-x-5 gap-y-4 max-sm:flex-col max-sm:items-stretch max-sm:gap-3.5">
                 {/* Primary & Secondary Actions */}
-                <div className="flex flex-wrap items-center gap-2.5">
+                {/* [MOBILE] chia đều 2 nút 50%-50% trên điện thoại */}
+                <div
+                  className={`flex flex-wrap items-center gap-2.5 max-sm:grid max-sm:w-full max-sm:gap-2 ${
+                    onStartQuiz ? 'max-sm:grid-cols-2' : 'max-sm:grid-cols-1'
+                  }`}
+                >
                   <button
                     type="button"
                     onClick={onOpenAddModal}
-                    className="h-10 px-4 rounded-xl bg-white hover:bg-rose-50 text-[#b91c1c] font-bold text-xs shadow-sm hover:shadow-md active:scale-[0.98] transition-all inline-flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-[#c41b26]"
+                    className="h-10 px-4 max-sm:px-3 max-sm:justify-center rounded-xl bg-white hover:bg-rose-50 text-[#b91c1c] font-bold text-xs shadow-sm hover:shadow-md active:scale-[0.98] transition-all inline-flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-[#c41b26]"
                   >
                     <span className="material-symbols-outlined text-[18px] leading-none">add</span>
                     <span>Thêm từ mới</span>
@@ -407,15 +421,10 @@ export default function MasterListPage({
                           e
                         )
                       }
-                      className="h-10 px-4 rounded-xl bg-slate-950/85 hover:bg-slate-950 text-white font-semibold text-xs border border-white/15 shadow-sm hover:shadow-md active:scale-[0.98] transition-all inline-flex items-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-[#c41b26]"
+                      className="h-10 px-4 max-sm:px-3 max-sm:justify-center rounded-xl bg-slate-950/85 hover:bg-slate-950 text-white font-semibold text-xs border border-white/15 shadow-sm hover:shadow-md active:scale-[0.98] transition-all inline-flex items-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-[#c41b26]"
                     >
                       <span className="material-symbols-outlined text-[17px] leading-none text-amber-300">quiz</span>
                       <span>Làm bài Quiz</span>
-                      {hasActiveFilter && (
-                        <span className="px-1.5 py-0.5 rounded-md bg-white/15 text-[11px] font-bold tabular-nums leading-none">
-                          {quizSourceWords.length}
-                        </span>
-                      )}
                     </button>
                   )}
                 </div>
@@ -424,48 +433,49 @@ export default function MasterListPage({
                 <div aria-hidden="true" className="hidden sm:block h-8 w-px bg-white/20 shrink-0" />
 
                 {/* Quiet Typographic Metrics */}
-                <dl className="flex flex-wrap items-center gap-x-5 gap-y-2.5">
-                  <div className="flex flex-col-reverse items-center text-center">
-                    <dt className="text-[11px] font-medium text-rose-100/85 mt-1 whitespace-nowrap">
+                {/* [MOBILE] lưới 5 cột đều nhau, có đường kẻ mảnh tách với hàng nút bấm */}
+                <dl className="flex flex-wrap items-center gap-x-5 gap-y-2.5 max-sm:grid max-sm:grid-cols-5 max-sm:w-full max-sm:items-stretch max-sm:gap-x-1 max-sm:gap-y-0 max-sm:pt-3 max-sm:border-t max-sm:border-white/20">
+                  <div className="flex flex-col-reverse items-center text-center max-sm:justify-end max-sm:min-w-0">
+                    <dt className="text-[11px] max-sm:text-[10px] max-sm:leading-tight max-sm:whitespace-normal font-medium text-rose-100/85 mt-1 whitespace-nowrap">
                       Từ vựng
                     </dt>
-                    <dd className="font-headline text-xl font-extrabold text-white leading-none tabular-nums">
+                    <dd className="font-headline text-xl max-sm:text-lg font-extrabold text-white leading-none tabular-nums">
                       {displayedVocabCount}
                     </dd>
                   </div>
 
-                  <div className="flex flex-col-reverse items-center text-center">
-                    <dt className="text-[11px] font-medium text-rose-100/85 mt-1 whitespace-nowrap">
+                  <div className="flex flex-col-reverse items-center text-center max-sm:justify-end max-sm:min-w-0">
+                    <dt className="text-[11px] max-sm:text-[10px] max-sm:leading-tight max-sm:whitespace-normal font-medium text-rose-100/85 mt-1 whitespace-nowrap">
                       Pattern
                     </dt>
-                    <dd className="font-headline text-xl font-extrabold text-white leading-none tabular-nums">
+                    <dd className="font-headline text-xl max-sm:text-lg font-extrabold text-white leading-none tabular-nums">
                       {totalPatternsCount}
                     </dd>
                   </div>
 
-                  <div className="flex flex-col-reverse items-center text-center">
-                    <dt className="text-[11px] font-medium text-rose-100/85 mt-1 whitespace-nowrap">
+                  <div className="flex flex-col-reverse items-center text-center max-sm:justify-end max-sm:min-w-0">
+                    <dt className="text-[11px] max-sm:text-[10px] max-sm:leading-tight max-sm:whitespace-normal font-medium text-rose-100/85 mt-1 whitespace-nowrap">
                       Collocation
                     </dt>
-                    <dd className="font-headline text-xl font-extrabold text-white leading-none tabular-nums">
+                    <dd className="font-headline text-xl max-sm:text-lg font-extrabold text-white leading-none tabular-nums">
                       {totalCollocationsCount}
                     </dd>
                   </div>
 
-                  <div className="flex flex-col-reverse items-center text-center">
-                    <dt className="text-[11px] font-medium text-rose-100/85 mt-1 whitespace-nowrap">
+                  <div className="flex flex-col-reverse items-center text-center max-sm:justify-end max-sm:min-w-0">
+                    <dt className="text-[11px] max-sm:text-[10px] max-sm:leading-tight max-sm:whitespace-normal font-medium text-rose-100/85 mt-1 whitespace-nowrap">
                       Phrasal Verb
                     </dt>
-                    <dd className="font-headline text-xl font-extrabold text-white leading-none tabular-nums">
+                    <dd className="font-headline text-xl max-sm:text-lg font-extrabold text-white leading-none tabular-nums">
                       {totalPhrasalVerbsCount}
                     </dd>
                   </div>
 
-                  <div className="flex flex-col-reverse items-center text-center">
-                    <dt className="text-[11px] font-medium text-rose-100/85 mt-1 whitespace-nowrap">
+                  <div className="flex flex-col-reverse items-center text-center max-sm:justify-end max-sm:min-w-0">
+                    <dt className="text-[11px] max-sm:text-[10px] max-sm:leading-tight max-sm:whitespace-normal font-medium text-rose-100/85 mt-1 whitespace-nowrap">
                       Idioms
                     </dt>
-                    <dd className="font-headline text-xl font-extrabold text-white leading-none tabular-nums">
+                    <dd className="font-headline text-xl max-sm:text-lg font-extrabold text-white leading-none tabular-nums">
                       {totalIdiomsCount}
                     </dd>
                   </div>
@@ -492,11 +502,15 @@ export default function MasterListPage({
       {/* ======================================================== */}
       {/* SEARCH TOOLBAR & POS FILTER PILLS (Đồng bộ chiều cao h-11) */}
       {/* ======================================================== */}
-      <section className="px-6 lg:px-8 pt-1 pb-3.5 flex flex-col gap-3">
-        <div className="flex flex-wrap lg:flex-nowrap items-center gap-2.5 lg:gap-3">
+      <section
+        /* Ghim cố định thanh tìm kiếm & bộ lọc khi cuộn danh sách dài trên cả PC lẫn điện thoại */
+        className="sticky top-0 z-[35] bg-canvas-slate/95 backdrop-blur-md max-sm:px-4 px-6 lg:px-8 py-2.5 sm:py-3 flex flex-col gap-3"
+      >
+        {/* [MOBILE] max-sm:flex-nowrap max-sm:gap-1.5: gom tìm kiếm + dropdown từ loại + bộ lọc sắp xếp trên cùng 1 hàng */}
+        <div className="flex flex-wrap max-sm:flex-nowrap lg:flex-nowrap items-center gap-2.5 max-sm:gap-1.5 lg:gap-3">
           {/* Search Input Bar - Đồng bộ chiều cao h-11 (44px) */}
-          <div className="relative flex-1 min-w-[200px] lg:max-w-[340px] h-11 flex items-center">
-            <span className="material-symbols-outlined absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-[19px] pointer-events-none">
+          <div /* [MOBILE] max-sm:min-w-0: co giãn cạnh 2 dropdown trên cùng 1 hàng */ className="relative flex-1 min-w-[200px] max-sm:min-w-0 lg:max-w-[340px] h-11 flex items-center">
+            <span className="material-symbols-outlined absolute left-3.5 max-sm:left-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-[19px] pointer-events-none">
               search
             </span>
             <input
@@ -504,13 +518,13 @@ export default function MasterListPage({
               value={searchTerm}
               onChange={(e) => setSearchTerm && setSearchTerm(e.target.value)}
               placeholder="Tìm kiếm từ vựng, pattern, collocation, nghĩa tiếng Việt..."
-              className="w-full h-full pl-10 pr-9 bg-white border border-slate-200/90 rounded-xl text-xs outline-none focus:border-crimson-primary focus:ring-2 focus:ring-crimson-primary/10 transition-all text-text-high-contrast placeholder:text-slate-400 shadow-xs"
+              className="w-full h-full pl-10 pr-9 max-sm:pl-9 max-sm:pr-7 bg-white border border-slate-200/90 rounded-xl text-xs outline-none focus:border-crimson-primary focus:ring-2 focus:ring-crimson-primary/10 transition-all text-text-high-contrast placeholder:text-slate-400 shadow-xs"
             />
             {searchTerm && (
               <button
                 type="button"
                 onClick={() => setSearchTerm && setSearchTerm('')}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                className="absolute right-3 max-sm:right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
                 title="Xóa tìm kiếm"
               >
                 <span className="material-symbols-outlined text-[16px]">close</span>
@@ -518,8 +532,17 @@ export default function MasterListPage({
             )}
           </div>
 
+          {/* [MOBILE] Menu dropdown từ loại cho điện thoại, nằm ngay bên phải thanh tìm kiếm */}
+          <PosFilterDropdown
+            posOptions={posOptions}
+            selectedPos={selectedPos}
+            onSelectPos={setSelectedPos}
+            className="hidden max-sm:inline-block"
+          />
+
           {/* POS Filter Pills (Ở giữa) - Đồng bộ chiều cao h-11 (44px) */}
-          <div className="flex items-center gap-1 p-1 h-11 bg-slate-100 rounded-xl border border-slate-200/80 shadow-xs overflow-x-auto no-scrollbar min-w-0 max-w-full lg:shrink xl:shrink-0">
+          {/* [MOBILE] max-sm:hidden: trên điện thoại thay bằng PosFilterDropdown ở trên */}
+          <div className="flex items-center gap-1 p-1 h-11 bg-slate-100 rounded-xl border border-slate-200/80 shadow-xs overflow-x-auto no-scrollbar min-w-0 max-w-full lg:shrink xl:shrink-0 max-sm:hidden">
             {posOptions.map((opt) => {
               const isActive = selectedPos === opt.id;
               return (
@@ -545,7 +568,7 @@ export default function MasterListPage({
       {/* ======================================================== */}
       {/* DANH SÁCH TỪ VỰNG (CARD VIEW) + LAZY LOADING (Yêu cầu 3) */}
       {/* ======================================================== */}
-      <section className="px-6 lg:px-8 pt-1 flex flex-col gap-4">
+      <section /* [MOBILE] max-sm:px-4: lề ngang 16px trên điện thoại */ className="max-sm:px-4 px-6 lg:px-8 pt-1 flex flex-col gap-4">
         {isLoading && items.length === 0 ? (
           // Skeleton Loading lúc bắt đầu
           <div className="flex flex-col gap-4">

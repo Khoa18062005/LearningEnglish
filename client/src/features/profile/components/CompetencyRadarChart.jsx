@@ -101,15 +101,16 @@ export default function CompetencyRadarChart({
   return (
     <div className="h-full bg-white rounded-2xl border border-slate-200/90 shadow-[0_2px_12px_rgba(0,0,0,0.03)] p-5 flex flex-col justify-between relative overflow-hidden group/chart hover:shadow-md transition-all duration-200">
       {/* Top Header Row (Title & Actions) */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
-        <div className="flex items-center gap-2 relative">
+      {/* [MOBILE] max-sm:flex-row max-sm:items-center: giữ "Biểu đồ thống kê" và "Chi tiết" trên cùng 1 hàng */}
+      <div className="flex flex-col max-sm:flex-row max-sm:items-center sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
+        <div className="flex items-center gap-2 relative min-w-0">
           <h2 className="font-headline text-base font-extrabold text-slate-900 tracking-tight flex items-center gap-2">
             <span>Biểu đồ thống kê</span>
           </h2>
         </div>
 
         {/* Right Action Buttons */}
-        <div className="flex items-center gap-2.5 self-end sm:self-auto">
+        <div className="flex items-center gap-2.5 self-end max-sm:self-auto sm:self-auto shrink-0">
           <button
             type="button"
             onClick={onOpenDetailModal}
@@ -377,11 +378,11 @@ export default function CompetencyRadarChart({
 
       {/* Bottom Summary Pill */}
       <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-2 text-xs">
-        <span className="text-[11px] text-slate-400 font-medium">
-          {hasAnyData
-            ? `Thang đo tự động: 0 – ${maxScale}`
-            : 'Chưa có dữ liệu — Hãy thêm từ vựng, danh sách hoặc chủ đề'}
-        </span>
+        {!hasAnyData && (
+          <span className="text-[11px] text-slate-400 font-medium">
+            Chưa có dữ liệu — Hãy thêm từ vựng, danh sách hoặc chủ đề
+          </span>
+        )}
 
         {/* Tổng dung lượng kho - Màu đỏ */}
         <div className="inline-flex items-center gap-2 shrink-0">

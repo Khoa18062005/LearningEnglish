@@ -261,9 +261,9 @@ export default function EditProfileModal({
   };
 
   return (
-    <div className="fixed inset-0 z-[80] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-200 overflow-y-auto">
+        <div /* [MOBILE] modal: lề nhỏ hơn và chiều cao theo màn hình thật (dvh) trên điện thoại */ className="fixed inset-0 z-[80] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-200 overflow-y-auto max-sm:p-2">
       <div 
-        className="w-full max-w-lg bg-white rounded-3xl shadow-2xl border border-slate-200 flex flex-col my-auto relative animate-in zoom-in-95 duration-200 max-h-[92vh] overflow-hidden"
+        className="w-full max-w-lg bg-white rounded-3xl shadow-2xl border border-slate-200 flex flex-col my-auto relative animate-in zoom-in-95 duration-200 max-h-[92vh] max-sm:max-h-[calc(100dvh-1rem)] overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header - Fixed top */}
