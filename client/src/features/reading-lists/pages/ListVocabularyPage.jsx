@@ -37,13 +37,10 @@ export default function ListVocabularyPage({
       console.warn('Không thể lưu chế độ hiển thị:', err);
     }
   };
-  const [selectedFolderFilter, setSelectedFolderFilter] = useState('all'); // 'all' | folderId | 'none'
   const isFolderMode = focusedFolderId != null && focusedFolderId !== '';
   const focusedFolder = isFolderMode
     ? noteFolders.find((f) => String(f.id) === String(focusedFolderId)) || null
     : null;
-  // Ở trang thư mục luôn lọc theo đúng thư mục đó, bỏ qua bộ lọc thư mục của trang tổng quan
-  const activeFolderFilter = isFolderMode ? String(focusedFolderId) : selectedFolderFilter;
   const [sortBy, setSortBy] = useState(() => {
     try {
       return localStorage.getItem('list_vocab_sort_by') || 'custom';
@@ -51,9 +48,7 @@ export default function ListVocabularyPage({
       return 'custom';
     }
   }); // 'custom' (mặc định - lưu thứ tự kéo thả) | 'oldest' | 'newest' | 'most-vocabs' | 'title-az'
-  const [isFolderFilterOpen, setIsFolderFilterOpen] = useState(false);
   const [isSortOpen, setIsSortOpen] = useState(false);
-  const folderFilterRef = useRef(null);
   const sortRef = useRef(null);
   const [moveModalState, setMoveModalState] = useState({
     isOpen: false,
@@ -67,27 +62,17 @@ export default function ListVocabularyPage({
   // Đóng dropdown khi click ra ngoài
   useEffect(() => {
     const handleClickOutside = (e) => {
-      if (folderFilterRef.current && !folderFilterRef.current.contains(e.target)) {
-        setIsFolderFilterOpen(false);
-      }
       if (sortRef.current && !sortRef.current.contains(e.target)) {
         setIsSortOpen(false);
       }
     };
-    if (isFolderFilterOpen || isSortOpen) {
+    if (isSortOpen) {
       document.addEventListener('mousedown', handleClickOutside);
     }
     return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, [isFolderFilterOpen, isSortOpen]);
+  }, [isSortOpen]);
 
-  // Tên hiển thị của bộ lọc Thư mục & Sắp xếp
-  const selectedFolderLabel = useMemo(() => {
-    if (selectedFolderFilter === 'all') return 'Tất cả thư mục';
-    if (selectedFolderFilter === 'none') return 'Danh sách riêng lẻ';
-    const folder = noteFolders.find((f) => String(f.id) === String(selectedFolderFilter));
-    return folder ? folder.name : 'Tất cả thư mục';
-  }, [selectedFolderFilter, noteFolders]);
-
+  // Tên hiển thị của bộ lọc Sắp xếp
   const selectedSortLabel = useMemo(() => {
     switch (sortBy) {
       case 'newest': return 'Mới nhất';
@@ -139,12 +124,8 @@ export default function ListVocabularyPage({
       );
     }
 
-    if (activeFolderFilter && activeFolderFilter !== 'all') {
-      if (activeFolderFilter === 'none') {
-        result = result.filter((list) => !list.folderId);
-      } else {
-        result = result.filter((list) => String(list.folderId) === String(activeFolderFilter));
-      }
+    if (isFolderMode) {
+      result = result.filter((list) => String(list.folderId) === String(focusedFolderId));
     }
 
     const sorted = [...result];
@@ -168,7 +149,7 @@ export default function ListVocabularyPage({
     }
 
     return sorted;
-  }, [listsWithStats, searchTerm, sortBy, activeFolderFilter]);
+  }, [listsWithStats, searchTerm, sortBy, isFolderMode, focusedFolderId]);
 
   // Nhóm các danh sách bài đọc theo Thư mục
   const folderGroups = useMemo(() => {
@@ -208,8 +189,8 @@ export default function ListVocabularyPage({
 
     const result = [];
 
-    if (activeFolderFilter === 'all') {
-      // Khi chọn "Tất cả thư mục": Hiển thị các thư mục trước
+    if (!isFolderMode) {
+      // Trang tổng quan: hiển thị các thư mục trước
       noteFolders.forEach((f) => {
         const grp = groupsMap.get(String(f.id));
         if (grp) {
@@ -227,21 +208,16 @@ export default function ListVocabularyPage({
       if (standaloneGroup.lists.length > 0) {
         result.push(standaloneGroup);
       }
-    } else if (activeFolderFilter === 'none') {
-      // Chỉ xem danh sách riêng lẻ
-      if (standaloneGroup.lists.length > 0 || !searchTerm.trim()) {
-        result.push(standaloneGroup);
-      }
     } else {
-      // Khi lọc theo một thư mục cụ thể
-      const grp = groupsMap.get(String(activeFolderFilter));
+      // Trang chi tiết một thư mục cụ thể
+      const grp = groupsMap.get(String(focusedFolderId));
       if (grp) {
         result.push(grp);
       }
     }
 
     return result;
-  }, [noteFolders, filteredAndSortedLists, activeFolderFilter, searchTerm]);
+  }, [noteFolders, filteredAndSortedLists, isFolderMode, focusedFolderId, searchTerm]);
 
   // Quản lý trạng thái mở rộng (hiển thị 3 hay 6 danh sách) cho từng thư mục
   const [expandedFolderIds, setExpandedFolderIds] = useState({});
@@ -907,13 +883,11 @@ export default function ListVocabularyPage({
 
   // Thư mục hiển thị trong lưới: khớp tên/mã thư mục hoặc có danh sách khớp từ khóa
   const folderCards = useMemo(() => {
-    if (selectedFolderFilter === 'none') return [];
     const term = searchTerm.trim().toLowerCase();
     const matchedFolderIds = new Set(
       filteredAndSortedLists.filter((l) => l.folderId).map((l) => String(l.folderId))
     );
     return noteFolders.filter((f) => {
-      if (selectedFolderFilter !== 'all' && String(f.id) !== String(selectedFolderFilter)) return false;
       if (!term) return true;
       return (
         (f.name || '').toLowerCase().includes(term) ||
@@ -921,7 +895,7 @@ export default function ListVocabularyPage({
         matchedFolderIds.has(String(f.id))
       );
     });
-  }, [noteFolders, filteredAndSortedLists, searchTerm, selectedFolderFilter]);
+  }, [noteFolders, filteredAndSortedLists, searchTerm]);
 
   // Danh sách không thuộc thư mục nào (vẫn hiển thị bên dưới lưới thư mục)
   const standaloneLists = useMemo(
@@ -1005,12 +979,18 @@ export default function ListVocabularyPage({
         }`}
       >
         {/* Phần trên: Mã code + thao tác + Tiêu đề + Nguồn/bài đọc */}
-        <div className="flex flex-col gap-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 border border-slate-200/80 text-slate-700 text-[11px] font-bold tracking-wide">
+        <div className="flex flex-col gap-2.5 max-sm:gap-2">
+          <div className="flex items-center max-sm:items-start justify-between gap-2">
+            {/* [MOBILE] max-sm:hidden: ẩn mã danh sách trên điện thoại */}
+            <span className="inline-flex max-sm:hidden items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 border border-slate-200/80 text-slate-700 text-[11px] font-bold tracking-wide">
               <span className="material-symbols-outlined text-[14px] text-slate-500">article</span>
               <span>{displayCode}</span>
             </span>
+
+            {/* [MOBILE] Đưa tiêu đề lên cùng hàng với nút sửa/xóa khi đã ẩn mã danh sách */}
+            <h3 className="hidden max-sm:block font-headline text-base font-extrabold text-slate-900 group-hover:text-crimson-primary transition-colors line-clamp-2 leading-snug min-w-0 flex-1">
+              {displayTitle}
+            </h3>
 
             <div className="flex items-center gap-0.5 shrink-0 -mr-1">
               {onEditReadingList && (
@@ -1045,7 +1025,7 @@ export default function ListVocabularyPage({
             </div>
           </div>
 
-          <h3 className="font-headline text-base font-extrabold text-slate-900 group-hover:text-crimson-primary transition-colors line-clamp-2 leading-snug">
+          <h3 className="max-sm:hidden font-headline text-base font-extrabold text-slate-900 group-hover:text-crimson-primary transition-colors line-clamp-2 leading-snug">
             {displayTitle}
           </h3>
 
@@ -1176,7 +1156,8 @@ export default function ListVocabularyPage({
             drag_indicator
           </span>
 
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 border border-slate-200/80 text-slate-700 text-[11px] font-bold tracking-wide shrink-0">
+          {/* [MOBILE] max-sm:hidden: ẩn mã danh sách trên điện thoại */}
+          <span className="inline-flex max-sm:hidden items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 border border-slate-200/80 text-slate-700 text-[11px] font-bold tracking-wide shrink-0">
             <span className="material-symbols-outlined text-[14px] text-slate-500">article</span>
             <span>{displayCode}</span>
           </span>
@@ -1273,11 +1254,12 @@ export default function ListVocabularyPage({
   };
 
   return (
-    <div className="w-full flex flex-col gap-5">
+    <div className="w-full flex flex-col gap-5 max-sm:gap-3">
       {/* 1. Red Hero Cover (Đồng bộ ngôn ngữ thiết kế với All Vocabulary & Topic Vocabulary) */}
       <div
-        className={`relative overflow-hidden rounded-2xl bg-gradient-to-r from-[#be1824] via-[#d3202b] to-[#b91622] shadow-lg shadow-red-950/10 border border-red-400/20 px-6 pb-5 sm:px-8 sm:py-6 text-white ${
-          isFolderMode && focusedFolder?.code ? 'pt-8 sm:pt-6' : 'pt-5 sm:pt-6'
+        /* [MOBILE] max-sm:px-4 max-sm:py-4: gọn lề cover đỏ đồng bộ trang Tất cả từ vựng */
+        className={`relative overflow-hidden rounded-2xl bg-gradient-to-r from-[#be1824] via-[#d3202b] to-[#b91622] shadow-lg shadow-red-950/10 border border-red-400/20 px-6 pb-5 sm:px-8 sm:py-6 max-sm:px-4 max-sm:pb-4 text-white ${
+          isFolderMode && focusedFolder?.code ? 'pt-8 sm:pt-6 max-sm:pt-8' : 'pt-5 sm:pt-6 max-sm:pt-4'
         }`}
       >
         {/* Nhãn mã thư mục gắn gọn ở mép trên bên trái thẻ đỏ */}
@@ -1308,12 +1290,13 @@ export default function ListVocabularyPage({
         </svg>
 
         <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
-          <div className="flex flex-col gap-5 flex-1 min-w-0">
+          <div className="flex flex-col gap-5 max-sm:gap-3.5 flex-1 min-w-0">
             <div className="flex flex-col gap-1.5">
-              <h1 className="font-headline text-2xl sm:text-[26px] lg:text-[30px] font-extrabold text-white tracking-[-0.02em] leading-tight">
+              <h1 className="font-headline text-2xl sm:text-[26px] lg:text-[30px] max-sm:text-xl max-sm:text-center font-extrabold text-white tracking-[-0.02em] leading-tight">
                 {isFolderMode && focusedFolder ? focusedFolder.name : 'Danh sách từ vựng'}
               </h1>
-              <p className="text-xs sm:text-sm text-rose-50/90 leading-relaxed max-w-2xl">
+              {/* [MOBILE] max-sm:hidden: ẩn mô tả phụ trên điện thoại đồng bộ cover Tất cả từ vựng */}
+              <p className="text-xs sm:text-sm text-rose-50/90 leading-relaxed max-w-2xl max-sm:hidden">
                 {isFolderMode && focusedFolder
                   ? focusedFolder.description?.trim() ||
                     'Quản lý các danh sách bài đọc và từ vựng thuộc thư mục học tập này.'
@@ -1321,32 +1304,39 @@ export default function ListVocabularyPage({
               </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-x-5 gap-y-4">
-              <div className="flex flex-wrap items-center gap-2.5">
+            {/* [MOBILE] max-sm:flex-col max-sm:items-stretch: xếp 2 nút 50-50 và dải chỉ số thẳng hàng đều nhau */}
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-4 max-sm:flex-col max-sm:items-stretch max-sm:gap-3.5">
+              <div
+                className={`flex flex-wrap items-center gap-2.5 max-sm:w-full max-sm:gap-2 ${
+                  isFolderMode && focusedFolder
+                    ? 'max-sm:flex-nowrap'
+                    : 'max-sm:grid max-sm:grid-cols-2'
+                }`}
+              >
                 {isFolderMode && focusedFolder ? (
                   <>
                     {onOpenAddReadingListModal && (
                       <button
                         type="button"
                         onClick={() => onOpenAddReadingListModal({ defaultFolderId: focusedFolderId })}
-                        className="group/btn h-10 px-4 rounded-xl bg-white hover:bg-rose-50 text-[#b91c1c] font-bold text-xs shadow-sm hover:shadow-md hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.98] transition-all duration-200 inline-flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-[#c41b26]"
+                        className="group/btn h-10 px-4 max-sm:px-3 max-sm:flex-1 max-sm:justify-center rounded-xl bg-white hover:bg-rose-50 text-[#b91c1c] font-bold text-xs shadow-sm hover:shadow-md hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.98] transition-all duration-200 inline-flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-[#c41b26]"
                       >
                         <span className="material-symbols-outlined text-[18px] leading-none transition-transform duration-200 group-hover/btn:rotate-90">
                           add
                         </span>
-                        <span>Thêm danh sách mới</span>
+                        <span className="truncate">Thêm danh sách mới</span>
                       </button>
                     )}
                     {onEditFolder && (
                       <button
                         type="button"
                         onClick={() => onEditFolder(focusedFolder)}
-                        className="group/btn h-10 px-4 rounded-xl bg-white/15 hover:bg-white/25 text-white font-semibold text-xs border border-white/25 backdrop-blur-sm shadow-sm hover:shadow-md hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.98] transition-all duration-200 inline-flex items-center gap-1.5 cursor-pointer"
+                        className="group/btn h-10 px-4 max-sm:px-3 max-sm:flex-1 max-sm:justify-center rounded-xl bg-slate-950/85 hover:bg-slate-950 text-white font-semibold text-xs border border-white/15 shadow-sm hover:shadow-md hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.98] transition-all duration-200 inline-flex items-center gap-1.5 cursor-pointer"
                       >
                         <span className="material-symbols-outlined text-[16px] leading-none transition-transform duration-200 group-hover/btn:-rotate-12">
                           edit
                         </span>
-                        <span>Sửa thư mục</span>
+                        <span className="truncate">Sửa thư mục</span>
                       </button>
                     )}
                     {onDeleteFolder && (
@@ -1355,7 +1345,7 @@ export default function ListVocabularyPage({
                         onClick={() => onDeleteFolder(focusedFolder.id)}
                         title="Xóa thư mục"
                         aria-label="Xóa thư mục"
-                        className="group/btn w-10 h-10 rounded-xl bg-white/15 hover:bg-white/25 text-white border border-white/20 flex items-center justify-center hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.98] transition-all duration-200 cursor-pointer"
+                        className="group/btn w-10 h-10 shrink-0 rounded-xl bg-white/15 hover:bg-white/25 text-white border border-white/20 flex items-center justify-center hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.98] transition-all duration-200 cursor-pointer"
                       >
                         <span className="material-symbols-outlined text-[18px] transition-transform duration-200 group-hover/btn:scale-110">
                           delete
@@ -1369,24 +1359,24 @@ export default function ListVocabularyPage({
                       <button
                         type="button"
                         onClick={onOpenAddFolderModal}
-                        className="group/btn h-10 px-4 rounded-xl bg-white hover:bg-rose-50 text-[#b91c1c] font-bold text-xs shadow-sm hover:shadow-md hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.98] transition-all duration-200 inline-flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-[#c41b26]"
+                        className="group/btn h-10 px-4 max-sm:px-3 max-sm:justify-center rounded-xl bg-white hover:bg-rose-50 text-[#b91c1c] font-bold text-xs shadow-sm hover:shadow-md hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.98] transition-all duration-200 inline-flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-[#c41b26]"
                       >
                         <span className="material-symbols-outlined text-[18px] leading-none transition-transform duration-200 group-hover/btn:scale-110">
                           create_new_folder
                         </span>
-                        <span>Tạo thư mục mới</span>
+                        <span className="truncate">Tạo thư mục mới</span>
                       </button>
                     )}
                     {onOpenAddReadingListModal && (
                       <button
                         type="button"
                         onClick={() => onOpenAddReadingListModal()}
-                        className="group/btn h-10 px-4 rounded-xl bg-white/15 hover:bg-white/25 text-white font-semibold text-xs border border-white/25 backdrop-blur-sm shadow-sm hover:shadow-md hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.98] transition-all duration-200 inline-flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-[#c41b26]"
+                        className="group/btn h-10 px-4 max-sm:px-3 max-sm:justify-center rounded-xl bg-slate-950/85 hover:bg-slate-950 text-white font-semibold text-xs border border-white/15 shadow-sm hover:shadow-md hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.98] transition-all duration-200 inline-flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-[#c41b26]"
                       >
-                        <span className="material-symbols-outlined text-[17px] leading-none transition-transform duration-200 group-hover/btn:scale-110">
+                        <span className="material-symbols-outlined text-[17px] leading-none text-amber-300 transition-transform duration-200 group-hover/btn:scale-110">
                           post_add
                         </span>
-                        <span>Thêm danh sách</span>
+                        <span className="truncate">Thêm danh sách</span>
                       </button>
                     )}
                   </>
@@ -1395,41 +1385,46 @@ export default function ListVocabularyPage({
 
               <div aria-hidden="true" className="hidden sm:block h-8 w-px bg-white/20 shrink-0" />
 
-              <dl className="flex flex-wrap items-center gap-x-6 gap-y-2.5">
+              {/* [MOBILE] lưới cột đều nhau có đường kẻ mảnh phân tách giống trang Tất cả từ vựng */}
+              <dl
+                className={`flex flex-wrap items-center gap-x-6 gap-y-2.5 max-sm:grid max-sm:w-full max-sm:items-stretch max-sm:gap-x-1 max-sm:gap-y-0 max-sm:pt-3 max-sm:border-t max-sm:border-white/20 ${
+                  isFolderMode ? 'max-sm:grid-cols-3' : 'max-sm:grid-cols-4'
+                }`}
+              >
                 {!isFolderMode && (
-                  <div className="flex flex-col-reverse items-center text-center">
-                    <dt className="text-[11px] font-medium text-rose-100/85 mt-1 whitespace-nowrap">
+                  <div className="flex flex-col-reverse items-center text-center max-sm:justify-end max-sm:min-w-0">
+                    <dt className="text-[11px] max-sm:text-[10px] max-sm:leading-tight font-medium text-rose-100/85 mt-1 whitespace-nowrap">
                       Thư mục
                     </dt>
-                    <dd className="font-headline text-xl font-extrabold text-white leading-none tabular-nums">
+                    <dd className="font-headline text-xl max-sm:text-lg font-extrabold text-white leading-none tabular-nums">
                       {noteFolders.length}
                     </dd>
                   </div>
                 )}
 
-                <div className="flex flex-col-reverse items-center text-center">
-                  <dt className="text-[11px] font-medium text-rose-100/85 mt-1 whitespace-nowrap">
+                <div className="flex flex-col-reverse items-center text-center max-sm:justify-end max-sm:min-w-0">
+                  <dt className="text-[11px] max-sm:text-[10px] max-sm:leading-tight font-medium text-rose-100/85 mt-1 whitespace-nowrap">
                     Danh sách
                   </dt>
-                  <dd className="font-headline text-xl font-extrabold text-white leading-none tabular-nums">
+                  <dd className="font-headline text-xl max-sm:text-lg font-extrabold text-white leading-none tabular-nums">
                     {isFolderMode ? focusedFolderStats.listCount : readingLists.length}
                   </dd>
                 </div>
 
-                <div className="flex flex-col-reverse items-center text-center">
-                  <dt className="text-[11px] font-medium text-rose-100/85 mt-1 whitespace-nowrap">
+                <div className="flex flex-col-reverse items-center text-center max-sm:justify-end max-sm:min-w-0">
+                  <dt className="text-[11px] max-sm:text-[10px] max-sm:leading-tight font-medium text-rose-100/85 mt-1 whitespace-nowrap">
                     Bài đọc
                   </dt>
-                  <dd className="font-headline text-xl font-extrabold text-white leading-none tabular-nums">
+                  <dd className="font-headline text-xl max-sm:text-lg font-extrabold text-white leading-none tabular-nums">
                     {isFolderMode ? focusedFolderStats.passageCount : heroStats.totalPassages}
                   </dd>
                 </div>
 
-                <div className="flex flex-col-reverse items-center text-center">
-                  <dt className="text-[11px] font-medium text-rose-100/85 mt-1 whitespace-nowrap">
+                <div className="flex flex-col-reverse items-center text-center max-sm:justify-end max-sm:min-w-0">
+                  <dt className="text-[11px] max-sm:text-[10px] max-sm:leading-tight font-medium text-rose-100/85 mt-1 whitespace-nowrap">
                     Từ vựng
                   </dt>
-                  <dd className="font-headline text-xl font-extrabold text-white leading-none tabular-nums">
+                  <dd className="font-headline text-xl max-sm:text-lg font-extrabold text-white leading-none tabular-nums">
                     {isFolderMode ? focusedFolderStats.vocabCount : heroStats.totalVocabs}
                   </dd>
                 </div>
@@ -1451,11 +1446,11 @@ export default function ListVocabularyPage({
         </div>
       </div>
 
-      {/* 2. Thanh tìm kiếm, chuyển chế độ xem & bộ lọc cân đối (đồng bộ Topic Vocabulary & Word Families) */}
-      <div className="flex flex-col lg:flex-row items-stretch lg:items-center gap-3">
-        {/* Ô tìm kiếm full width */}
-        <div className="relative flex-1 min-w-0 h-11 flex items-center">
-          <span className="material-symbols-outlined absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-[19px] pointer-events-none">
+      {/* 2. Thanh tìm kiếm, chuyển chế độ xem & sắp xếp (ghim cố định khi cuộn, đồng bộ trang Tất cả từ vựng) */}
+      <div className="sticky top-0 z-[35] bg-canvas-slate/95 backdrop-blur-md -mx-4 sm:-mx-6 px-4 sm:px-6 py-2.5 flex flex-wrap lg:flex-nowrap max-sm:flex-nowrap items-center gap-2.5 max-sm:gap-1.5">
+        {/* Ô tìm kiếm */}
+        <div className="relative flex-1 min-w-[200px] max-sm:min-w-0 h-11 flex items-center">
+          <span className="material-symbols-outlined absolute left-3.5 max-sm:left-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-[19px] pointer-events-none">
             search
           </span>
           <input
@@ -1463,11 +1458,11 @@ export default function ListVocabularyPage({
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             placeholder="Tìm theo mã code (AV5, LIST...), tên thư mục, bài đọc, nguồn..."
-            className="w-full h-full pl-10 pr-24 bg-white border border-slate-200/90 rounded-xl text-[13px] outline-none focus:border-crimson-primary focus:ring-2 focus:ring-crimson-primary/10 transition-all text-slate-900 placeholder:text-slate-400 shadow-sm"
+            className={`w-full h-full pl-10 max-sm:pl-9 ${searchTerm ? 'pr-24 max-sm:pr-8' : 'pr-4'} bg-white border border-slate-200/90 rounded-xl text-[13px] outline-none focus:border-crimson-primary focus:ring-2 focus:ring-crimson-primary/10 transition-all text-slate-900 placeholder:text-slate-400 shadow-xs`}
           />
           {searchTerm && (
-            <div className="absolute right-2.5 top-1/2 -translate-y-1/2 flex items-center gap-1.5">
-              <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[11px] font-semibold tabular-nums">
+            <div className="absolute right-2.5 max-sm:right-2 top-1/2 -translate-y-1/2 flex items-center gap-1.5">
+              <span className="max-sm:hidden px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[11px] font-semibold tabular-nums">
                 {showFolderGrid ? `${folderCards.length} thư mục` : `${filteredAndSortedLists.length} danh sách`}
               </span>
               <button
@@ -1482,231 +1477,130 @@ export default function ListVocabularyPage({
           )}
         </div>
 
-        {/* Nhóm điều khiển bên phải */}
-        <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap shrink-0">
-          {/* Chuyển bố cục: Theo nhóm / Thư mục (Segmented Control sáng) */}
-          {!isFolderMode && (
-            <div
-              role="group"
-              aria-label="Chế độ hiển thị"
-              className="flex items-center gap-1 p-1 h-11 bg-slate-100/95 rounded-xl border border-slate-200/80 shadow-sm shrink-0"
-            >
-              <button
-                type="button"
-                onClick={() => handleSetLayoutMode('grouped')}
-                className={`h-full px-3 rounded-lg text-xs inline-flex items-center justify-center gap-1.5 whitespace-nowrap border transition-all duration-150 cursor-pointer ${
-                  layoutMode === 'grouped'
-                    ? 'bg-white text-crimson-primary font-bold border-slate-200/90 shadow-sm'
-                    : 'border-transparent text-slate-600 font-medium hover:text-slate-900 hover:bg-white/60'
-                }`}
-                title="Hiển thị thư mục kèm danh sách"
-              >
-                <span
-                  className={`material-symbols-outlined text-[16px] ${
-                    layoutMode === 'grouped' ? 'text-crimson-primary' : 'text-slate-400'
-                  }`}
-                >
-                  view_agenda
-                </span>
-                <span>Theo nhóm</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => handleSetLayoutMode('folders')}
-                className={`h-full px-3 rounded-lg text-xs inline-flex items-center justify-center gap-1.5 whitespace-nowrap border transition-all duration-150 cursor-pointer ${
-                  layoutMode === 'folders'
-                    ? 'bg-white text-crimson-primary font-bold border-slate-200/90 shadow-sm'
-                    : 'border-transparent text-slate-600 font-medium hover:text-slate-900 hover:bg-white/60'
-                }`}
-                title="Chỉ hiển thị các thư mục"
-              >
-                <span
-                  className={`material-symbols-outlined text-[16px] ${
-                    layoutMode === 'folders' ? 'text-crimson-primary' : 'text-slate-400'
-                  }`}
-                >
-                  grid_view
-                </span>
-                <span>Thư mục</span>
-              </button>
-            </div>
-          )}
-
-          {/* Bộ lọc thư mục */}
-          {!isFolderMode && noteFolders.length > 0 && (
-            <div className="relative" ref={folderFilterRef}>
-              <button
-                type="button"
-                onClick={() => {
-                  setIsFolderFilterOpen((prev) => !prev);
-                  setIsSortOpen(false);
-                }}
-                className={`h-11 px-3.5 rounded-xl border bg-white text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer shadow-sm ${
-                  isFolderFilterOpen
-                    ? 'border-crimson-primary ring-2 ring-crimson-primary/15'
-                    : 'border-slate-200/90 hover:border-slate-300 text-slate-700'
-                }`}
-              >
-                <span className="material-symbols-outlined text-[16px] text-slate-500">folder_open</span>
-                <span className="font-bold text-slate-800 max-w-[130px] truncate">{selectedFolderLabel}</span>
-                <span
-                  className={`material-symbols-outlined text-[16px] text-slate-400 transition-transform duration-200 ${
-                    isFolderFilterOpen ? 'rotate-180 text-crimson-primary' : ''
-                  }`}
-                >
-                  expand_more
-                </span>
-              </button>
-
-              {isFolderFilterOpen && (
-                <div className="absolute right-0 top-full mt-1.5 w-60 bg-white rounded-2xl shadow-xl border border-slate-200 p-1.5 z-50 flex flex-col gap-0.5 max-h-64 overflow-y-auto custom-scrollbar">
-                  <div className="px-2.5 pt-1.5 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 border-b border-slate-100">
-                    Lọc theo thư mục
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedFolderFilter('all');
-                      setIsFolderFilterOpen(false);
-                    }}
-                    className={`w-full px-2.5 py-2 rounded-xl text-xs flex items-center justify-between text-left transition-colors cursor-pointer ${
-                      selectedFolderFilter === 'all'
-                        ? 'bg-slate-100 text-slate-900 font-bold'
-                        : 'text-slate-700 hover:bg-slate-50'
-                    }`}
-                  >
-                    <span>Tất cả thư mục</span>
-                    {selectedFolderFilter === 'all' && (
-                      <span className="material-symbols-outlined text-[15px] text-slate-900">check</span>
-                    )}
-                  </button>
-                  {noteFolders.map((f) => {
-                    const isSelected = String(f.id) === String(selectedFolderFilter);
-                    return (
-                      <button
-                        key={f.id}
-                        type="button"
-                        onClick={() => {
-                          setSelectedFolderFilter(String(f.id));
-                          setIsFolderFilterOpen(false);
-                        }}
-                        className={`w-full px-2.5 py-2 rounded-xl text-xs flex items-center justify-between text-left transition-colors cursor-pointer ${
-                          isSelected
-                            ? 'bg-slate-100 text-slate-900 font-bold'
-                            : 'text-slate-700 hover:bg-slate-50'
-                        }`}
-                      >
-                        <div className="flex items-center gap-1.5 truncate flex-1 min-w-0 pr-1">
-                          <span className="material-symbols-outlined text-[15px] text-slate-500 shrink-0">folder_open</span>
-                          <span className="truncate">{f.name}</span>
-                        </div>
-                        {isSelected && (
-                          <span className="material-symbols-outlined text-[15px] text-slate-900 shrink-0">check</span>
-                        )}
-                      </button>
-                    );
-                  })}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedFolderFilter('none');
-                      setIsFolderFilterOpen(false);
-                    }}
-                    className={`w-full px-2.5 py-2 rounded-xl text-xs flex items-center justify-between text-left transition-colors cursor-pointer ${
-                      selectedFolderFilter === 'none'
-                        ? 'bg-slate-100 text-slate-900 font-bold'
-                        : 'text-slate-700 hover:bg-slate-50'
-                    }`}
-                  >
-                    <div className="flex items-center gap-1.5">
-                      <span className="material-symbols-outlined text-[15px] text-slate-400">folder_off</span>
-                      <span>Danh sách riêng lẻ</span>
-                    </div>
-                    {selectedFolderFilter === 'none' && (
-                      <span className="material-symbols-outlined text-[15px] text-slate-900">check</span>
-                    )}
-                  </button>
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* Sắp xếp dropdown */}
-          <div className="relative" ref={sortRef}>
+        {/* Chuyển bố cục: Theo nhóm / Thư mục ([MOBILE] tinh gọn thành 2 nút icon không có text) */}
+        {!isFolderMode && (
+          <div
+            role="group"
+            aria-label="Chế độ hiển thị"
+            className="flex items-center gap-1 max-sm:gap-0.5 p-1 h-11 bg-slate-100/95 rounded-xl border border-slate-200/80 shadow-xs shrink-0"
+          >
             <button
               type="button"
-              onClick={() => {
-                setIsSortOpen((prev) => !prev);
-                setIsFolderFilterOpen(false);
-              }}
-              className={`h-11 px-3.5 rounded-xl border bg-white text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer shadow-sm ${
-                isSortOpen
-                  ? 'border-crimson-primary ring-2 ring-crimson-primary/15'
-                  : 'border-slate-200/90 hover:border-slate-300 text-slate-700'
+              onClick={() => handleSetLayoutMode('grouped')}
+              aria-label="Theo nhóm"
+              className={`h-full px-3 max-sm:w-9 max-sm:px-0 rounded-lg text-xs inline-flex items-center justify-center gap-1.5 whitespace-nowrap border transition-all duration-150 cursor-pointer ${
+                layoutMode === 'grouped'
+                  ? 'bg-white text-crimson-primary font-bold border-slate-200/90 shadow-xs'
+                  : 'border-transparent text-slate-600 font-medium hover:text-slate-900 hover:bg-white/60'
               }`}
+              title="Hiển thị thư mục kèm danh sách"
             >
-              <span className="material-symbols-outlined text-[16px] text-slate-400">swap_vert</span>
-              <span className="font-bold text-slate-800 whitespace-nowrap">{selectedSortLabel}</span>
               <span
-                className={`material-symbols-outlined text-[16px] text-slate-400 transition-transform duration-200 ${
-                  isSortOpen ? 'rotate-180 text-crimson-primary' : ''
+                className={`material-symbols-outlined text-[16px] max-sm:text-[18px] ${
+                  layoutMode === 'grouped' ? 'text-crimson-primary' : 'text-slate-400'
                 }`}
               >
-                expand_more
+                view_agenda
               </span>
+              <span className="max-sm:hidden">Theo nhóm</span>
             </button>
-
-            {isSortOpen && (
-              <div className="absolute right-0 top-full mt-1.5 w-52 bg-white rounded-2xl shadow-xl border border-slate-200 p-1.5 z-50 flex flex-col gap-0.5">
-                <div className="px-2.5 pt-1.5 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 border-b border-slate-100">
-                  Sắp xếp theo
-                </div>
-                {[
-                  { id: 'custom', label: 'Tùy chỉnh (Kéo thả)', icon: 'swap_vert' },
-                  { id: 'oldest', label: 'Cũ nhất trước', icon: 'history' },
-                  { id: 'newest', label: 'Mới nhất trước', icon: 'schedule' },
-                  { id: 'most-vocabs', label: 'Nhiều từ vựng nhất', icon: 'format_list_numbered' },
-                  { id: 'title-az', label: 'Tên danh sách (A–Z)', icon: 'sort_by_alpha' },
-                ].map((opt) => {
-                  const isSelected = sortBy === opt.id;
-                  return (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      onClick={() => {
-                        setSortBy(opt.id);
-                        try {
-                          localStorage.setItem('list_vocab_sort_by', opt.id);
-                        } catch (err) {
-                          console.warn('Không thể lưu kiểu sắp xếp:', err);
-                        }
-                        setIsSortOpen(false);
-                      }}
-                      className={`w-full px-2.5 py-2 rounded-xl text-xs flex items-center justify-between text-left transition-colors cursor-pointer ${
-                        isSelected
-                          ? 'bg-slate-100 text-slate-900 font-bold'
-                          : 'text-slate-700 hover:bg-slate-50'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2">
-                        <span
-                          className={`material-symbols-outlined text-[16px] ${
-                            isSelected ? 'text-slate-900' : 'text-slate-400'
-                          }`}
-                        >
-                          {opt.icon}
-                        </span>
-                        <span>{opt.label}</span>
-                      </div>
-                      {isSelected && (
-                        <span className="material-symbols-outlined text-[15px] text-slate-900">check</span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
+            <button
+              type="button"
+              onClick={() => handleSetLayoutMode('folders')}
+              aria-label="Thư mục"
+              className={`h-full px-3 max-sm:w-9 max-sm:px-0 rounded-lg text-xs inline-flex items-center justify-center gap-1.5 whitespace-nowrap border transition-all duration-150 cursor-pointer ${
+                layoutMode === 'folders'
+                  ? 'bg-white text-crimson-primary font-bold border-slate-200/90 shadow-xs'
+                  : 'border-transparent text-slate-600 font-medium hover:text-slate-900 hover:bg-white/60'
+              }`}
+              title="Chỉ hiển thị các thư mục"
+            >
+              <span
+                className={`material-symbols-outlined text-[16px] max-sm:text-[18px] ${
+                  layoutMode === 'folders' ? 'text-crimson-primary' : 'text-slate-400'
+                }`}
+              >
+                grid_view
+              </span>
+              <span className="max-sm:hidden">Thư mục</span>
+            </button>
           </div>
+        )}
+
+        {/* Sắp xếp dropdown (Mobile cố định w-[112px] đồng bộ SortDropdown) */}
+        <div className="relative shrink-0" ref={sortRef}>
+          <button
+            type="button"
+            onClick={() => setIsSortOpen((prev) => !prev)}
+            className={`h-11 px-3.5 max-sm:w-[112px] max-sm:px-2 max-[360px]:w-auto max-sm:justify-between rounded-xl border text-xs font-semibold flex items-center gap-1.5 max-sm:gap-1 transition-all cursor-pointer shadow-xs ${
+              isSortOpen || sortBy !== 'custom'
+                ? 'bg-white text-crimson-primary border-crimson-primary/40 ring-2 ring-crimson-primary/10'
+                : 'bg-slate-100 sm:bg-white border-slate-200/90 hover:border-slate-300 text-slate-700'
+            }`}
+          >
+            <span className="flex items-center gap-1.5 max-sm:gap-1 min-w-0">
+              <span className="material-symbols-outlined text-[17px] text-crimson-primary shrink-0">swap_vert</span>
+              <span className="font-bold whitespace-nowrap truncate max-[360px]:hidden">{selectedSortLabel}</span>
+            </span>
+            <span
+              className={`material-symbols-outlined text-[16px] text-slate-400 shrink-0 transition-transform duration-200 ${
+                isSortOpen ? 'rotate-180 text-crimson-primary' : ''
+              }`}
+            >
+              expand_more
+            </span>
+          </button>
+
+          {isSortOpen && (
+            <div className="absolute right-0 top-full mt-1.5 w-52 max-sm:w-[min(14rem,calc(100vw-2rem))] bg-white rounded-2xl shadow-xl border border-slate-200 p-1.5 z-50 flex flex-col gap-0.5">
+              <div className="px-2.5 pt-1.5 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 border-b border-slate-100">
+                Sắp xếp theo
+              </div>
+              {[
+                { id: 'custom', label: 'Tùy chỉnh (Kéo thả)', icon: 'swap_vert' },
+                { id: 'oldest', label: 'Cũ nhất trước', icon: 'history' },
+                { id: 'newest', label: 'Mới nhất trước', icon: 'schedule' },
+                { id: 'most-vocabs', label: 'Nhiều từ vựng nhất', icon: 'format_list_numbered' },
+                { id: 'title-az', label: 'Tên danh sách (A–Z)', icon: 'sort_by_alpha' },
+              ].map((opt) => {
+                const isSelected = sortBy === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => {
+                      setSortBy(opt.id);
+                      try {
+                        localStorage.setItem('list_vocab_sort_by', opt.id);
+                      } catch (err) {
+                        console.warn('Không thể lưu kiểu sắp xếp:', err);
+                      }
+                      setIsSortOpen(false);
+                    }}
+                    className={`w-full px-2.5 py-2 rounded-xl text-xs flex items-center justify-between text-left transition-colors cursor-pointer ${
+                      isSelected
+                        ? 'bg-slate-100 text-slate-900 font-bold'
+                        : 'text-slate-700 hover:bg-slate-50'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2">
+                      <span
+                        className={`material-symbols-outlined text-[16px] ${
+                          isSelected ? 'text-slate-900' : 'text-slate-400'
+                        }`}
+                      >
+                        {opt.icon}
+                      </span>
+                      <span>{opt.label}</span>
+                    </div>
+                    {isSelected && (
+                      <span className="material-symbols-outlined text-[15px] text-slate-900">check</span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
       </div>
 
@@ -1915,15 +1809,11 @@ export default function ListVocabularyPage({
           <h3 className="font-headline text-base font-bold text-slate-900 mb-1.5">
             {searchTerm
               ? 'Không tìm thấy danh sách từ vựng phù hợp'
-              : selectedFolderFilter === 'none'
-              ? 'Chưa có danh sách riêng lẻ nào'
               : 'Chưa có danh sách từ vựng nào'}
           </h3>
           <p className="text-xs sm:text-sm text-slate-500 leading-relaxed max-w-md mx-auto mb-5">
             {searchTerm
               ? `Không tìm thấy danh sách nào khớp với từ khóa "${searchTerm}". Hãy thử từ khóa khác.`
-              : selectedFolderFilter === 'none'
-              ? 'Tất cả các danh sách đã được phân bổ vào các thư mục tương ứng.'
               : 'Tạo danh sách từ vựng để gom nhóm từ theo từng bài đọc, bài nghe hoặc giáo trình.'}
           </p>
           {searchTerm ? (
@@ -1959,9 +1849,10 @@ export default function ListVocabularyPage({
                 className={`flex flex-col ${isCollapsed ? 'mb-3' : 'mb-7'} last:mb-0`}
               >
                 {!isFolderMode && (
-                  <div className={`flex items-center gap-3 ${isCollapsed ? 'mb-0' : 'mb-3.5'}`}>
+                  <div className={`flex items-center gap-3 max-sm:gap-2 ${isCollapsed ? 'mb-0' : 'mb-3.5'}`}>
                     {/* Left: Icon, Name, Badge, Count */}
-                    <div className="flex items-center gap-2.5 shrink-0">
+                    {/* [MOBILE] max-sm:shrink max-sm:min-w-0 max-sm:flex-1: tránh đẩy nút Sửa/Xóa tràn mép phải */}
+                    <div className="flex items-center gap-2.5 max-sm:gap-2 shrink-0 max-sm:shrink max-sm:min-w-0 max-sm:flex-1">
                       <span
                         className={`material-symbols-outlined text-[21px] select-none shrink-0 ${
                           group.isStandalone ? 'text-slate-400' : 'text-slate-600'
@@ -1970,13 +1861,13 @@ export default function ListVocabularyPage({
                         {group.isStandalone ? 'folder_off' : 'folder_open'}
                       </span>
 
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <h2 className="font-headline text-base font-extrabold text-slate-900 tracking-tight">
+                      <div className="flex items-center gap-2 flex-wrap max-sm:flex-nowrap max-sm:min-w-0">
+                        <h2 className="font-headline text-base max-sm:text-sm font-extrabold text-slate-900 tracking-tight max-sm:truncate">
                           {!group.isStandalone && onOpenFolder ? (
                             <button
                               type="button"
                               onClick={() => onOpenFolder(group.id)}
-                              className="hover:text-crimson-primary hover:underline underline-offset-4 decoration-2 transition-colors cursor-pointer text-left"
+                              className="hover:text-crimson-primary hover:underline underline-offset-4 decoration-2 transition-colors cursor-pointer text-left max-sm:truncate max-sm:block max-sm:w-full"
                               title="Mở trang thư mục"
                             >
                               {group.name}
@@ -1987,19 +1878,19 @@ export default function ListVocabularyPage({
                         </h2>
 
                         {group.code && (
-                          <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 border border-slate-200/80 text-[10px] font-bold tracking-wide">
+                          <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 border border-slate-200/80 text-[10px] font-bold tracking-wide shrink-0 max-sm:hidden">
                             {group.code}
                           </span>
                         )}
 
-                        <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[11px] font-semibold border border-slate-200/80 tabular-nums">
+                        <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[11px] font-semibold border border-slate-200/80 tabular-nums shrink-0 max-sm:hidden">
                           {group.lists.length} danh sách
                         </span>
                       </div>
                     </div>
 
                     {/* Đường kẻ ngang sang bên phải */}
-                    <div className="flex-1 h-px bg-slate-200/80" />
+                    <div className="flex-1 h-px bg-slate-200/80 max-sm:hidden" />
 
                     {/* Right: Actions */}
                     <div className="flex items-center gap-1.5 shrink-0">

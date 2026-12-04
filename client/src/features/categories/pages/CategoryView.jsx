@@ -166,11 +166,11 @@ export default function CategoryView({
 
   return (
     <div className="flex flex-col w-full pb-16">
-      <div /* [MOBILE] max-sm:px-4: lề ngang 16px trên điện thoại */ className="max-sm:px-4 px-6 lg:px-8 pt-5 pb-1 max-w-[1600px] mx-auto w-full flex flex-col gap-5">
+      <div /* [MOBILE] max-sm:px-4 max-sm:gap-3: lề ngang 16px & nhịp dọc gọn trên điện thoại */ className="max-sm:px-4 px-6 lg:px-8 pt-5 max-sm:pt-4 pb-1 max-w-[1600px] mx-auto w-full flex flex-col gap-5 max-sm:gap-3">
         {/* ======================================================== */}
         {/* TOP HERO BANNER CARD (GIỐNG THẺ LIST ĐỎ GRADIENT EDTECH) */}
         {/* ======================================================== */}
-        <section /* [MOBILE] banner gọn hơn trên điện thoại */ className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-[#c41b26] via-[#d3212c] to-[#c61e27] shadow-lg border border-red-500/25 p-6 lg:p-7 max-sm:p-4 transition-all text-white">
+        <section /* [MOBILE] banner gọn đồng bộ trang chi tiết danh sách & Tất cả từ vựng */ className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-[#c41b26] via-[#d3212c] to-[#c61e27] shadow-lg border border-red-500/25 p-6 lg:p-7 max-sm:p-4 transition-all text-white">
           {/* Decorative glowing halos in background */}
           <div className="absolute -left-12 -top-12 w-80 h-80 bg-white/15 rounded-full blur-2xl pointer-events-none" />
           <div className="absolute -right-12 -bottom-12 w-72 h-72 bg-white/10 rounded-full blur-2xl pointer-events-none" />
@@ -187,22 +187,22 @@ export default function CategoryView({
             <circle cx="100" cy="100" r="100" fill="none" stroke="currentColor" strokeWidth="1" />
           </svg>
 
-          <div className="flex flex-col lg:flex-row lg:items-stretch lg:justify-between gap-6 relative z-10">
+          <div className="flex flex-col lg:flex-row lg:items-stretch lg:justify-between gap-6 max-sm:gap-3.5 relative z-10">
             {/* Cột trái: Tiêu đề + Mô tả + 4 Thẻ thống kê */}
             <div className="flex flex-col justify-between flex-1 min-w-0 pr-0 lg:pr-4">
               {/* Title & Description */}
-              <div className="flex flex-col gap-2">
-                <div className="flex items-center gap-3 flex-wrap">
-                  {/* Badge TOPIC VOCABULARY vàng nổi bật */}
-                  <span className="px-2.5 py-1 rounded-md bg-yellow-400/35 text-yellow-100 text-xs font-black uppercase tracking-wider border border-yellow-300/70 backdrop-blur-xs shrink-0 select-none shadow-[0_0_14px_rgba(250,204,21,0.35)]">
+              <div className="flex flex-col gap-2 max-sm:gap-1">
+                <div className="flex items-center gap-3 flex-wrap max-sm:flex-nowrap max-sm:items-start max-sm:gap-2">
+                  {/* Badge TOPIC VOCABULARY vàng nổi bật ([MOBILE] ẩn vì đã có tiêu đề ở Header) */}
+                  <span className="max-sm:hidden px-2.5 py-1 rounded-md bg-yellow-400/35 text-yellow-100 text-xs font-black uppercase tracking-wider border border-yellow-300/70 backdrop-blur-xs shrink-0 select-none shadow-[0_0_14px_rgba(250,204,21,0.35)]">
                     TOPIC VOCABULARY
                   </span>
 
-                  <h1 className="font-headline text-xl lg:text-2xl font-black text-white tracking-tight leading-none drop-shadow-xs max-sm:break-words">
+                  <h1 className="font-headline text-xl lg:text-2xl max-sm:text-lg font-black text-white tracking-tight leading-none max-sm:leading-snug drop-shadow-xs max-sm:flex-1 max-sm:min-w-0 max-sm:break-words">
                     {category.name}
                   </h1>
 
-                  <div className="ml-auto flex items-center gap-2">
+                  <div className="ml-auto flex items-center gap-2 max-sm:ml-0 max-sm:gap-1 max-sm:shrink-0">
                     {onDeleteCategory && (
                       <button
                         type="button"
@@ -227,13 +227,14 @@ export default function CategoryView({
                   </div>
                 </div>
 
-                <p className="text-xs text-white/90 leading-relaxed font-normal mt-0.5">
+                {/* [MOBILE] max-sm:hidden: ẩn mô tả phụ cho cover gọn gàng */}
+                <p className="text-xs text-white/90 leading-relaxed font-normal mt-0.5 max-sm:hidden">
                   {category.description || 'Bộ từ vựng thuộc chủ đề phân loại theo phương pháp Lexicon, phân tích ngữ cảnh, mẫu câu và collocations tương ứng.'}
                 </p>
               </div>
 
-              {/* Lưới 4 Thẻ thống kê trong suốt kiểu kính mờ (Frosted Glass) */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-4">
+              {/* Lưới 4 Thẻ thống kê trong suốt kiểu kính mờ (PC/tablet; mobile thay bằng dải số liệu gọn phía dưới) */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-4 max-sm:hidden">
                 {/* Thẻ 1: Total Words */}
                 <div className="bg-white/15 hover:bg-white/20 transition-colors rounded-xl p-3 flex items-center gap-3 border border-white/25 backdrop-blur-xs shadow-xs">
                   <div className="w-9 h-9 rounded-lg bg-white/20 flex items-center justify-center text-white shrink-0 border border-white/20">
@@ -307,8 +308,8 @@ export default function CategoryView({
               </div>
             </div>
 
-            {/* Cột phải: 3 Nút hành động */}
-            <div className="flex flex-col justify-between gap-2.5 shrink-0 w-full sm:w-auto lg:w-[210px]">
+            {/* Cột phải: 3 Nút hành động (PC: 3 nút xếp dọc; [MOBILE]: 1 hàng 3 nút nền trắng đồng bộ) */}
+            <div className="flex flex-col justify-between gap-2.5 shrink-0 w-full sm:w-auto lg:w-[210px] max-sm:grid max-sm:grid-cols-3 max-sm:gap-1.5">
               <button
                 type="button"
                 onClick={() => {
@@ -317,11 +318,12 @@ export default function CategoryView({
                   }
                 }}
                 disabled={categoryWords.length === 0}
-                className="group relative overflow-hidden inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-white hover:bg-slate-50 text-slate-800 text-xs font-bold border border-white/60 hover:border-white shadow-xs hover:shadow-md transition-all duration-300 hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.99] cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed disabled:hover:translate-y-0"
+                className="group relative overflow-hidden inline-flex items-center justify-center gap-2 max-sm:order-2 max-sm:h-10 max-sm:px-2 max-sm:py-0 max-sm:gap-1 px-4 py-2.5 rounded-xl bg-white hover:bg-slate-50 text-slate-800 text-xs font-bold border border-white/60 hover:border-white shadow-xs hover:shadow-md transition-all duration-300 hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.99] cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed disabled:hover:translate-y-0"
               >
-                <span className="absolute inset-0 -translate-x-full group-hover:translate-x-full bg-gradient-to-r from-transparent via-slate-300/40 to-transparent transition-transform duration-700 ease-in-out pointer-events-none" />
-                <span className="material-symbols-outlined text-[18px] text-crimson-primary transition-transform duration-300 group-hover:scale-110 relative z-10">style</span>
-                <span className="relative z-10">Luyện Flashcard ({categoryWords.length} từ)</span>
+                <span className="absolute inset-0 -translate-x-full group-hover:translate-x-full bg-gradient-to-r from-transparent via-slate-300/40 to-transparent transition-transform duration-700 ease-in-out pointer-events-none max-sm:hidden" />
+                <span className="material-symbols-outlined text-[18px] max-sm:text-[15px] text-crimson-primary transition-transform duration-300 group-hover:scale-110 relative z-10 shrink-0">style</span>
+                <span className="relative z-10 max-sm:hidden">Luyện Flashcard ({categoryWords.length} từ)</span>
+                <span className="relative z-10 hidden max-sm:inline text-[11px] truncate">Flashcard</span>
               </button>
 
               <button
@@ -332,23 +334,61 @@ export default function CategoryView({
                   }
                 }}
                 disabled={categoryWords.length === 0}
-                className="group relative overflow-hidden inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-white hover:bg-slate-50 text-slate-800 text-xs font-bold border border-white/60 hover:border-white shadow-xs hover:shadow-md transition-all duration-300 hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.99] cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed disabled:hover:translate-y-0"
+                className="group relative overflow-hidden inline-flex items-center justify-center gap-2 max-sm:order-3 max-sm:h-10 max-sm:px-2 max-sm:py-0 max-sm:gap-1 px-4 py-2.5 rounded-xl bg-white hover:bg-slate-50 text-slate-800 text-xs font-bold border border-white/60 hover:border-white shadow-xs hover:shadow-md transition-all duration-300 hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.99] cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed disabled:hover:translate-y-0"
               >
-                <span className="absolute inset-0 -translate-x-full group-hover:translate-x-full bg-gradient-to-r from-transparent via-slate-300/40 to-transparent transition-transform duration-700 ease-in-out pointer-events-none" />
-                <span className="material-symbols-outlined text-[18px] text-crimson-primary transition-transform duration-300 group-hover:scale-110 relative z-10">quiz</span>
-                <span className="relative z-10">Làm bài Quiz kiểm tra</span>
+                <span className="absolute inset-0 -translate-x-full group-hover:translate-x-full bg-gradient-to-r from-transparent via-slate-300/40 to-transparent transition-transform duration-700 ease-in-out pointer-events-none max-sm:hidden" />
+                <span className="material-symbols-outlined text-[18px] max-sm:text-[15px] text-crimson-primary transition-transform duration-300 group-hover:scale-110 relative z-10 shrink-0">quiz</span>
+                <span className="relative z-10 max-sm:hidden">Làm bài Quiz kiểm tra</span>
+                <span className="relative z-10 hidden max-sm:inline text-[11px] truncate">Quiz</span>
               </button>
 
               <button
                 type="button"
                 onClick={onOpenAddModal}
-                className="group relative overflow-hidden inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-white hover:bg-slate-50 text-crimson-primary text-xs font-black border border-white/60 hover:border-white shadow-xs hover:shadow-md transition-all duration-300 hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.99] cursor-pointer"
+                className="group relative overflow-hidden inline-flex items-center justify-center gap-2 max-sm:order-1 max-sm:h-10 max-sm:px-2 max-sm:py-0 max-sm:gap-1 px-4 py-2.5 rounded-xl bg-white hover:bg-slate-50 max-sm:hover:bg-rose-50 text-crimson-primary max-sm:text-[#b91c1c] text-xs font-black max-sm:font-bold border border-white/60 hover:border-white shadow-xs hover:shadow-md transition-all duration-300 hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.99] cursor-pointer"
               >
-                <span className="absolute inset-0 -translate-x-full group-hover:translate-x-full bg-gradient-to-r from-transparent via-slate-300/40 to-transparent transition-transform duration-700 ease-in-out pointer-events-none" />
-                <span className="material-symbols-outlined text-[19px] text-crimson-primary transition-transform duration-300 group-hover:scale-110 relative z-10">add_circle</span>
-                <span className="relative z-10">Thêm từ vựng mới</span>
+                <span className="absolute inset-0 -translate-x-full group-hover:translate-x-full bg-gradient-to-r from-transparent via-slate-300/40 to-transparent transition-transform duration-700 ease-in-out pointer-events-none max-sm:hidden" />
+                <span className="material-symbols-outlined text-[19px] max-sm:text-[16px] text-crimson-primary max-sm:text-[#b91c1c] transition-transform duration-300 group-hover:scale-110 relative z-10 shrink-0">add_circle</span>
+                <span className="relative z-10 max-sm:hidden">Thêm từ vựng mới</span>
+                <span className="relative z-10 hidden max-sm:inline text-[11px] truncate">Thêm từ</span>
               </button>
             </div>
+
+            {/* [MOBILE] Dải 4 chỉ số tinh gọn 1 hàng có đường kẻ mảnh phân tách, đồng bộ ReadingListView */}
+            <dl className="hidden max-sm:grid max-sm:grid-cols-4 max-sm:w-full max-sm:items-stretch max-sm:gap-x-1 max-sm:pt-3 max-sm:border-t max-sm:border-white/20">
+              <div className="flex flex-col-reverse items-center text-center justify-end min-w-0">
+                <dt className="text-[10px] leading-tight font-medium text-rose-100/85 mt-1 whitespace-nowrap">
+                  Từ vựng
+                </dt>
+                <dd className="font-headline text-lg font-extrabold text-white leading-none tabular-nums">
+                  {categoryWords.length}
+                </dd>
+              </div>
+              <div className="flex flex-col-reverse items-center text-center justify-end min-w-0">
+                <dt className="text-[10px] leading-tight font-medium text-rose-100/85 mt-1 whitespace-nowrap">
+                  High Band
+                </dt>
+                <dd className="font-headline text-lg font-extrabold text-white leading-none tabular-nums">
+                  {highBandWordsCount}
+                </dd>
+              </div>
+              <div className="flex flex-col-reverse items-center text-center justify-end min-w-0">
+                <dt className="text-[10px] leading-tight font-medium text-rose-100/85 mt-1 whitespace-nowrap">
+                  Collocation
+                </dt>
+                <dd className="font-headline text-lg font-extrabold text-white leading-none tabular-nums">
+                  {totalCollocationsCount}
+                </dd>
+              </div>
+              <div className="flex flex-col-reverse items-center text-center justify-end min-w-0">
+                <dt className="text-[10px] leading-tight font-medium text-rose-100/85 mt-1 whitespace-nowrap">
+                  Thành thạo
+                </dt>
+                <dd className="font-headline text-lg font-extrabold text-white leading-none tabular-nums">
+                  {masteryLevel}%
+                </dd>
+              </div>
+            </dl>
           </div>
         </section>
 
