@@ -43,6 +43,10 @@ export const useIsTouch = () => useMediaQuery(TOUCH_QUERY);
  * - Ô đang nhập được cuộn vào giữa vùng thân modal (phần tử có `data-mobile-scroll-body`) ngay lập tức,
  *   không dùng cuộn mượt, để không bị nút "Lưu" che và không giật.
  * - Không đổi chiều cao html/body/#root và không gọi window.scrollTo: tránh giành cuộn với iOS Safari.
+ * - Chạm vào ô nhập: tự focus với { preventScroll: true } để Safari KHÔNG tự cuộn trang (nguyên nhân chính khiến
+ *   modal giật lên giật xuống khi chuyển ô), rồi tự cuộn ô vào vùng thân modal.
+ * - Giữ cố định chiều cao khung modal trong suốt lúc bàn phím đang mở (lấy chiều cao nhỏ nhất), để thanh gợi ý từ /
+ *   bàn phím ".com" bật tắt khi chuyển ô không làm khung co giãn.
  */
 export function useMobileModalViewportRef(enabled = true) {
   const isMobile = useIsMobile();
@@ -79,6 +83,8 @@ export function useMobileModalViewportRef(enabled = true) {
     const GAP = 8;
     let lastHeight = -1;
     let lastOffsetTop = -1;
+    // Chiều cao nhỏ nhất của vùng nhìn thấy trong lần mở bàn phím hiện tại (null = bàn phím đang đóng)
+    let keyboardMinHeight = null;
 
     const keepFocusedFieldVisible = () => {
       const active = document.activeElement;
@@ -97,7 +103,16 @@ export function useMobileModalViewportRef(enabled = true) {
     };
 
     const applyViewport = () => {
-      const height = Math.max(200, Math.round(vv.height) - GAP * 2);
+      const rawHeight = Math.round(vv.height);
+      // Bàn phím được coi là đang mở khi vùng nhìn thấy thấp hơn cửa sổ ít nhất 120px
+      const keyboardOpen = rawHeight < window.innerHeight - 120;
+      if (keyboardOpen) {
+        keyboardMinHeight = keyboardMinHeight === null ? rawHeight : Math.min(keyboardMinHeight, rawHeight);
+      } else {
+        keyboardMinHeight = null;
+      }
+      const stableHeight = keyboardOpen ? keyboardMinHeight : rawHeight;
+      const height = Math.max(200, stableHeight - GAP * 2);
       const heightChanged = height !== lastHeight;
       if (heightChanged) {
         lastHeight = height;
@@ -124,11 +139,44 @@ export function useMobileModalViewportRef(enabled = true) {
       focusFrame = requestAnimationFrame(keepFocusedFieldVisible);
     };
 
+    // Chạm vào một ô nhập chữ chưa được focus: tự focus mà không cho Safari cuộn trang
+    const NON_TEXT_TYPES = new Set([
+      'checkbox', 'radio', 'range', 'color', 'file', 'button', 'submit', 'reset', 'image',
+      'date', 'time', 'datetime-local', 'month', 'week',
+    ]);
+    let touchStart = null;
+    const onTouchStart = (e) => {
+      const t = e.touches && e.touches[0];
+      touchStart = t ? { x: t.clientX, y: t.clientY } : null;
+    };
+    const onTouchEnd = (e) => {
+      const start = touchStart;
+      touchStart = null;
+      const field = e.target instanceof Element ? e.target.closest('input, textarea') : null;
+      if (!field || !card.contains(field) || field === document.activeElement) return;
+      if (field.disabled || field.readOnly) return;
+      if (field.tagName === 'INPUT' && NON_TEXT_TYPES.has((field.getAttribute('type') || 'text').toLowerCase())) return;
+      const t = e.changedTouches && e.changedTouches[0];
+      // Ngón tay đã di chuyển (đang vuốt cuộn) thì không xem là chạm để nhập
+      if (!start || !t || Math.abs(t.clientX - start.x) > 10 || Math.abs(t.clientY - start.y) > 10) return;
+      e.preventDefault();
+      field.focus({ preventScroll: true });
+      // Đặt con trỏ ở cuối nội dung (preventDefault làm mất vị trí chạm); chạm lần nữa để đặt con trỏ chính xác
+      try {
+        const len = field.value.length;
+        field.setSelectionRange(len, len);
+      } catch {
+        /* một số kiểu input không hỗ trợ setSelectionRange */
+      }
+    };
+
     applyViewport();
     vv.addEventListener('resize', applyViewport);
     vv.addEventListener('scroll', applyViewport);
     window.addEventListener('orientationchange', applyViewport);
     overlay.addEventListener('focusin', onFocusIn);
+    overlay.addEventListener('touchstart', onTouchStart, { passive: true });
+    overlay.addEventListener('touchend', onTouchEnd, { passive: false });
 
     return () => {
       cancelAnimationFrame(focusFrame);
@@ -136,6 +184,8 @@ export function useMobileModalViewportRef(enabled = true) {
       vv.removeEventListener('scroll', applyViewport);
       window.removeEventListener('orientationchange', applyViewport);
       overlay.removeEventListener('focusin', onFocusIn);
+      overlay.removeEventListener('touchstart', onTouchStart);
+      overlay.removeEventListener('touchend', onTouchEnd);
       html.style.overflow = prevHtmlOverflow;
       body.style.overflow = prevBodyOverflow;
       resetCard();
