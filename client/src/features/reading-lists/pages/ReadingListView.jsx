@@ -162,15 +162,24 @@ export default function ReadingListView({
       };
 
       if (showNotification) {
+        const passageTitle = targetPassage.title || `Bài đọc ${indexToDelete + 1}`;
         showNotification({
           title: 'Xóa bài đọc',
-          message: `Bạn có chắc chắn muốn xóa bài đọc "${targetPassage.title || 'này'}" không? Hành động này không thể hoàn tác.`,
+          message: (
+            <div className="text-center space-y-1">
+              <p className="text-slate-600">Bạn có chắc muốn xóa bài đọc này không?</p>
+              <p className="text-sm font-bold text-crimson-primary break-words">
+                {passageTitle}
+              </p>
+              <p className="text-xs text-slate-500">Hành động này không thể hoàn tác.</p>
+            </div>
+          ),
           type: 'danger',
           confirmText: 'Xóa bài đọc',
-          cancelText: 'Hủy bỏ',
+          cancelText: 'Hủy',
           onConfirm: doDelete,
         });
-      } else if (window.confirm(`Bạn có chắc chắn muốn xóa bài đọc "${targetPassage.title || 'này'}" không?`)) {
+      } else if (window.confirm(`Bạn có chắc muốn xóa bài đọc "${targetPassage.title || 'này'}" không?`)) {
         await doDelete();
       }
     },
@@ -181,6 +190,131 @@ export default function ReadingListView({
   const [draggedPassageIndex, setDraggedPassageIndex] = React.useState(null);
   const [dragOverPassageIndex, setDragOverPassageIndex] = React.useState(null);
   const dragOccurredRef = React.useRef(false);
+  const tabsScrollRef = React.useRef(null);
+  const draggedPassageIndexRef = React.useRef(null);
+  const dragOverPassageIndexRef = React.useRef(null);
+  const passageScrollVelocityRef = React.useRef(0);
+  const passageAutoScrollAnimRef = React.useRef(null);
+  const lastPassageDragPosRef = React.useRef(null);
+
+  const stopPassageAutoScroll = React.useCallback(() => {
+    passageScrollVelocityRef.current = 0;
+    if (passageAutoScrollAnimRef.current) {
+      cancelAnimationFrame(passageAutoScrollAnimRef.current);
+      passageAutoScrollAnimRef.current = null;
+    }
+  }, []);
+
+  const startPassageAutoScroll = React.useCallback(() => {
+    if (passageAutoScrollAnimRef.current) return;
+
+    const step = () => {
+      const vx = passageScrollVelocityRef.current;
+      const el = tabsScrollRef.current;
+      if (!el || draggedPassageIndexRef.current === null || vx === 0) {
+        passageAutoScrollAnimRef.current = null;
+        return;
+      }
+
+      const prevLeft = el.scrollLeft;
+      el.scrollLeft += vx;
+
+      // Khi dải tab cuộn ngang dưới con trỏ chuột, cập nhật lại tab đích đang trỏ tới
+      if (el.scrollLeft !== prevLeft && lastPassageDragPosRef.current) {
+        const { x, y } = lastPassageDragPosRef.current;
+        const hoveredEl = document.elementFromPoint(x, y);
+        const tabEl = hoveredEl?.closest?.('[data-passage-tab-index]');
+        if (tabEl) {
+          const idx = Number(tabEl.getAttribute('data-passage-tab-index'));
+          if (!Number.isNaN(idx) && idx !== draggedPassageIndexRef.current) {
+            dragOverPassageIndexRef.current = idx;
+            setDragOverPassageIndex(idx);
+          }
+        }
+      }
+
+      passageAutoScrollAnimRef.current = requestAnimationFrame(step);
+    };
+
+    passageAutoScrollAnimRef.current = requestAnimationFrame(step);
+  }, []);
+
+  const updatePassageAutoScroll = React.useCallback(
+    (clientX, clientY) => {
+      if (draggedPassageIndexRef.current === null) {
+        stopPassageAutoScroll();
+        return;
+      }
+      if (clientX === 0 && clientY === 0) return;
+
+      lastPassageDragPosRef.current = { x: clientX, y: clientY };
+      const el = tabsScrollRef.current;
+      if (!el || el.scrollWidth <= el.clientWidth + 2) {
+        stopPassageAutoScroll();
+        return;
+      }
+
+      const rect = el.getBoundingClientRect();
+      const isNearBarY = clientY >= rect.top - 56 && clientY <= rect.bottom + 56;
+      if (!isNearBarY) {
+        stopPassageAutoScroll();
+        return;
+      }
+
+      const threshold = Math.min(90, rect.width * 0.25);
+      const maxSpeed = 14;
+      let vx = 0;
+
+      if (clientX < rect.left + threshold && clientX >= rect.left - 120 && el.scrollLeft > 0) {
+        const ratio = Math.min(2, Math.max(0.25, (rect.left + threshold - clientX) / threshold));
+        vx = -Math.round(ratio * maxSpeed);
+      } else if (
+        clientX > rect.right - threshold &&
+        clientX <= rect.right + 160 &&
+        el.scrollLeft < el.scrollWidth - el.clientWidth - 1
+      ) {
+        const ratio = Math.min(2, Math.max(0.25, (clientX - (rect.right - threshold)) / threshold));
+        vx = Math.round(ratio * maxSpeed);
+      }
+
+      passageScrollVelocityRef.current = vx;
+      if (vx !== 0) {
+        startPassageAutoScroll();
+      } else {
+        stopPassageAutoScroll();
+      }
+    },
+    [startPassageAutoScroll, stopPassageAutoScroll]
+  );
+
+  // Tự động cuộn ngang khi kéo tab bài đọc sát mép trái hoặc mép phải
+  React.useEffect(() => {
+    if (draggedPassageIndex === null) {
+      stopPassageAutoScroll();
+      lastPassageDragPosRef.current = null;
+      return;
+    }
+
+    const handleWindowDragOver = (e) => {
+      if (e.clientX === 0 && e.clientY === 0) return;
+      updatePassageAutoScroll(e.clientX, e.clientY);
+    };
+
+    const handleWindowDragEnd = () => {
+      stopPassageAutoScroll();
+    };
+
+    window.addEventListener('dragover', handleWindowDragOver);
+    window.addEventListener('dragend', handleWindowDragEnd);
+    window.addEventListener('drop', handleWindowDragEnd);
+
+    return () => {
+      window.removeEventListener('dragover', handleWindowDragOver);
+      window.removeEventListener('dragend', handleWindowDragEnd);
+      window.removeEventListener('drop', handleWindowDragEnd);
+      stopPassageAutoScroll();
+    };
+  }, [draggedPassageIndex, updatePassageAutoScroll, stopPassageAutoScroll]);
 
   const handlePassageDragStart = (e, index) => {
     if (isInEditPassageMode) {
@@ -189,6 +323,8 @@ export default function ReadingListView({
     }
     handleTabMouseLeave();
     dragOccurredRef.current = false;
+    draggedPassageIndexRef.current = index;
+    dragOverPassageIndexRef.current = null;
     setDraggedPassageIndex(index);
     e.dataTransfer.effectAllowed = 'move';
     e.dataTransfer.setData('text/plain', String(index));
@@ -196,24 +332,36 @@ export default function ReadingListView({
 
   const handlePassageDragOver = (e, index) => {
     e.preventDefault();
-    if (draggedPassageIndex === null || draggedPassageIndex === index) return;
+    updatePassageAutoScroll(e.clientX, e.clientY);
+    const activeDragged = draggedPassageIndexRef.current;
+    if (activeDragged === null || activeDragged === index) return;
     e.dataTransfer.dropEffect = 'move';
-    if (dragOverPassageIndex !== index) {
+    if (dragOverPassageIndexRef.current !== index) {
+      dragOverPassageIndexRef.current = index;
       setDragOverPassageIndex(index);
     }
   };
 
   const handlePassageDragLeave = (e, index) => {
-    if (dragOverPassageIndex === index) {
+    if (dragOverPassageIndexRef.current === index) {
+      dragOverPassageIndexRef.current = null;
       setDragOverPassageIndex(null);
     }
   };
 
   const handlePassageDrop = async (e, targetIndex) => {
     e.preventDefault();
+    stopPassageAutoScroll();
+    const sourceIndex = draggedPassageIndexRef.current;
+    const resolvedTarget =
+      typeof targetIndex === 'number' ? targetIndex : dragOverPassageIndexRef.current;
+
+    dragOverPassageIndexRef.current = null;
+    draggedPassageIndexRef.current = null;
     setDragOverPassageIndex(null);
-    if (draggedPassageIndex === null || draggedPassageIndex === targetIndex) {
-      setDraggedPassageIndex(null);
+    setDraggedPassageIndex(null);
+
+    if (sourceIndex === null || resolvedTarget === null || sourceIndex === resolvedTarget) {
       return;
     }
 
@@ -221,8 +369,8 @@ export default function ReadingListView({
     const currentActivePassage = passageList[activePassageIndex];
 
     const updatedPassages = [...passageList];
-    const [moved] = updatedPassages.splice(draggedPassageIndex, 1);
-    updatedPassages.splice(targetIndex, 0, moved);
+    const [moved] = updatedPassages.splice(sourceIndex, 1);
+    updatedPassages.splice(resolvedTarget, 0, moved);
 
     // Giữ nguyên bài đọc đang xem active sau khi hoán đổi vị trí
     const newActiveIdx = updatedPassages.findIndex(
@@ -232,8 +380,6 @@ export default function ReadingListView({
       setActivePassageIndex(newActiveIdx);
     }
 
-    setDraggedPassageIndex(null);
-
     const payload = {
       title: readingList.title,
       code: readingList.code,
@@ -241,7 +387,7 @@ export default function ReadingListView({
       note: readingList.note,
       folderId: readingList.folderId,
       passages: updatedPassages.map((p, idx) => ({
-        id: p.id && p.id !== -1 && p.id !== '-1' ? String(p.id) : null,
+        id: typeof p.id === 'string' && /^[a-f0-9]{24}$/i.test(p.id) ? p.id : null,
         title: p.title,
         content: p.content,
         wordCount: p.wordCount,
@@ -256,6 +402,9 @@ export default function ReadingListView({
   };
 
   const handlePassageDragEnd = () => {
+    stopPassageAutoScroll();
+    draggedPassageIndexRef.current = null;
+    dragOverPassageIndexRef.current = null;
     setDraggedPassageIndex(null);
     setDragOverPassageIndex(null);
     setTimeout(() => {
@@ -1051,7 +1200,7 @@ export default function ReadingListView({
                   type="button"
                   onClick={handleAddNewPassageInline}
                   disabled={isSavingPassage}
-                  className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-500 hover:text-crimson-primary hover:bg-crimson-primary/10 transition-colors cursor-pointer border border-slate-200/80 hover:border-crimson-primary/30"
+                  className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-500 hover:text-crimson-primary hover:bg-slate-100 transition-colors cursor-pointer border border-slate-200/80 hover:border-crimson-primary/40"
                   title="Thêm bài đọc mới"
                 >
                   <span className="material-symbols-outlined text-[18px]">add</span>
@@ -1075,24 +1224,52 @@ export default function ReadingListView({
               <div className="flex flex-col bg-white">
                 {/* Tabs bài đọc (nếu có từ 2 bài trở lên hoặc đang tạo bài mới) */}
                 {(passageList.length > 1 || (isCreatingPassage && passageList.length > 0)) && (
-                  <div className="px-5 pt-2.5 pb-0 bg-slate-50/50 border-b border-slate-200/70 flex items-center justify-between gap-2 overflow-x-auto custom-scrollbar">
-                    <div className="flex items-center gap-1.5 overflow-x-auto custom-scrollbar flex-1 min-w-0">
+                  <div
+                    onDragOver={(e) => {
+                      if (draggedPassageIndexRef.current !== null) {
+                        e.preventDefault();
+                        e.dataTransfer.dropEffect = 'move';
+                        updatePassageAutoScroll(e.clientX, e.clientY);
+                      }
+                    }}
+                    onDrop={(e) => {
+                      if (draggedPassageIndexRef.current !== null) {
+                        handlePassageDrop(e);
+                      }
+                    }}
+                    className="pl-[17px] pr-5 pt-2.5 pb-0 bg-slate-50/50 border-b border-slate-200/70 flex items-center max-sm:pl-[11px] max-sm:pr-3.5"
+                  >
+                    <div
+                      ref={tabsScrollRef}
+                      onWheel={(e) => {
+                        if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+                          e.currentTarget.scrollLeft += e.deltaY;
+                        }
+                      }}
+                      className="flex items-center gap-1.5 pl-[3px] overflow-x-auto overflow-y-hidden thin-scrollbar-x flex-1 min-w-0 -mb-px"
+                    >
                       {passageList.map((p, idx) => {
                         const isActive = !isCreatingPassage && activePassageIndex === idx;
                         const isBeingDragged = draggedPassageIndex === idx;
                         const isDragOver = dragOverPassageIndex === idx;
                         const passageTitle = p.title || `Bài đọc ${idx + 1}`;
+                        const canDrag = !isInEditPassageMode && passageList.length > 1;
 
                         return (
                           <button
                             key={p.id || idx}
                             type="button"
                             title=""
-                            draggable={!isInEditPassageMode && passageList.length > 1}
+                            data-passage-tab-index={idx}
+                            draggable={canDrag}
+                            onMouseDown={() => handleTabMouseLeave()}
                             onDragStart={(e) => handlePassageDragStart(e, idx)}
                             onDragOver={(e) => handlePassageDragOver(e, idx)}
                             onDragLeave={(e) => handlePassageDragLeave(e, idx)}
-                            onDrop={(e) => handlePassageDrop(e, idx)}
+                            onDrop={(e) => {
+                              e.stopPropagation();
+                              handlePassageDrop(e, idx);
+                            }}
                             onDragEnd={handlePassageDragEnd}
                             onClick={() => {
                               if (dragOccurredRef.current) return;
@@ -1109,16 +1286,18 @@ export default function ReadingListView({
                               }
                             }}
                             onMouseLeave={handleTabMouseLeave}
-                            className={`w-40 sm:w-44 px-3.5 py-2 rounded-t-xl text-xs font-bold transition-colors flex items-center gap-2 shrink-0 border-t-2 border-x-2 border-b-0 -mb-px select-none ${
+                            className={`w-40 sm:w-44 px-3.5 py-2 rounded-t-xl text-xs font-bold transition-colors flex items-center gap-2 shrink-0 border-t-2 border-x-2 border-b select-none ${
+                              canDrag ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
+                            } ${
                               isBeingDragged
-                                ? 'opacity-40 cursor-grabbing'
+                                ? 'opacity-40 cursor-grabbing !border-b-slate-200/70'
                                 : isDragOver
                                 ? (isActive
-                                    ? 'bg-white text-crimson-primary border-border-crimson-tint'
-                                    : 'bg-slate-200/70 text-slate-800 border-slate-300')
+                                    ? 'bg-surface-crimson-subtle/50 text-crimson-primary border-crimson-primary !border-b-white z-10'
+                                    : 'bg-slate-200/80 text-slate-900 border-crimson-primary/70 !border-b-slate-200/70')
                                 : isActive
-                                ? 'bg-white text-crimson-primary border-border-crimson-tint z-10 shadow-xs cursor-pointer'
-                                : 'bg-slate-100/60 text-slate-600 border-slate-200/80 hover:text-slate-900 hover:bg-slate-100 hover:border-slate-300 cursor-pointer'
+                                ? 'bg-white text-crimson-primary border-border-crimson-tint !border-b-white z-10 shadow-xs'
+                                : 'bg-slate-100/60 text-slate-600 border-slate-200/80 !border-b-slate-200/70 hover:text-slate-900 hover:bg-slate-100 hover:border-slate-300'
                             }`}
                           >
                             <span
@@ -1137,7 +1316,7 @@ export default function ReadingListView({
 
                       {/* Tab bài đọc mới đang thêm */}
                       {isCreatingPassage && (
-                        <div className="w-40 sm:w-44 px-3.5 py-2 rounded-t-xl text-xs font-bold transition-all flex items-center gap-2 shrink-0 border-t-2 border-x-2 border-b-0 -mb-px bg-white text-crimson-primary border-border-crimson-tint z-10 shadow-xs select-none">
+                        <div className="w-40 sm:w-44 px-3.5 py-2 rounded-t-xl text-xs font-bold transition-all flex items-center gap-2 shrink-0 border-t-2 border-x-2 border-b bg-white text-crimson-primary border-border-crimson-tint !border-b-white z-10 shadow-xs select-none">
                           <span className="material-symbols-outlined text-[17px] text-crimson-primary shrink-0">
                             note_add
                           </span>
@@ -1147,14 +1326,6 @@ export default function ReadingListView({
                         </div>
                       )}
                     </div>
-
-                    {/* Subtle hint when multiple passages */}
-                    {passageList.length > 1 && !isInEditPassageMode && (
-                      <span className="text-[11px] text-slate-400 font-medium hidden lg:inline-flex items-center gap-1 shrink-0 pb-1.5 select-none pl-2">
-                        <span className="material-symbols-outlined text-[14px]">swap_horiz</span>
-                        <span>Kéo thả tab để đổi thứ tự</span>
-                      </span>
-                    )}
                   </div>
                 )}
 
@@ -1171,7 +1342,7 @@ export default function ReadingListView({
                       {/* Sub-header trong bài đọc */}
                       <div className="flex items-center justify-between pb-3 border-b border-slate-100 flex-wrap gap-2">
                         <div className="flex items-center gap-2 min-w-0 flex-1 mr-2">
-                          <span className="w-6 h-6 rounded-lg bg-crimson-primary/10 text-crimson-primary flex items-center justify-center text-xs font-bold shrink-0">
+                          <span className="w-6 h-6 rounded-lg bg-crimson-primary text-white flex items-center justify-center text-xs font-bold shrink-0">
                             {isCreatingPassage ? passageList.length + 1 : activePassageIndex + 1}
                           </span>
                           {isInEditPassageMode ? (
@@ -1192,7 +1363,7 @@ export default function ReadingListView({
                               }}
                               placeholder={isCreatingPassage ? `Nhập tiêu đề bài đọc ${passageList.length + 1}...` : "Nhập tiêu đề bài đọc..."}
                               autoFocus={isCreatingPassage}
-                              className="font-bold text-xs sm:text-sm text-crimson-primary bg-white border border-crimson-primary/40 rounded-lg px-2.5 py-1 focus:border-crimson-primary focus:ring-2 focus:ring-crimson-primary/10 focus:outline-none flex-1 max-w-md shadow-2xs"
+                              className="font-bold text-xs sm:text-sm text-crimson-primary bg-white border border-slate-200 rounded-lg px-2.5 py-1 focus:border-slate-300 focus:outline-none flex-1 max-w-md shadow-2xs"
                             />
                           ) : (
                             <h3 className="font-headline font-bold text-sm sm:text-base text-crimson-primary truncate">
@@ -1254,7 +1425,7 @@ export default function ReadingListView({
                             <button
                               type="button"
                               onClick={() => handleDeletePassage(activePassageIndex)}
-                              className="w-8 h-8 rounded-xl flex items-center justify-center text-slate-500 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer border border-slate-200 hover:border-rose-200"
+                              className="w-8 h-8 rounded-xl flex items-center justify-center text-slate-500 hover:text-crimson-primary hover:bg-slate-100 transition-colors cursor-pointer border border-slate-200 hover:border-crimson-primary/40"
                               title="Xóa bài đọc này"
                             >
                               <span className="material-symbols-outlined text-[17px]">delete</span>
@@ -1356,9 +1527,9 @@ export default function ReadingListView({
               <button
                 type="button"
                 onClick={handleAddNewPassageInline}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 max-sm:px-3 max-sm:py-1.5 rounded-xl max-sm:rounded-lg bg-crimson-primary/10 hover:bg-crimson-primary text-crimson-primary hover:text-white max-sm:bg-white max-sm:border max-sm:border-slate-200/90 max-sm:text-slate-800 max-sm:hover:border-crimson-primary max-sm:hover:text-crimson-primary text-xs font-bold transition-all cursor-pointer shadow-2xs shrink-0"
+                className="group inline-flex items-center gap-1.5 px-3.5 py-2 max-sm:px-3 max-sm:py-1.5 rounded-xl max-sm:rounded-lg bg-white hover:bg-crimson-primary border border-slate-200/90 hover:border-crimson-primary text-slate-800 hover:text-white text-xs font-bold transition-all cursor-pointer shadow-2xs shrink-0"
               >
-                <span className="material-symbols-outlined text-[16px] max-sm:text-crimson-primary">add_circle</span>
+                <span className="material-symbols-outlined text-[16px] text-crimson-primary group-hover:text-white transition-colors">add_circle</span>
                 <span className="max-sm:hidden">Thêm nội dung bài đọc</span>
                 <span className="hidden max-sm:inline">Thêm bài đọc</span>
               </button>

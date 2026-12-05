@@ -1628,33 +1628,17 @@ export default function Sidebar({
                                     <div className="flex-1 h-[3px] bg-[#E31E24] rounded-full shadow-[0_0_8px_rgba(227,30,36,0.6)]" />
                                   </div>
                                 )}
-                                <div className={`flex items-center gap-2 truncate flex-1 min-w-0 pr-1 text-left ${dragType ? 'pointer-events-none' : ''}`}>
+                                <div className={`flex items-center gap-1.5 truncate flex-1 min-w-0 pr-1 text-left ${dragType ? 'pointer-events-none' : ''}`}>
                                   <span
-                                    className={`material-symbols-outlined text-[16px] shrink-0 ${
+                                    className={`material-symbols-outlined text-[15px] shrink-0 ${
                                       isActive ? 'text-white' : 'text-slate-400'
                                     }`}
                                   >
                                     article
                                   </span>
-
-                                  <div className="flex flex-col truncate">
-                                    <span className="text-[12px] font-semibold truncate leading-tight">
-                                      {displayCode}
-                                    </span>
-                                    {displayTitle && displayTitle !== displayCode && (
-                                      <span
-                                        className={`text-[10px] truncate leading-tight mt-0.5 ${
-                                          isActive
-                                            ? 'text-white/80'
-                                            : isCosmicMode
-                                            ? 'text-slate-400'
-                                            : 'text-text-muted'
-                                        }`}
-                                      >
-                                        {displayTitle}
-                                      </span>
-                                    )}
-                                  </div>
+                                  <span className="text-[11.5px] truncate leading-tight font-medium">
+                                    {displayTitle || displayCode}
+                                  </span>
                                 </div>
 
                                 <div className={`flex items-center gap-1 shrink-0 ${dragType ? 'pointer-events-none' : ''}`}>

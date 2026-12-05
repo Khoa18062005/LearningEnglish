@@ -2817,7 +2817,7 @@ export default function AddVocabModal({
                 <span className="material-symbols-outlined text-[18px] text-crimson-primary shrink-0">
                   menu_book
                 </span>
-                <h3 className="font-headline font-extrabold text-sm text-slate-900 tracking-tight">
+                <h3 className="font-headline font-extrabold text-sm text-crimson-primary tracking-tight">
                   Thông tin cơ bản
                 </h3>
               </div>
@@ -3795,10 +3795,10 @@ export default function AddVocabModal({
           <div className="flex flex-col gap-2.5">
             <div className="flex items-center justify-between gap-2 px-0.5">
               <div className="flex items-center gap-2">
-                <span className="material-symbols-outlined text-[18px] text-slate-800 shrink-0">
+                <span className="material-symbols-outlined text-[18px] text-crimson-primary shrink-0">
                   bookmarks
                 </span>
-                <h3 className="font-headline font-extrabold text-sm text-slate-900 tracking-tight">
+                <h3 className="font-headline font-extrabold text-sm text-crimson-primary tracking-tight">
                   Phân loại &amp; Minh họa
                 </h3>
               </div>
@@ -4581,14 +4581,14 @@ export default function AddVocabModal({
               {/* Section 3 Header */}
               <div className="flex items-center justify-between gap-2 px-0.5">
                 <div className="flex items-center gap-2">
-                  <span className="material-symbols-outlined text-[18px] text-slate-800 shrink-0">
+                  <span className="material-symbols-outlined text-[18px] text-crimson-primary shrink-0">
                     {pos === 'phrasal_verb'
                       ? 'extension'
                       : pos === 'collocation'
                       ? 'link'
-                      : 'account_tree'}
+                      : 'hub'}
                   </span>
-                  <h3 className="font-headline font-extrabold text-sm text-slate-900 tracking-tight">
+                  <h3 className="font-headline font-extrabold text-sm text-crimson-primary tracking-tight">
                     {pos === 'v' && 'Pattern & Collocation'}
                     {pos === 'n' && 'Tính đếm & Collocation'}
                     {pos === 'adj' && 'Pattern & Collocation'}

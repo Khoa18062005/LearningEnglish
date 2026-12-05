@@ -1,6 +1,16 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { submitFormSoon } from '../../../utils/submitShortcut';
 import TipTapEditor from '../../../components/TipTapEditor';
+
+const removeVietnameseTones = (str) => {
+  if (!str) return '';
+  return str
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
+    .toLowerCase();
+};
 
 // Gợi ý mã danh sách theo mã thư mục: thư mục "AV5" -> "AV5 - 01", "AV5 - 02"...
 // Thư mục không có mã (hoặc không chọn thư mục) -> "LIST 01".
@@ -37,7 +47,9 @@ export default function AddReadingListModal({
   const [title, setTitle] = useState('');
   const [folderId, setFolderId] = useState(defaultFolderId || initialData?.folderId || '');
   const [isFolderDropdownOpen, setIsFolderDropdownOpen] = useState(false);
+  const [folderSearch, setFolderSearch] = useState('');
   const folderDropdownRef = useRef(null);
+  const folderSearchInputRef = useRef(null);
   const [sourceReference, setSourceReference] = useState('');
   const [note, setNote] = useState('');
   const [passages, setPassages] = useState([]);
@@ -45,17 +57,49 @@ export default function AddReadingListModal({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
 
-  // Đóng dropdown khi click ra ngoài
+  const isMac = useMemo(
+    () =>
+      typeof navigator !== 'undefined' &&
+      /Mac|iPod|iPhone|iPad/i.test(navigator.platform || navigator.userAgent || ''),
+    []
+  );
+
+  // Đóng dropdown khi click ra ngoài và focus ô tìm kiếm khi mở
   useEffect(() => {
-    if (!isFolderDropdownOpen) return;
+    if (!isFolderDropdownOpen) {
+      setFolderSearch('');
+      return;
+    }
+    const focusTimer = setTimeout(() => {
+      folderSearchInputRef.current?.focus();
+    }, 30);
     const handleClickOutside = (e) => {
       if (folderDropdownRef.current && !folderDropdownRef.current.contains(e.target)) {
         setIsFolderDropdownOpen(false);
       }
     };
     document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
+    return () => {
+      clearTimeout(focusTimer);
+      document.removeEventListener('mousedown', handleClickOutside);
+    };
   }, [isFolderDropdownOpen]);
+
+  const filteredFolders = useMemo(() => {
+    const q = removeVietnameseTones(folderSearch.trim());
+    if (!q) return existingFolders;
+    return existingFolders.filter((f) => {
+      const nameNorm = removeVietnameseTones(f.name || '');
+      const codeNorm = removeVietnameseTones(f.code || '');
+      return nameNorm.includes(q) || codeNorm.includes(q);
+    });
+  }, [existingFolders, folderSearch]);
+
+  const showStandaloneOption = useMemo(() => {
+    const q = removeVietnameseTones(folderSearch.trim());
+    if (!q) return true;
+    return 'danh sach rieng le khong thuoc thu muc'.includes(q);
+  }, [folderSearch]);
 
   const selectedFolder = existingFolders.find(
     (f) => String(f.id) === String(folderId)
@@ -122,6 +166,8 @@ export default function AddReadingListModal({
         setShowPassages(false);
       }
       setErrorMessage('');
+      setFolderSearch('');
+      setIsFolderDropdownOpen(false);
       setIsSubmitting(false);
     }
   }, [isOpen, initialData, defaultFolderId]);
@@ -319,13 +365,13 @@ export default function AddReadingListModal({
       <div className="relative w-full max-w-[780px] bg-white rounded-2xl sm:rounded-3xl shadow-[0_25px_60px_-15px_rgba(15,23,42,0.3)] flex flex-col my-auto max-h-[92vh] max-sm:max-h-[calc(100dvh-1rem)] overflow-hidden border border-slate-200/90 ring-1 ring-black/5 animate-in zoom-in-95 duration-150">
         
         {/* Modal Header */}
-        <div className="px-6 sm:px-8 py-4 flex items-center justify-between border-b border-slate-100 bg-white shrink-0 max-sm:px-4">
+        <div className="px-6 py-4 flex items-center justify-between border-b border-slate-100 bg-white shrink-0 max-sm:px-4">
           <div className="flex items-center gap-2.5">
             <span className="material-symbols-outlined text-[24px] text-crimson-primary shrink-0">
               article
             </span>
-            <h2 className="font-headline text-lg sm:text-xl font-bold text-text-high-contrast tracking-tight">
-              {initialData ? 'Thiết lập danh sách từ vựng' : 'Tạo Danh Sách Từ Vựng Mới'}
+            <h2 className="font-headline text-lg sm:text-xl font-bold text-slate-900 tracking-tight">
+              {initialData ? 'Thiết lập danh sách từ vựng' : 'Tạo danh sách từ vựng mới'}
             </h2>
           </div>
 
@@ -335,7 +381,7 @@ export default function AddReadingListModal({
             </kbd>
             <button
               onClick={onClose}
-              className="w-9 h-9 rounded-xl flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
+              className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
               type="button"
               title="Đóng cửa sổ (ESC)"
             >
@@ -345,9 +391,9 @@ export default function AddReadingListModal({
         </div>
 
         {/* Modal Body Form */}
-        <form ref={formRef} onSubmit={handleSubmit} className="px-6 sm:px-8 py-5 overflow-y-auto flex flex-col gap-4 bg-slate-50/70 custom-scrollbar">
+        <form ref={formRef} onSubmit={handleSubmit} className="px-6 py-5 overflow-y-auto flex flex-col gap-4 bg-white custom-scrollbar max-sm:px-4">
           {errorMessage && (
-            <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 flex items-center gap-2 animate-in fade-in duration-150">
+            <div className="p-3 rounded-xl bg-surface-crimson-subtle border border-border-crimson-tint text-xs font-medium text-crimson-dark flex items-center gap-2 animate-in fade-in duration-150">
               <span className="material-symbols-outlined text-[18px] text-crimson-primary">error</span>
               <span>{errorMessage}</span>
             </div>
@@ -356,7 +402,7 @@ export default function AddReadingListModal({
           {/* Thư mục */}
           <div className="flex flex-col gap-1.5" ref={folderDropdownRef}>
             <div className="flex items-center justify-between">
-              <label className="text-xs font-bold text-text-high-contrast">
+              <label className="text-xs font-bold text-slate-800">
                 Thư mục
               </label>
               {onOpenCreateFolder && (
@@ -376,19 +422,19 @@ export default function AddReadingListModal({
               <button
                 type="button"
                 onClick={() => setIsFolderDropdownOpen((prev) => !prev)}
-                className={`w-full h-11 px-3.5 bg-white rounded-xl text-xs font-semibold flex items-center justify-between transition-all outline-none cursor-pointer border ${
+                className={`w-full h-10 px-3.5 bg-white rounded-xl text-xs font-semibold flex items-center justify-between transition-all outline-none cursor-pointer border ${
                   isFolderDropdownOpen
-                    ? 'border-crimson-primary ring-4 ring-crimson-primary/10 shadow-xs'
+                    ? 'border-crimson-primary ring-2 ring-crimson-primary/15 shadow-xs'
                     : 'border-slate-200 hover:border-slate-300 hover:bg-slate-50/60'
                 }`}
               >
                 <div className="flex items-center gap-2 min-w-0 flex-1 text-left">
                   {selectedFolder ? (
                     <>
-                      <span className="material-symbols-outlined text-[18px] text-amber-500 shrink-0">
+                      <span className="material-symbols-outlined text-[18px] text-slate-500 shrink-0">
                         folder_open
                       </span>
-                      <span className="truncate text-slate-800 font-bold text-xs">
+                      <span className="truncate text-slate-800 font-semibold text-xs">
                         {selectedFolder.name}
                       </span>
                     </>
@@ -398,7 +444,7 @@ export default function AddReadingListModal({
                         folder_off
                       </span>
                       <span className="text-slate-500 font-normal truncate">
-                        -- Danh sách riêng lẻ (Không thuộc thư mục) --
+                        Danh sách riêng lẻ (không thuộc thư mục)
                       </span>
                     </>
                   )}
@@ -413,8 +459,8 @@ export default function AddReadingListModal({
                         e.stopPropagation();
                         changeFolder('');
                       }}
-                      title="Bỏ chọn thư mục (Chuyển thành danh sách riêng lẻ)"
-                      className="w-5 h-5 rounded flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer mr-0.5"
+                      title="Bỏ chọn thư mục (chuyển thành danh sách riêng lẻ)"
+                      className="w-5 h-5 rounded flex items-center justify-center text-slate-400 hover:text-crimson-primary hover:bg-surface-crimson-subtle transition-colors cursor-pointer mr-0.5"
                     >
                       <span className="material-symbols-outlined text-[14px]">close</span>
                     </span>
@@ -432,10 +478,10 @@ export default function AddReadingListModal({
               {/* Dropdown Popover */}
               {isFolderDropdownOpen && (
                 <div
-                  className="absolute left-0 right-0 top-full mt-1.5 bg-white rounded-2xl shadow-2xl border border-slate-200/95 p-1.5 z-50 animate-in fade-in zoom-in-95 duration-150 flex flex-col gap-1 max-h-60 overflow-y-auto custom-scrollbar ring-1 ring-black/5"
+                  className="absolute left-0 right-0 top-full mt-1.5 bg-white rounded-2xl shadow-2xl border border-slate-200/95 p-2 z-50 animate-in fade-in zoom-in-95 duration-150 flex flex-col gap-1.5 ring-1 ring-black/5"
                 >
-                  <div className="px-2.5 pt-1.5 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 border-b border-slate-100 flex items-center justify-between">
-                    <span>Chọn thư mục / danh mục cha</span>
+                  <div className="px-1.5 pt-0.5 pb-1 text-[11px] font-semibold text-slate-500 border-b border-slate-100 flex items-center justify-between">
+                    <span>Chọn thư mục cha</span>
                     {onOpenCreateFolder && (
                       <button
                         type="button"
@@ -443,108 +489,152 @@ export default function AddReadingListModal({
                           setIsFolderDropdownOpen(false);
                           onOpenCreateFolder();
                         }}
-                        className="text-[10.5px] font-bold text-crimson-primary hover:underline cursor-pointer"
+                        className="text-[11px] font-bold text-crimson-primary hover:underline cursor-pointer"
                       >
                         + Tạo mới
                       </button>
                     )}
                   </div>
 
-                  {/* Lựa chọn 1: Danh sách riêng lẻ */}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      changeFolder('');
-                      setIsFolderDropdownOpen(false);
-                    }}
-                    className={`w-full px-3 py-2 rounded-xl flex items-center justify-between gap-2.5 text-left text-xs transition-colors cursor-pointer ${
-                      !folderId
-                        ? 'bg-surface-crimson-subtle/80 text-crimson-primary font-bold'
-                        : 'text-slate-600 hover:bg-slate-50'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2 min-w-0 flex-1">
-                      <span className="material-symbols-outlined text-[18px] text-slate-400 shrink-0">
-                        folder_off
-                      </span>
-                      <span className="truncate">
-                        Danh sách riêng lẻ (Không thuộc thư mục)
-                      </span>
-                    </div>
-                    <span
-                      className={`w-4 h-4 rounded-full flex items-center justify-center shrink-0 ${
-                        !folderId ? 'bg-crimson-primary text-white' : 'border border-slate-300'
-                      }`}
-                    >
-                      {!folderId && (
-                        <span className="material-symbols-outlined text-[11px] font-bold">check</span>
-                      )}
+                  {/* Thanh tìm kiếm thư mục cha */}
+                  <div className="relative">
+                    <span className="material-symbols-outlined absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-[16px] pointer-events-none">
+                      search
                     </span>
-                  </button>
-
-                  {/* Danh sách các thư mục hiện có */}
-                  {existingFolders.map((f) => {
-                    const isSelected = String(f.id) === String(folderId);
-                    return (
+                    <input
+                      ref={folderSearchInputRef}
+                      type="text"
+                      value={folderSearch}
+                      onChange={(e) => setFolderSearch(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Escape') {
+                          e.stopPropagation();
+                          setIsFolderDropdownOpen(false);
+                        }
+                      }}
+                      placeholder="Tìm tên hoặc mã thư mục..."
+                      className="w-full h-9 pl-8 pr-8 bg-slate-50/70 focus:bg-white rounded-xl text-xs text-slate-800 placeholder:text-slate-400 border border-slate-200 focus:border-crimson-primary focus:ring-2 focus:ring-crimson-primary/15 transition-all outline-none"
+                    />
+                    {folderSearch && (
                       <button
-                        key={f.id}
                         type="button"
                         onClick={() => {
-                          changeFolder(String(f.id));
+                          setFolderSearch('');
+                          folderSearchInputRef.current?.focus();
+                        }}
+                        aria-label="Xóa từ khóa tìm thư mục"
+                        className="absolute right-2 top-1/2 -translate-y-1/2 w-5 h-5 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 flex items-center justify-center transition-colors cursor-pointer"
+                      >
+                        <span className="material-symbols-outlined text-[14px]">close</span>
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="max-h-52 overflow-y-auto custom-scrollbar flex flex-col gap-0.5 pr-0.5">
+                    {/* Lựa chọn 1: Danh sách riêng lẻ */}
+                    {showStandaloneOption && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          changeFolder('');
                           setIsFolderDropdownOpen(false);
                         }}
                         className={`w-full px-3 py-2 rounded-xl flex items-center justify-between gap-2.5 text-left text-xs transition-colors cursor-pointer ${
-                          isSelected
+                          !folderId
                             ? 'bg-surface-crimson-subtle/80 text-crimson-primary font-bold'
-                            : 'text-slate-700 hover:bg-amber-50/60'
+                            : 'text-slate-600 hover:bg-slate-50'
                         }`}
                       >
                         <div className="flex items-center gap-2 min-w-0 flex-1">
-                          <span className="material-symbols-outlined text-[18px] text-amber-500 shrink-0">
-                            folder_open
+                          <span className="material-symbols-outlined text-[18px] text-slate-400 shrink-0">
+                            folder_off
                           </span>
-                          <span className="truncate font-semibold text-slate-800">
-                            {f.name}
+                          <span className="truncate">
+                            Danh sách riêng lẻ (không thuộc thư mục)
                           </span>
                         </div>
                         <span
                           className={`w-4 h-4 rounded-full flex items-center justify-center shrink-0 ${
-                            isSelected ? 'bg-crimson-primary text-white' : 'border border-slate-300'
+                            !folderId ? 'bg-crimson-primary text-white' : 'border border-slate-300'
                           }`}
                         >
-                          {isSelected && (
+                          {!folderId && (
                             <span className="material-symbols-outlined text-[11px] font-bold">check</span>
                           )}
                         </span>
                       </button>
-                    );
-                  })}
+                    )}
+
+                    {/* Danh sách các thư mục hiện có */}
+                    {filteredFolders.map((f) => {
+                      const isSelected = String(f.id) === String(folderId);
+                      return (
+                        <button
+                          key={f.id}
+                          type="button"
+                          onClick={() => {
+                            changeFolder(String(f.id));
+                            setIsFolderDropdownOpen(false);
+                          }}
+                          className={`w-full px-3 py-2 rounded-xl flex items-center justify-between gap-2.5 text-left text-xs transition-colors cursor-pointer ${
+                            isSelected
+                              ? 'bg-surface-crimson-subtle/80 text-crimson-primary font-bold'
+                              : 'text-slate-700 hover:bg-slate-50'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2 min-w-0 flex-1">
+                            <span className="material-symbols-outlined text-[18px] text-slate-500 shrink-0">
+                              folder_open
+                            </span>
+                            <span className="truncate font-semibold text-slate-800">
+                              {f.name}
+                            </span>
+                          </div>
+                          <span
+                            className={`w-4 h-4 rounded-full flex items-center justify-center shrink-0 ${
+                              isSelected ? 'bg-crimson-primary text-white' : 'border border-slate-300'
+                            }`}
+                          >
+                            {isSelected && (
+                              <span className="material-symbols-outlined text-[11px] font-bold">check</span>
+                            )}
+                          </span>
+                        </button>
+                      );
+                    })}
+
+                    {!showStandaloneOption && filteredFolders.length === 0 && (
+                      <div className="py-5 text-center text-xs text-slate-400">
+                        Không tìm thấy thư mục phù hợp.
+                      </div>
+                    )}
+                  </div>
                 </div>
               )}
             </div>
 
-            <span className="text-[10.5px] text-text-muted">
-              Gom bài đọc này vào đề thi hoặc môn học tương ứng (VD: TOEIC Test 1, Anh văn 2...).
+            <span className="text-[11px] text-slate-500">
+              Gom bài đọc này vào đề thi hoặc môn học tương ứng (vd: TOEIC Test 1, Anh văn 2...).
             </span>
           </div>
 
           {/* Code and Title Row */}
-          <div className="grid grid-cols-1 sm:grid-cols-12 gap-3.5">
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-4">
             {/* List Code (e.g. LIST 01) */}
             <div className="sm:col-span-4 flex flex-col gap-1.5">
-              <label className="text-xs font-bold text-text-high-contrast flex items-center justify-between">
+              <label className="text-xs font-bold text-slate-800 flex items-center justify-between">
                 <div className="flex items-center gap-1">
                   <span>Mã danh sách</span>
-                  <span className="text-[10px] text-text-muted font-normal">(Viết tắt)</span>
+                  <span className="text-[11px] text-slate-400 font-normal">(viết tắt)</span>
                 </div>
                 {trimmedCode && (
                   isCodeDuplicate ? (
-                    <span className="text-[10px] text-red-600 font-bold flex items-center gap-0.5">
+                    <span className="text-[11px] text-crimson-dark font-semibold flex items-center gap-0.5">
                       <span className="material-symbols-outlined text-[12px]">cancel</span>
                       Trùng mã
                     </span>
                   ) : (
-                    <span className="text-[10px] text-emerald-600 font-medium flex items-center gap-0.5">
+                    <span className="text-[11px] text-emerald-600 font-medium flex items-center gap-0.5">
                       <span className="material-symbols-outlined text-[12px]">check_circle</span>
                       Hợp lệ
                     </span>
@@ -560,48 +650,47 @@ export default function AddReadingListModal({
                     setIsCodeAutoSuggested(false);
                     if (errorMessage) setErrorMessage('');
                   }}
-                  placeholder={`VD: ${selectedFolder?.code ? `${selectedFolder.code.trim().toUpperCase()} - 01` : 'LIST 01'}`}
-                  className={`w-full h-11 px-3.5 pr-8 bg-white rounded-xl text-sm font-bold transition-all outline-none ${
+                  placeholder={`vd: ${selectedFolder?.code ? `${selectedFolder.code.trim().toUpperCase()} - 01` : 'LIST 01'}`}
+                  className={`w-full h-10 px-3.5 pr-8 bg-white rounded-xl text-sm font-semibold placeholder:font-normal placeholder:text-slate-400 transition-all outline-none ${
                     isCodeDuplicate
-                      ? 'text-red-600 border-2 border-red-500 bg-red-50/40 focus:border-red-600 focus:ring-4 focus:ring-red-500/10'
-                      : 'text-crimson-primary border border-slate-200 focus:border-crimson-primary focus:ring-4 focus:ring-crimson-primary/10'
+                      ? 'text-crimson-dark border border-crimson-primary bg-surface-crimson-subtle/50 focus:ring-2 focus:ring-crimson-primary/20'
+                      : 'text-crimson-primary border border-slate-200 focus:border-crimson-primary focus:ring-2 focus:ring-crimson-primary/15'
                   }`}
                 />
                 {isCodeDuplicate && (
-                  <span className="absolute right-2.5 top-1/2 -translate-y-1/2 material-symbols-outlined text-red-500 text-[18px]">
+                  <span className="absolute right-2.5 top-1/2 -translate-y-1/2 material-symbols-outlined text-crimson-primary text-[18px]">
                     error
                   </span>
                 )}
               </div>
               {isCodeDuplicate ? (
-                <span className="text-[10px] text-red-600 font-bold flex items-center gap-1 animate-in fade-in duration-150 whitespace-nowrap">
+                <span className="text-[11px] text-crimson-dark font-medium flex items-center gap-1 animate-in fade-in duration-150 whitespace-nowrap">
                   <span className="material-symbols-outlined text-[13px]">warning</span>
                   Mã đã được sử dụng
                 </span>
               ) : (
-                <span className="text-[10px] text-text-muted">
-                  Hiển thị ngắn gọn trên thanh Sidebar
+                <span className="text-[11px] text-slate-500">
+                  Hiển thị ngắn gọn trên thanh sidebar
                 </span>
               )}
             </div>
 
             {/* List Title */}
             <div className="sm:col-span-8 flex flex-col gap-1.5">
-              <label className="text-xs font-bold text-text-high-contrast flex items-center justify-between">
+              <label className="text-xs font-bold text-slate-800 flex items-center justify-between">
                 <span>
                   Tiêu đề danh sách từ vựng <span className="text-crimson-primary">*</span>
                 </span>
-                <span className="text-[10px] text-text-muted font-normal">Bắt buộc</span>
               </label>
               <input
                 type="text"
                 autoFocus
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                placeholder="VD: Cambridge 18 - Test 1, The Economist, Podcast, TED Talks..."
-                className="w-full h-11 px-3.5 bg-white rounded-xl text-sm font-semibold text-text-high-contrast border border-slate-200 focus:border-crimson-primary focus:ring-4 focus:ring-crimson-primary/10 transition-all outline-none"
+                placeholder="vd: Cambridge 18 - Test 1, The Economist, Podcast, TED Talks..."
+                className="w-full h-10 px-3.5 bg-white rounded-xl text-sm font-semibold text-slate-900 placeholder:font-normal placeholder:text-slate-400 border border-slate-200 focus:border-crimson-primary focus:ring-2 focus:ring-crimson-primary/15 transition-all outline-none"
               />
-              <span className="text-[10px] text-text-muted">
+              <span className="text-[11px] text-slate-500">
                 Tên đầy đủ của bài đọc, bài nghe, tin tức hoặc chủ đề từ vựng
               </span>
             </div>
@@ -609,33 +698,33 @@ export default function AddReadingListModal({
 
           {/* Source Reference */}
           <div className="flex flex-col gap-1.5">
-            <label className="text-xs font-bold text-text-high-contrast flex items-center justify-between">
-              <span>Nguồn tài liệu (Source Reference)</span>
-              <span className="text-[10px] text-text-muted font-normal">Tùy chọn</span>
+            <label className="text-xs font-bold text-slate-800 flex items-center justify-between">
+              <span>Nguồn tài liệu</span>
+              <span className="text-[11px] text-slate-400 font-normal">Không bắt buộc</span>
             </label>
             <div className="relative">
               <input
                 type="text"
                 value={sourceReference}
                 onChange={(e) => setSourceReference(e.target.value)}
-                placeholder="VD: Cambridge IELTS 18, The Economist, BBC News, TED Talks..."
-                className="w-full h-10 px-3.5 bg-white rounded-xl text-xs text-text-high-contrast border border-slate-200 focus:border-crimson-primary focus:ring-4 focus:ring-crimson-primary/10 transition-all outline-none"
+                placeholder="vd: Cambridge IELTS 18, The Economist, BBC News, TED Talks..."
+                className="w-full h-10 px-3.5 bg-white rounded-xl text-xs text-slate-900 placeholder:text-slate-400 border border-slate-200 focus:border-crimson-primary focus:ring-2 focus:ring-crimson-primary/15 transition-all outline-none"
               />
             </div>
           </div>
 
           {/* General Notes */}
           <div className="flex flex-col gap-1.5">
-            <label className="text-xs font-bold text-text-high-contrast flex items-center justify-between">
-              <span>Ghi chú danh sách / Mục tiêu (Notes)</span>
-              <span className="text-[10px] text-text-muted font-normal">Tùy chọn</span>
+            <label className="text-xs font-bold text-slate-800 flex items-center justify-between">
+              <span>Ghi chú danh sách / mục tiêu</span>
+              <span className="text-[11px] text-slate-400 font-normal">Không bắt buộc</span>
             </label>
             <textarea
               rows={2}
               value={note}
               onChange={(e) => setNote(e.target.value)}
-              placeholder="VD: Tập trung vào từ vựng học thuật Band 7.5+, lưu ý các từ đồng nghĩa hay xuất hiện trong câu hỏi Matching Headings..."
-              className="w-full p-3 bg-white rounded-xl text-xs text-text-high-contrast border border-slate-200 focus:border-crimson-primary focus:ring-4 focus:ring-crimson-primary/10 transition-all outline-none resize-none leading-relaxed"
+              placeholder="vd: Tập trung vào từ vựng học thuật Band 7.5+, lưu ý các từ đồng nghĩa hay xuất hiện trong câu hỏi Matching Headings..."
+              className="w-full px-3.5 py-2.5 bg-white rounded-xl text-xs text-slate-900 placeholder:text-slate-400 border border-slate-200 focus:border-crimson-primary focus:ring-2 focus:ring-crimson-primary/15 transition-all outline-none resize-none leading-relaxed"
             />
           </div>
 
@@ -653,7 +742,7 @@ export default function AddReadingListModal({
                 <span>
                   {showPassages
                     ? `Thu gọn danh sách bài đọc (${passages.length} bài)`
-                    : 'Thêm nội dung bài đọc / transcript nghe / trích đoạn (Passage & Context)'}
+                    : 'Thêm nội dung bài đọc / transcript nghe / trích đoạn'}
                 </span>
               </button>
 
@@ -780,13 +869,13 @@ export default function AddReadingListModal({
         </form>
 
         {/* Modal Footer */}
-        <div className="px-6 sm:px-8 py-3.5 border-t border-slate-100 bg-white flex items-center justify-between shrink-0">
-          <div className="hidden sm:flex items-center gap-1.5 text-[11px] text-text-muted select-none">
-            <span>Mẹo: Nhấn</span>
-            <kbd className="inline-flex items-center px-1.5 py-0.5 bg-slate-100 text-slate-600 rounded border border-slate-200 text-[10px] font-mono font-bold shadow-2xs">
-              Ctrl + Enter
+        <div className="px-6 py-3.5 border-t border-slate-100 bg-white flex items-center justify-between gap-3 shrink-0 max-sm:px-4">
+          <div className="hidden sm:flex items-center gap-1.5 text-[11px] text-slate-400 select-none">
+            <span>Nhấn</span>
+            <kbd className="px-1.5 py-0.5 font-sans font-semibold text-slate-500 bg-slate-100 rounded border border-slate-200">
+              {isMac ? '⌘ + Enter' : 'Ctrl + Enter'}
             </kbd>
-            <span>để tạo nhanh</span>
+            <span>để lưu nhanh</span>
           </div>
 
           <div className="flex items-center gap-2.5 ml-auto">
@@ -794,26 +883,26 @@ export default function AddReadingListModal({
               type="button"
               onClick={onClose}
               disabled={isSubmitting}
-              className="px-4 py-2 rounded-xl text-xs font-semibold text-text-muted hover:text-text-high-contrast hover:bg-slate-100 transition-colors disabled:opacity-50"
+              className="h-10 px-4 rounded-xl text-xs font-semibold text-slate-600 bg-white hover:bg-slate-100 border border-slate-200 transition-colors cursor-pointer disabled:opacity-50"
             >
-              Hủy bỏ
+              Hủy
             </button>
 
             <button
               type="button"
               onClick={handleSubmit}
               disabled={isSubmitting || !title.trim() || !code.trim() || isCodeDuplicate}
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-crimson-primary hover:bg-crimson-dark text-white text-xs font-bold transition-all shadow-sm shadow-red-200 disabled:opacity-50 disabled:cursor-not-allowed"
+              className="h-10 px-5 rounded-xl inline-flex items-center gap-1.5 bg-crimson-primary hover:bg-crimson-dark text-white text-xs font-bold transition-colors shadow-sm cursor-pointer disabled:bg-slate-200 disabled:text-slate-400 disabled:shadow-none disabled:cursor-not-allowed"
             >
               {isSubmitting ? (
                 <>
-                  <span className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                  <span>{initialData ? 'Đang lưu...' : 'Đang tạo...'}</span>
+                  <span className="material-symbols-outlined text-[16px] animate-spin">progress_activity</span>
+                  <span>Đang lưu...</span>
                 </>
               ) : (
                 <>
-                  <span className="material-symbols-outlined text-[16px]">{initialData ? 'save' : 'add'}</span>
-                  <span>{initialData ? 'Lưu Thay Đổi' : 'Tạo Danh Sách Mới'}</span>
+                  <span className="material-symbols-outlined text-[16px]">{initialData ? 'check' : 'add'}</span>
+                  <span>{initialData ? 'Lưu thay đổi' : 'Tạo danh sách mới'}</span>
                 </>
               )}
             </button>

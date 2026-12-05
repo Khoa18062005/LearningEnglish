@@ -134,11 +134,11 @@ export default function TipTapEditor({
 
   return (
     <div
-      className={`w-full bg-white rounded-xl border border-slate-200 shadow-2xs overflow-visible transition-all focus-within:border-crimson-primary focus-within:ring-4 focus-within:ring-crimson-primary/10 ${className}`}
+      className={`w-full bg-white rounded-xl border border-slate-200 shadow-2xs overflow-visible transition-colors focus-within:border-slate-300 ${className}`}
     >
       {/* Toolbar */}
       {editable && (
-        <div className="px-2.5 py-1.5 bg-slate-50/95 border-b border-slate-200/80 flex flex-wrap items-center gap-1 text-slate-600 select-none relative z-20">
+        <div className="px-2.5 py-1.5 bg-slate-50/95 border-b border-slate-200/80 rounded-t-xl flex flex-wrap items-center gap-1 text-slate-600 select-none relative z-20">
           {/* Bold */}
           <button
             type="button"
@@ -482,10 +482,22 @@ export default function TipTapEditor({
       )}
 
       {/* Editor Content Area */}
-      <div className="p-3.5 bg-white text-xs text-text-high-contrast leading-relaxed overflow-y-auto custom-scrollbar">
+      <div
+        onMouseDown={(e) => {
+          if (!editable || !editor) return;
+          const proseEl = e.currentTarget.querySelector('.ProseMirror');
+          if (proseEl && !proseEl.contains(e.target)) {
+            e.preventDefault();
+            editor.chain().focus('end').run();
+          }
+        }}
+        className={`p-3.5 bg-white text-xs text-text-high-contrast leading-relaxed overflow-y-auto custom-scrollbar flex flex-col ${
+          editable ? 'rounded-b-xl cursor-text' : 'rounded-xl'
+        }`}
+      >
         <EditorContent
           editor={editor}
-          className="tiptap-content outline-none focus:outline-none"
+          className="tiptap-content flex-1 flex flex-col outline-none focus:outline-none [&_.ProseMirror]:flex-1"
           style={{ minHeight }}
         />
       </div>

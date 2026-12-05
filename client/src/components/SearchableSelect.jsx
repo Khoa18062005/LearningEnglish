@@ -54,6 +54,7 @@ export default function SearchableSelect({
   loading = false,
   required = false,
   className = '',
+  inputClassName = '',
   emptyText = 'Không tìm thấy kết quả phù hợp',
 }) {
   const [isOpen, setIsOpen] = useState(false);
@@ -358,7 +359,7 @@ export default function SearchableSelect({
               : isOpen
               ? 'ring-2 ring-crimson-primary/20 border-crimson-primary shadow-xs text-text-high-contrast'
               : 'border-slate-200 text-text-high-contrast hover:border-slate-300 focus:border-crimson-primary focus:ring-2 focus:ring-crimson-primary/20'
-          } placeholder:text-text-disabled`}
+          } placeholder:text-text-disabled ${inputClassName}`}
         />
 
         {/* Right Action Icons: Loading / Clear (x) / Chevron */}

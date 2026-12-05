@@ -65,7 +65,6 @@ export default function WordFamiliesPage({
   onGroupWordFamily,
   onUpdateWordFamily,
   onDeleteWordFamily,
-  onStartQuiz,
 }) {
   const [searchTerm, setSearchTerm] = useState('');
   const [sortBy, setSortBy] = useState('newest');
@@ -450,7 +449,7 @@ export default function WordFamiliesPage({
                 >
                   {/* Trái: Nút gốc đại diện */}
                   <div className="flex items-center gap-3 shrink-0 lg:min-w-[230px]">
-                    <div className="w-10 h-10 rounded-xl bg-slate-50 text-slate-600 border border-slate-200/80 flex items-center justify-center shrink-0">
+                    <div className="w-10 h-10 rounded-xl bg-crimson-primary text-white border border-crimson-primary flex items-center justify-center shrink-0 shadow-2xs">
                       <span className="material-symbols-outlined text-[20px]">home</span>
                     </div>
                     <div className="flex flex-col min-w-0">
@@ -611,7 +610,6 @@ export default function WordFamiliesPage({
               onEditVocab={onEditVocab}
               onSaveFamily={handleSaveFamilyChanges}
               onDeleteFamily={handleDeleteFamily}
-              onStartQuiz={onStartQuiz}
             />
           ))
         )}
@@ -623,17 +621,12 @@ export default function WordFamiliesPage({
 /**
  * Individual Word Family Card Component
  */
-function WordFamilyCard({ family, onSelectVocab, onEditVocab, onSaveFamily, onDeleteFamily, onStartQuiz }) {
+function WordFamilyCard({ family, onSelectVocab, onEditVocab, onSaveFamily, onDeleteFamily }) {
   const [isEditing, setIsEditing] = useState(false);
   const [currentRootWord, setCurrentRootWord] = useState(family.rootWord);
   const [items, setItems] = useState(family.items);
   const [draggedIndex, setDraggedIndex] = useState(null);
   const [failedImageUrls, setFailedImageUrls] = useState({});
-
-  const realMemberVocabs = useMemo(
-    () => items.filter((it) => it && !it.isPlaceholder && it.word),
-    [items]
-  );
 
   useEffect(() => {
     if (!isEditing) {
@@ -713,10 +706,10 @@ function WordFamilyCard({ family, onSelectVocab, onEditVocab, onSaveFamily, onDe
       <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-100">
         <div className="flex items-center gap-2.5 overflow-hidden flex-1 min-w-0">
           <div
-            className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 border transition-colors ${
+            className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 border transition-colors shadow-2xs ${
               isEditing
                 ? 'bg-emerald-600 text-white border-emerald-600'
-                : 'bg-slate-50 text-slate-600 border-slate-200/80 group-hover:text-crimson-primary'
+                : 'bg-crimson-primary text-white border-crimson-primary'
             }`}
           >
             <span className="material-symbols-outlined text-[18px]">home</span>
@@ -764,20 +757,6 @@ function WordFamilyCard({ family, onSelectVocab, onEditVocab, onSaveFamily, onDe
             </>
           ) : (
             <>
-              {onStartQuiz && realMemberVocabs.length > 0 && (
-                <button
-                  type="button"
-                  onClick={(e) =>
-                    onStartQuiz(realMemberVocabs, `Word Family — ${currentRootWord}`, e)
-                  }
-                  title={`Làm bài Quiz nhóm "${currentRootWord}" (${realMemberVocabs.length} từ)`}
-                  aria-label={`Làm bài Quiz nhóm ${currentRootWord}`}
-                  className="w-8 h-8 rounded-lg text-slate-400 hover:text-crimson-primary hover:bg-surface-crimson-subtle flex items-center justify-center transition-colors cursor-pointer"
-                >
-                  <span className="material-symbols-outlined text-[17px]">quiz</span>
-                </button>
-              )}
-
               <button
                 type="button"
                 onClick={handleStartEdit}

@@ -1974,14 +1974,26 @@ export default function App() {
     const list = readingLists.find((l) => String(l.id) === String(id));
     const { linked, exclusive } = getVocabImpact(vocabList, [id]);
     const keptCount = linked.length - exclusive.length;
-    const listName = list?.shortTitle || list?.code || list?.title;
+    const listCode = list?.shortTitle || list?.code || '';
+    const listTitle = list?.title || '';
+    const headerLabel = listCode || listTitle;
+    const displayListName = listTitle || listCode;
 
     setDeleteDialog({
       key: ++eventSeqRef.current,
       kind: 'list',
       targetId: id,
-      title: listName ? `Xóa danh sách "${listName}"` : 'Xóa danh sách',
-      summary: `Danh sách có ${linked.length} từ vựng. Chọn cách xóa:`,
+      title: headerLabel ? `Xóa danh sách "${headerLabel}"` : 'Xóa danh sách',
+      summary: (
+        <div className="text-center">
+          <p className="text-xs text-slate-500">Chọn cách xóa đối với danh sách</p>
+          {displayListName && (
+            <p className="text-sm font-bold text-crimson-primary mt-1 break-words">
+              {displayListName}
+            </p>
+          )}
+        </div>
+      ),
       defaultValue: 'LIST_ONLY',
       options: [
         {
@@ -3245,7 +3257,6 @@ export default function App() {
               onGroupWordFamily={handleGroupWordFamily}
               onUpdateWordFamily={handleUpdateWordFamily}
               onDeleteWordFamily={handleDeleteWordFamily}
-              onStartQuiz={handleStartQuiz}
             />
           )}
 

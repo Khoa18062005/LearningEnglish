@@ -4,7 +4,6 @@ import CompetencyRadarChart from '../components/CompetencyRadarChart';
 import VocabActivityHeatmap from '../components/VocabActivityHeatmap';
 import CompetencyDetailModal from '../components/CompetencyDetailModal';
 import AssessmentQuizModal from '../components/AssessmentQuizModal';
-import EditProfileModal from '../components/EditProfileModal';
 import astronautImg from '../../../assets/Chibi_PhiHanhGia.png';
 
 /**
@@ -28,7 +27,6 @@ export default function ProfilePage({
 }) {
   const [isDetailModalOpen, setIsDetailModalOpen] = useState(false);
   const [isAssessmentModalOpen, setIsAssessmentModalOpen] = useState(false);
-  const [isEditProfileModalOpen, setIsEditProfileModalOpen] = useState(false);
 
   // Quick statistics
   const totalWords = vocabList?.length || 0;
@@ -244,7 +242,7 @@ export default function ProfilePage({
           <div className="lg:col-span-4 xl:col-span-4 flex flex-col max-lg:order-last">
             <UserProfileCard
               currentUser={currentUser}
-              onOpenEditModal={() => setIsEditProfileModalOpen(true)}
+              onUpdateUser={onUpdateUser}
             />
           </div>
 
@@ -290,16 +288,6 @@ export default function ProfilePage({
         onClose={() => setIsAssessmentModalOpen(false)}
         onComplete={() => {
           setIsAssessmentModalOpen(false);
-        }}
-      />
-
-      {/* Modal Chỉnh sửa thông tin cá nhân */}
-      <EditProfileModal
-        isOpen={isEditProfileModalOpen}
-        currentUser={currentUser}
-        onClose={() => setIsEditProfileModalOpen(false)}
-        onSave={(updatedUser) => {
-          if (onUpdateUser) onUpdateUser(updatedUser);
         }}
       />
     </div>

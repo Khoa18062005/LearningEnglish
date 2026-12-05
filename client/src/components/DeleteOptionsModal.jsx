@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 
 /**
- * DeleteOptionsModal: hộp thoại xác nhận xóa có nhiều lựa chọn (xóa thư mục / danh sách).
+ * DeleteOptionsModal: hộp thoại xác nhận xóa có nhiều lựa chọn (xóa thư mục / danh sách / từ vựng).
  * Component được mount lại mỗi lần mở (truyền `key` khác nhau từ component cha),
  * nên lựa chọn luôn bắt đầu từ `defaultValue`.
  *
@@ -9,7 +9,7 @@ import { useEffect, useState } from 'react';
  * - isOpen: boolean
  * - title: string
  * - summary: string | ReactNode (mô tả ngắn đối tượng sắp xóa)
- * - options: [{ value, label, description, danger }]
+ * - options: [{ value, label, description, confirmText, danger }]
  * - defaultValue: giá trị lựa chọn mặc định
  * - isLoading: boolean (đang gọi API)
  * - onConfirm: (value) => void
@@ -47,40 +47,60 @@ export default function DeleteOptionsModal({
 
   return (
     <div
-      /* [MOBILE] modal: lề nhỏ hơn và chiều cao theo màn hình thật (dvh) trên điện thoại */
-      className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-200 max-sm:p-2"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="delete-options-title"
+      /* [MOBILE] modal: lề nhỏ hơn trên màn hình điện thoại */
+      className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-slate-950/50 backdrop-blur-[2px] animate-in fade-in duration-150 max-sm:p-2"
       onClick={() => !isLoading && onClose()}
     >
       <div
-        className="relative w-full max-w-[480px] bg-white rounded-2xl shadow-[0_20px_50px_rgba(15,23,42,0.25)] border border-slate-100 overflow-hidden animate-in zoom-in-95 duration-150"
+        className="relative w-full max-w-[460px] bg-white rounded-2xl shadow-[0_24px_64px_-16px_rgba(15,23,42,0.28)] border border-slate-200/90 overflow-hidden animate-in zoom-in-95 duration-150"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="h-1.5 w-full bg-gradient-to-r from-crimson-dark via-crimson-primary to-rose-400 shrink-0" />
-
-        <button
-          type="button"
-          onClick={onClose}
-          disabled={isLoading}
-          className="absolute top-3.5 right-3.5 w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors disabled:opacity-50"
-          title="Đóng (ESC)"
-        >
-          <span className="material-symbols-outlined text-[18px]">close</span>
-        </button>
-
-        <div className="p-6 pt-5">
-          <div className="flex flex-col items-center text-center">
-            <div className="w-12 h-12 rounded-2xl border flex items-center justify-center mb-3.5 shadow-xs bg-rose-50 text-crimson-primary border-rose-200/60">
-              <span className="material-symbols-outlined text-[26px]">delete_forever</span>
-            </div>
-            <h3 className="font-headline text-lg font-bold text-text-high-contrast tracking-tight">{title}</h3>
-            {summary && (
-              <div className="text-xs sm:text-[13px] text-text-muted mt-2 leading-relaxed px-2">{summary}</div>
-            )}
+        {/* Header căn trái đồng bộ với modal hệ thống */}
+        <div className="px-6 py-4 border-b border-slate-100 bg-white flex items-center justify-between gap-3 max-sm:px-4">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="material-symbols-outlined text-[22px] text-crimson-primary shrink-0">
+              delete_outline
+            </span>
+            <h3
+              id="delete-options-title"
+              className="font-headline text-[17px] font-bold text-slate-900 tracking-tight truncate"
+            >
+              {title}
+            </h3>
           </div>
 
-          <div className="mt-4 flex flex-col gap-2" role="radiogroup">
+          <div className="flex items-center gap-2 shrink-0">
+            <kbd className="hidden sm:inline-flex items-center px-2 py-0.5 text-[11px] font-semibold text-slate-400 bg-slate-100 rounded-md border border-slate-200">
+              ESC
+            </kbd>
+            <button
+              type="button"
+              onClick={onClose}
+              disabled={isLoading}
+              aria-label="Đóng"
+              title="Đóng (ESC)"
+              className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer disabled:opacity-50"
+            >
+              <span className="material-symbols-outlined text-[18px]">close</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Body */}
+        <div className="px-6 py-5 bg-white max-sm:px-4">
+          {summary && (
+            <div className="text-xs text-slate-600 leading-relaxed mb-3.5">
+              {summary}
+            </div>
+          )}
+
+          <div className="flex flex-col gap-2" role="radiogroup" aria-labelledby="delete-options-title">
             {options.map((option) => {
               const active = option.value === selected;
+              const isDangerActive = active && option.danger;
               return (
                 <button
                   key={option.value}
@@ -89,35 +109,46 @@ export default function DeleteOptionsModal({
                   aria-checked={active}
                   disabled={isLoading}
                   onClick={() => setSelected(option.value)}
-                  className={`w-full text-left flex items-start gap-3 px-3.5 py-3 rounded-xl border transition-colors disabled:opacity-60 ${
-                    active
-                      ? option.danger
-                        ? 'border-crimson-primary bg-rose-50/70'
-                        : 'border-slate-400 bg-slate-50'
-                      : 'border-slate-200 hover:bg-slate-50'
+                  className={`w-full text-left flex items-start gap-3 px-3.5 py-3 rounded-xl border transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${
+                    isDangerActive
+                      ? 'border-crimson-primary bg-surface-crimson-subtle/40 ring-1 ring-crimson-primary/15'
+                      : active
+                      ? 'border-slate-900 bg-slate-50/90 ring-1 ring-slate-900/5'
+                      : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/60'
                   }`}
                 >
                   <span
-                    className={`mt-0.5 w-4 h-4 rounded-full border-2 flex items-center justify-center shrink-0 ${
-                      active ? (option.danger ? 'border-crimson-primary' : 'border-slate-700') : 'border-slate-300'
+                    className={`mt-0.5 w-4 h-4 rounded-full border-2 flex items-center justify-center shrink-0 transition-colors ${
+                      isDangerActive
+                        ? 'border-crimson-primary'
+                        : active
+                        ? 'border-slate-900'
+                        : 'border-slate-300'
                     }`}
                   >
                     {active && (
                       <span
-                        className={`w-2 h-2 rounded-full ${option.danger ? 'bg-crimson-primary' : 'bg-slate-700'}`}
+                        className={`w-2 h-2 rounded-full ${
+                          option.danger ? 'bg-crimson-primary' : 'bg-slate-900'
+                        }`}
                       />
                     )}
                   </span>
+
                   <span className="flex flex-col min-w-0">
                     <span
-                      className={`text-[13px] font-bold ${
-                        option.danger ? 'text-crimson-primary' : 'text-text-high-contrast'
+                      className={`text-[13px] font-bold leading-snug ${
+                        isDangerActive
+                          ? 'text-crimson-dark'
+                          : 'text-slate-900'
                       }`}
                     >
                       {option.label}
                     </span>
                     {option.description && (
-                      <span className="text-[11.5px] text-text-muted leading-snug mt-0.5">{option.description}</span>
+                      <span className="text-xs text-slate-500 leading-relaxed mt-0.5">
+                        {option.description}
+                      </span>
                     )}
                   </span>
                 </button>
@@ -126,30 +157,36 @@ export default function DeleteOptionsModal({
           </div>
 
           {selectedOption?.danger && (
-            <p className="mt-3 text-[11.5px] font-semibold text-crimson-primary text-center">
-              Thao tác này không thể hoàn tác.
-            </p>
+            <div className="mt-3.5 flex items-center gap-1.5 text-xs font-medium text-crimson-dark">
+              <span className="material-symbols-outlined text-[16px] text-crimson-primary shrink-0">
+                warning
+              </span>
+              <span>Thao tác này không thể hoàn tác.</span>
+            </div>
           )}
         </div>
 
-        <div className="px-6 pb-5 pt-1 flex items-center justify-center gap-2.5">
+        {/* Footer căn phải đồng bộ với NotificationModal */}
+        <div className="px-6 py-3.5 bg-slate-50/90 border-t border-slate-100 flex items-center justify-end gap-2.5 max-sm:px-4">
           <button
             type="button"
             onClick={onClose}
             disabled={isLoading}
-            className="flex-1 px-4 py-2.5 rounded-xl text-xs font-bold text-text-muted hover:text-text-high-contrast hover:bg-slate-100 border border-slate-200/80 transition-colors disabled:opacity-50"
+            className="h-10 px-4 rounded-xl bg-white text-xs font-semibold text-slate-700 hover:text-slate-900 hover:bg-slate-100 border border-slate-200 transition-colors cursor-pointer disabled:opacity-50"
           >
-            Hủy bỏ
+            Hủy
           </button>
           <button
             type="button"
             onClick={() => selected && onConfirm(selected)}
             disabled={isLoading || !selected}
-            className="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold transition-all focus:ring-4 outline-none disabled:opacity-50 bg-crimson-primary hover:bg-crimson-dark text-white shadow-xs focus:ring-crimson-primary/20"
+            className="h-10 px-5 inline-flex items-center justify-center gap-1.5 rounded-xl text-xs font-bold transition-colors cursor-pointer focus:ring-2 focus:ring-crimson-primary/20 outline-none bg-crimson-primary hover:bg-crimson-dark text-white shadow-xs disabled:bg-slate-200 disabled:text-slate-400 disabled:shadow-none disabled:cursor-not-allowed"
           >
             {isLoading ? (
               <>
-                <span className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                <span className="material-symbols-outlined text-[16px] animate-spin">
+                  progress_activity
+                </span>
                 <span>Đang xóa...</span>
               </>
             ) : (

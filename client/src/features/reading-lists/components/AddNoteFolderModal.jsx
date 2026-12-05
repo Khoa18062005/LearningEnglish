@@ -1,6 +1,5 @@
-import React, { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { submitFormSoon } from '../../../utils/submitShortcut';
-import NotificationModal from '../../../components/NotificationModal';
 
 export default function AddNoteFolderModal({
   isOpen,
@@ -13,12 +12,16 @@ export default function AddNoteFolderModal({
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [modalAlert, setModalAlert] = useState({
-    isOpen: false,
-    title: '',
-    message: '',
-    type: 'warning',
-  });
+  const [errorMessage, setErrorMessage] = useState('');
+
+  const formRef = useRef(null);
+  const isEditing = Boolean(initialData);
+  const isMac = useMemo(
+    () =>
+      typeof navigator !== 'undefined' &&
+      /Mac|iPod|iPhone|iPad/i.test(navigator.platform || navigator.userAgent || ''),
+    []
+  );
 
   useEffect(() => {
     if (isOpen) {
@@ -32,23 +35,17 @@ export default function AddNoteFolderModal({
         setDescription('');
       }
       setIsSubmitting(false);
-      setModalAlert({ isOpen: false, title: '', message: '', type: 'warning' });
+      setErrorMessage('');
     }
   }, [isOpen, initialData]);
 
-  const formRef = useRef(null);
-
-  // Phím tắt ESC để đóng, Ctrl/Cmd + Enter để submit
+  // Phím tắt ESC để đóng, Ctrl/Cmd + Enter để lưu nhanh
   useEffect(() => {
     if (!isOpen) return;
 
     const handleKeyDown = (e) => {
       if (e.key === 'Escape') {
-        if (modalAlert.isOpen) {
-          setModalAlert((prev) => ({ ...prev, isOpen: false }));
-        } else {
-          onClose();
-        }
+        onClose();
       } else if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
         e.preventDefault();
         submitFormSoon(formRef.current);
@@ -57,7 +54,7 @@ export default function AddNoteFolderModal({
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, code, name, description, modalAlert.isOpen]);
+  }, [isOpen, onClose]);
 
   const trimmedName = (name || '').trim().toLowerCase();
   const isNameDuplicate = Boolean(
@@ -82,13 +79,13 @@ export default function AddNoteFolderModal({
   );
 
   const handleCodeChange = (e) => {
-    // Chỉ chấp nhận số và chữ (alphanumeric), không kí tự đặc biệt và khoảng cách - tối đa 8 ký tự
+    // Chỉ chấp nhận chữ và số, không khoảng trắng, tối đa 8 ký tự
     const sanitized = e.target.value.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 8);
     setCode(sanitized);
+    if (errorMessage) setErrorMessage('');
   };
 
   const handleCodeKeyDown = (e) => {
-    // Chặn dấu cách và phím đặc biệt ngay khi nhấn
     if (e.key === ' ' || e.code === 'Space') {
       e.preventDefault();
     }
@@ -99,205 +96,219 @@ export default function AddNoteFolderModal({
   const handleSubmit = async (e) => {
     if (e && e.preventDefault) e.preventDefault();
 
-    if (!name.trim()) {
-      setModalAlert({
-        isOpen: true,
-        title: 'Thiếu thông tin',
-        message: 'Vui lòng nhập tên thư mục trước khi lưu!',
-        type: 'warning',
-      });
+    const cleanName = name.trim();
+    if (!cleanName) {
+      setErrorMessage('Vui lòng nhập tên thư mục trước khi lưu.');
       return;
     }
 
     if (isNameDuplicate) {
-      setModalAlert({
-        isOpen: true,
-        title: 'Trùng tên thư mục',
-        message: (
-          <span>
-            Thư mục <strong className="font-bold text-crimson-primary">"{name.trim()}"</strong> đã tồn tại trong hệ thống. Vui lòng chọn một tên khác để dễ quản lý!
-          </span>
-        ),
-        type: 'warning',
-      });
+      setErrorMessage(`Thư mục "${cleanName}" đã tồn tại. Vui lòng chọn tên khác.`);
       return;
     }
 
     if (isCodeDuplicate) {
-      setModalAlert({
-        isOpen: true,
-        title: 'Trùng mã thư mục',
-        message: (
-          <span>
-            Mã thư mục <strong className="font-bold text-crimson-primary">"{trimmedCode}"</strong> đã tồn tại trong hệ thống. Vui lòng chọn một mã khác!
-          </span>
-        ),
-        type: 'warning',
-      });
+      setErrorMessage(`Mã thư mục "${trimmedCode}" đã tồn tại. Vui lòng chọn mã khác.`);
       return;
     }
+
+    setErrorMessage('');
 
     try {
       setIsSubmitting(true);
       await onSave({
         id: initialData?.id,
         code: trimmedCode || null,
-        name: name.trim(),
+        name: cleanName,
         description: description.trim() || null,
       });
       onClose();
     } catch (err) {
-      setModalAlert({
-        isOpen: true,
-        title: 'Lỗi lưu thư mục',
-        message: err.response?.data?.message || err.message || 'Có lỗi xảy ra khi lưu thư mục!',
-        type: 'danger',
-      });
+      setErrorMessage(
+        err.response?.data?.message || err.message || 'Không thể lưu thư mục. Vui lòng thử lại.'
+      );
     } finally {
       setIsSubmitting(false);
     }
   };
 
+  const isSubmitDisabled = isSubmitting || isNameDuplicate || isCodeDuplicate;
+
   return (
-    <>
-      {/* [MOBILE] modal: lề nhỏ hơn và chiều cao theo màn hình thật (dvh) trên điện thoại */}
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-slate-900/60 backdrop-blur-sm overflow-y-auto animate-in fade-in duration-200 max-sm:p-2">
-        <div className="relative w-full max-w-[720px] bg-white rounded-2xl sm:rounded-3xl shadow-[0_25px_60px_-15px_rgba(15,23,42,0.3)] flex flex-col my-auto max-h-[92vh] max-sm:max-h-[calc(100dvh-1rem)] overflow-hidden border border-slate-200/90 ring-1 ring-black/5 animate-in zoom-in-95 duration-150">
-          
-          {/* Top Gradient Hairline Accent */}
-          <div className="h-1.5 w-full bg-gradient-to-r from-crimson-dark via-crimson-primary to-rose-400 shrink-0"></div>
-
-          {/* Modal Header */}
-          <div className="px-6 sm:px-8 pt-5 pb-4 flex items-center justify-between border-b border-slate-100 bg-white shrink-0">
-            <div className="flex items-center gap-3.5">
-              <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-rose-50 to-red-100/60 border border-red-200/60 flex items-center justify-center text-crimson-primary shadow-xs shrink-0">
-                <span className="material-symbols-outlined text-[24px]">folder_open</span>
-              </div>
-              <div>
-                <h2 className="font-headline text-lg sm:text-xl font-bold text-text-high-contrast tracking-tight">
-                  {initialData ? 'Chỉnh Sửa Thư Mục (Bộ Đề)' : 'Tạo Thư Mục (Bộ Đề) Mới'}
-                </h2>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <kbd className="hidden sm:inline-flex items-center px-2 py-0.5 text-[11px] font-semibold text-slate-400 bg-slate-100 rounded-md border border-slate-200">
-                ESC
-              </kbd>
-              <button
-                onClick={onClose}
-                className="w-9 h-9 rounded-xl flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
-                type="button"
-                title="Đóng cửa sổ (ESC)"
-              >
-                <span className="material-symbols-outlined text-[20px]">close</span>
-              </button>
-            </div>
+    <div
+      /* [MOBILE] modal: lề nhỏ hơn và chiều cao theo màn hình thật (dvh) trên điện thoại */
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-slate-900/55 backdrop-blur-sm overflow-y-auto max-sm:p-2"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="note-folder-modal-title"
+    >
+      <div className="relative w-full max-w-[600px] bg-white rounded-2xl shadow-[0_24px_60px_-15px_rgba(15,23,42,0.28)] flex flex-col my-auto max-h-[92vh] max-sm:max-h-[calc(100dvh-1rem)] overflow-hidden border border-slate-200/90">
+        {/* Header tối giản đồng bộ với AddReadingListModal */}
+        <div className="px-6 py-4 flex items-center justify-between gap-4 border-b border-slate-100 bg-white shrink-0 max-sm:px-4">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="material-symbols-outlined text-[24px] text-crimson-primary shrink-0">
+              folder_open
+            </span>
+            <h2
+              id="note-folder-modal-title"
+              className="font-headline text-lg sm:text-xl font-bold text-slate-900 tracking-tight truncate"
+            >
+              {isEditing ? 'Chỉnh sửa thư mục' : 'Tạo thư mục mới'}
+            </h2>
           </div>
 
-          {/* Modal Body Form */}
-          <form ref={formRef} onSubmit={handleSubmit} className="px-6 sm:px-8 py-5 overflow-y-auto flex flex-col gap-4.5 bg-slate-50/70">
-            {/* Mã thư mục (Code) & Tên thư mục (Name) Row */}
-            <div className="grid grid-cols-1 sm:grid-cols-12 gap-3.5 sm:gap-4">
-              {/* Mã thư mục (Code) */}
+          <div className="flex items-center gap-2 shrink-0">
+            <kbd className="hidden sm:inline-flex items-center px-2 py-0.5 text-[11px] font-semibold text-slate-400 bg-slate-100 rounded-md border border-slate-200">
+              ESC
+            </kbd>
+            <button
+              onClick={onClose}
+              className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
+              type="button"
+              aria-label="Đóng cửa sổ"
+              title="Đóng cửa sổ (ESC)"
+            >
+              <span className="material-symbols-outlined text-[20px]">close</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Form Body + Pinned Footer */}
+        <form ref={formRef} onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0">
+          <div className="px-6 py-5 overflow-y-auto custom-scrollbar flex flex-col gap-5 bg-white max-sm:px-4">
+            {errorMessage && (
+              <div
+                role="alert"
+                className="px-3.5 py-2.5 rounded-xl bg-surface-crimson-subtle border border-border-crimson-tint text-xs font-medium text-crimson-dark flex items-center gap-2"
+              >
+                <span className="material-symbols-outlined text-[18px] text-crimson-primary shrink-0">
+                  error
+                </span>
+                <span>{errorMessage}</span>
+              </div>
+            )}
+
+            {/* Mã thư mục & Tên thư mục */}
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-4">
+              {/* Mã thư mục */}
               <div className="sm:col-span-5 flex flex-col gap-1.5">
-                <div className="flex items-center justify-between gap-2 whitespace-nowrap">
-                  <label className="text-xs font-bold text-text-high-contrast flex items-center gap-1.5 shrink-0">
+                <div className="flex items-center justify-between gap-2">
+                  <label
+                    htmlFor="folder-code-input"
+                    className="text-xs font-bold text-slate-800 flex items-center gap-1"
+                  >
                     <span>Mã thư mục</span>
-                    <span className="text-[10px] text-text-muted font-normal">(Viết tắt)</span>
+                    <span className="text-[11px] font-normal text-slate-400">(viết tắt)</span>
                   </label>
-                  <span className="text-[10px] text-text-muted font-normal shrink-0">
-                    {code.length > 0 ? `${code.length}/8 ký tự` : 'Tối đa 8 ký tự'}
+                  <span className="text-[11px] font-normal text-slate-400 tabular-nums shrink-0">
+                    {code.length}/8
                   </span>
                 </div>
+
                 <div className="relative">
                   <input
+                    id="folder-code-input"
                     type="text"
                     value={code}
                     onChange={handleCodeChange}
                     onKeyDown={handleCodeKeyDown}
-                    placeholder="VD: AV2"
+                    placeholder="vd: AV2"
                     maxLength={8}
-                    className={`w-full h-11 px-3.5 bg-white rounded-xl text-xs font-bold tracking-wider transition-all outline-none uppercase ${
+                    className={`w-full h-10 px-3.5 bg-white rounded-xl text-sm font-semibold tracking-wide placeholder:normal-case placeholder:font-normal placeholder:tracking-normal placeholder:text-slate-400 border transition-all outline-none uppercase ${
                       isCodeDuplicate
-                        ? 'text-red-600 border-2 border-red-500 bg-red-50/40 focus:border-red-600 focus:ring-4 focus:ring-red-500/10'
-                        : 'text-amber-700 border border-slate-200 focus:border-amber-500 focus:ring-4 focus:ring-amber-500/10'
+                        ? 'text-crimson-dark border-crimson-primary bg-surface-crimson-subtle/50 pr-9 focus:ring-2 focus:ring-crimson-primary/20'
+                        : 'text-slate-900 border-slate-200 focus:border-crimson-primary focus:ring-2 focus:ring-crimson-primary/15'
                     }`}
                   />
                   {isCodeDuplicate && (
-                    <span className="absolute right-2.5 top-1/2 -translate-y-1/2 material-symbols-outlined text-red-500 text-[18px]">
+                    <span className="absolute right-2.5 top-1/2 -translate-y-1/2 material-symbols-outlined text-crimson-primary text-[18px] pointer-events-none">
                       error
                     </span>
                   )}
                 </div>
+
                 {isCodeDuplicate ? (
-                  <span className="text-[10px] text-red-600 font-semibold flex items-center gap-1">
-                    <span className="material-symbols-outlined text-[12px]">warning</span>
-                    Mã thư mục đã tồn tại
+                  <span className="text-[11px] text-crimson-dark font-medium">
+                    Mã thư mục đã tồn tại.
                   </span>
                 ) : (
-                  <span className="text-[10px] text-slate-400 font-normal whitespace-nowrap">
-                    Chỉ chữ và số, không khoảng cách
+                  <span className="text-[11px] text-slate-500">
+                    Chỉ chữ và số, không khoảng trắng.
                   </span>
                 )}
               </div>
 
-              {/* Tên thư mục (Name) */}
+              {/* Tên thư mục */}
               <div className="sm:col-span-7 flex flex-col gap-1.5">
-                <div className="flex items-center justify-between gap-2 whitespace-nowrap">
-                  <label className="text-xs font-bold text-text-high-contrast flex items-center gap-1 shrink-0">
-                    <span>Tên thư mục</span>
-                    <span className="text-crimson-primary">*</span>
-                  </label>
-                  <span className="text-[10px] text-text-muted font-normal shrink-0">Bắt buộc</span>
+                <label
+                  htmlFor="folder-name-input"
+                  className="text-xs font-bold text-slate-800 flex items-center justify-between gap-2"
+                >
+                  <span>
+                    Tên thư mục <span className="text-crimson-primary">*</span>
+                  </span>
+                </label>
+
+                <div className="relative">
+                  <input
+                    id="folder-name-input"
+                    type="text"
+                    value={name}
+                    onChange={(e) => {
+                      setName(e.target.value);
+                      if (errorMessage) setErrorMessage('');
+                    }}
+                    placeholder="vd: Anh văn 2, Cambridge 18, ETS TOEIC 2024"
+                    className={`w-full h-10 px-3.5 bg-white rounded-xl text-sm font-semibold text-slate-900 placeholder:font-normal placeholder:text-slate-400 border transition-all outline-none ${
+                      isNameDuplicate
+                        ? 'border-crimson-primary bg-surface-crimson-subtle/50 pr-9 focus:ring-2 focus:ring-crimson-primary/20'
+                        : 'border-slate-200 focus:border-crimson-primary focus:ring-2 focus:ring-crimson-primary/15'
+                    }`}
+                    autoFocus={!isEditing}
+                  />
+                  {isNameDuplicate && (
+                    <span className="absolute right-2.5 top-1/2 -translate-y-1/2 material-symbols-outlined text-crimson-primary text-[18px] pointer-events-none">
+                      error
+                    </span>
+                  )}
                 </div>
-                <input
-                  type="text"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="VD: Anh văn 2, Cambridge 18, ETS TOEIC 2024..."
-                  className={`w-full h-11 px-3.5 bg-white rounded-xl text-xs font-semibold text-text-high-contrast border transition-all outline-none ${
-                    isNameDuplicate
-                      ? 'border-2 border-red-500 bg-red-50/40 focus:border-red-600 focus:ring-4 focus:ring-red-500/10'
-                      : 'border-slate-200 focus:border-crimson-primary focus:ring-4 focus:ring-crimson-primary/10'
-                  }`}
-                  autoFocus={!initialData}
-                />
+
                 {isNameDuplicate && (
-                  <span className="text-[10px] text-red-600 font-semibold flex items-center gap-1">
-                    <span className="material-symbols-outlined text-[12px]">warning</span>
-                    Tên thư mục đã tồn tại
+                  <span className="text-[11px] text-crimson-dark font-medium">
+                    Tên thư mục đã tồn tại.
                   </span>
                 )}
               </div>
             </div>
 
-            {/* Ghi chú thư mục (Notes) */}
-            <div className="flex flex-col gap-1.5 pt-2.5 sm:pt-3">
-              <div className="flex items-center justify-between gap-2">
-                <label className="text-xs font-bold text-text-high-contrast">
-                  Ghi chú thư mục
-                </label>
-                <span className="text-[10px] text-text-muted font-normal">Tùy chọn</span>
-              </div>
+            {/* Ghi chú thư mục */}
+            <div className="flex flex-col gap-1.5">
+              <label
+                htmlFor="folder-desc-input"
+                className="text-xs font-bold text-slate-800 flex items-center justify-between gap-2"
+              >
+                <span>Ghi chú thư mục</span>
+                <span className="text-[11px] font-normal text-slate-400">Không bắt buộc</span>
+              </label>
               <textarea
+                id="folder-desc-input"
                 rows={3}
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
-                placeholder="VD: Tập trung vào các bài đọc Reading Part 5-7, nạp 100 từ vựng cốt lõi..."
-                className="w-full p-3 bg-white rounded-xl text-xs text-text-high-contrast border border-slate-200 focus:border-crimson-primary focus:ring-4 focus:ring-crimson-primary/10 transition-all outline-none resize-none font-normal leading-relaxed"
+                placeholder="Ghi chú ngắn về mục tiêu học hoặc phạm vi bài đọc của thư mục này..."
+                className="w-full px-3.5 py-2.5 bg-white rounded-xl text-xs text-slate-800 placeholder:text-slate-400 border border-slate-200 focus:border-crimson-primary focus:ring-2 focus:ring-crimson-primary/15 transition-all outline-none resize-none leading-relaxed"
               />
             </div>
-          </form>
+          </div>
 
-          {/* Modal Footer */}
-          <div className="px-6 sm:px-8 py-3.5 border-t border-slate-100 bg-white flex items-center justify-between shrink-0">
-            <div className="hidden sm:flex items-center gap-1.5 text-[11px] text-text-muted select-none">
-              <span>Mẹo: Nhấn</span>
-              <kbd className="inline-flex items-center px-1.5 py-0.5 bg-slate-100 text-slate-600 rounded border border-slate-200 text-[10px] font-mono font-bold shadow-2xs">
-                Ctrl + Enter
+          {/* Footer cố định đồng bộ với CategoryModal & AddVocabModal */}
+          <div className="px-6 py-3.5 border-t border-slate-100 bg-white flex items-center justify-between gap-3 shrink-0 max-sm:px-4">
+            <div className="hidden sm:flex items-center gap-1.5 text-[11px] text-slate-400 select-none">
+              <span>Nhấn</span>
+              <kbd className="px-1.5 py-0.5 font-sans font-semibold text-slate-500 bg-slate-100 rounded border border-slate-200">
+                {isMac ? '⌘ + Enter' : 'Ctrl + Enter'}
               </kbd>
-              <span>để tạo nhanh</span>
+              <span>để lưu nhanh</span>
             </div>
 
             <div className="flex items-center gap-2.5 ml-auto">
@@ -305,46 +316,36 @@ export default function AddNoteFolderModal({
                 type="button"
                 onClick={onClose}
                 disabled={isSubmitting}
-                className="px-4 py-2 rounded-xl text-xs font-semibold text-text-muted hover:text-text-high-contrast hover:bg-slate-100 transition-colors disabled:opacity-50 cursor-pointer"
+                className="h-10 px-4 rounded-xl text-xs font-semibold text-slate-600 bg-white hover:bg-slate-100 border border-slate-200 transition-colors cursor-pointer disabled:opacity-50"
               >
-                Hủy bỏ
+                Hủy
               </button>
 
               <button
-                type="button"
-                onClick={handleSubmit}
-                disabled={isSubmitting || !name.trim()}
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-crimson-primary hover:bg-crimson-dark text-white text-xs font-bold transition-all shadow-sm shadow-red-200 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                type="submit"
+                disabled={isSubmitDisabled}
+                className="h-10 px-5 rounded-xl text-xs font-bold text-white bg-crimson-primary hover:bg-crimson-dark shadow-sm transition-colors cursor-pointer inline-flex items-center gap-1.5 disabled:bg-slate-200 disabled:text-slate-400 disabled:shadow-none disabled:cursor-not-allowed"
               >
                 {isSubmitting ? (
                   <>
-                    <span className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                    <span>{initialData ? 'Đang lưu...' : 'Đang tạo...'}</span>
+                    <span className="material-symbols-outlined text-[16px] animate-spin">
+                      progress_activity
+                    </span>
+                    <span>Đang lưu...</span>
                   </>
                 ) : (
                   <>
-                    <span className="material-symbols-outlined text-[16px]">{initialData ? 'save' : 'add'}</span>
-                    <span>{initialData ? 'Lưu Thay Đổi' : 'Tạo Thư Mục Mới'}</span>
+                    <span className="material-symbols-outlined text-[16px]">
+                      {isEditing ? 'check' : 'add'}
+                    </span>
+                    <span>{isEditing ? 'Lưu thay đổi' : 'Tạo thư mục'}</span>
                   </>
                 )}
               </button>
             </div>
           </div>
-
-        </div>
+        </form>
       </div>
-
-      {/* Modal Thông Báo / Cảnh Báo Form (Popup Center) */}
-      <NotificationModal
-        isOpen={modalAlert.isOpen}
-        onClose={() => setModalAlert((prev) => ({ ...prev, isOpen: false }))}
-        title={modalAlert.title}
-        message={modalAlert.message}
-        type={modalAlert.type}
-        isAlertOnly={true}
-        confirmText="Đã hiểu"
-        zIndex="z-[70]"
-      />
-    </>
+    </div>
   );
 }

@@ -3,7 +3,6 @@ import UserProfileCard from './UserProfileCard';
 import CompetencyRadarChart from './CompetencyRadarChart';
 import CompetencyDetailModal from './CompetencyDetailModal';
 import AssessmentQuizModal from './AssessmentQuizModal';
-import EditProfileModal from './EditProfileModal';
 
 /**
  * ProfileHeaderSection: Phần Profile & Sơ đồ năng lực
@@ -25,7 +24,6 @@ export default function ProfileHeaderSection({
 }) {
   const [isDetailModalOpen, setIsDetailModalOpen] = useState(false);
   const [isAssessmentModalOpen, setIsAssessmentModalOpen] = useState(false);
-  const [isEditProfileModalOpen, setIsEditProfileModalOpen] = useState(false);
   const [isCollapsed, setIsCollapsed] = useState(false);
 
   return (
@@ -63,7 +61,7 @@ export default function ProfileHeaderSection({
           <div className="lg:col-span-4 xl:col-span-4 flex flex-col">
             <UserProfileCard
               currentUser={currentUser}
-              onOpenEditModal={() => setIsEditProfileModalOpen(true)}
+              onUpdateUser={onUpdateUser}
             />
           </div>
 
@@ -97,16 +95,6 @@ export default function ProfileHeaderSection({
         onClose={() => setIsAssessmentModalOpen(false)}
         onComplete={() => {
           setIsAssessmentModalOpen(false);
-        }}
-      />
-
-      {/* Modal Chỉnh sửa thông tin cá nhân */}
-      <EditProfileModal
-        isOpen={isEditProfileModalOpen}
-        currentUser={currentUser}
-        onClose={() => setIsEditProfileModalOpen(false)}
-        onSave={(updatedUser) => {
-          if (onUpdateUser) onUpdateUser(updatedUser);
         }}
       />
     </section>
