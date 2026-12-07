@@ -4,13 +4,13 @@ import StarterKit from '@tiptap/starter-kit';
 import Placeholder from '@tiptap/extension-placeholder';
 import Highlight from '@tiptap/extension-highlight';
 import TextAlign from '@tiptap/extension-text-align';
-import { TextStyle, Color } from '@tiptap/extension-text-style';
+import { TextStyle, Color, FontSize } from '@tiptap/extension-text-style';
+import { TableKit } from '@tiptap/extension-table';
 import { trimSelectionRange } from '../features/reading-lists/components/ReadingPassageReader';
 
-// Danh sách các màu chữ thông dụng
+// Danh sách các màu chữ thông dụng (đã bỏ màu đỏ để tránh trùng với từ vựng tự động tô đỏ)
 const TEXT_COLORS = [
   { label: 'Mặc định (Đen)', value: '#0f172a' },
-  { label: 'Đỏ Crimson', value: '#dc2626' },
   { label: 'Xanh dương', value: '#2563eb' },
   { label: 'Xanh lá', value: '#16a34a' },
   { label: 'Cam đậm', value: '#ea580c' },
@@ -29,6 +29,8 @@ const HIGHLIGHT_COLORS = [
   { label: 'Tím pastel (Collocation)', value: '#e9d5ff', textClass: 'text-purple-800' },
 ];
 
+const FONT_SIZE_OPTIONS = ['12px', '13px', '14px', '15px', '16px', '18px', '20px', '24px', '28px'];
+
 export default function TipTapEditor({
   content = '',
   onChange,
@@ -41,8 +43,13 @@ export default function TipTapEditor({
 }) {
   const [showColorPicker, setShowColorPicker] = useState(false);
   const [showHighlightPicker, setShowHighlightPicker] = useState(false);
+  const [showFontSizePicker, setShowFontSizePicker] = useState(false);
+  const [showTableMenu, setShowTableMenu] = useState(false);
+  const [tableGridHover, setTableGridHover] = useState({ rows: 0, cols: 0 });
   const colorPickerRef = useRef(null);
   const highlightPickerRef = useRef(null);
+  const fontSizePickerRef = useRef(null);
+  const tableMenuRef = useRef(null);
 
   const editor = useEditor({
     extensions: [
@@ -63,6 +70,12 @@ export default function TipTapEditor({
       }),
       TextStyle,
       Color,
+      FontSize,
+      TableKit.configure({
+        table: {
+          resizable: true,
+        },
+      }),
     ],
     content: content || '',
     editable,
@@ -100,6 +113,13 @@ export default function TipTapEditor({
       if (highlightPickerRef.current && !highlightPickerRef.current.contains(e.target)) {
         setShowHighlightPicker(false);
       }
+      if (fontSizePickerRef.current && !fontSizePickerRef.current.contains(e.target)) {
+        setShowFontSizePicker(false);
+      }
+      if (tableMenuRef.current && !tableMenuRef.current.contains(e.target)) {
+        setShowTableMenu(false);
+        setTableGridHover({ rows: 0, cols: 0 });
+      }
     };
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
@@ -131,6 +151,7 @@ export default function TipTapEditor({
     : 0;
 
   const currentColor = editor.getAttributes('textStyle').color || '#0f172a';
+  const currentFontSize = editor.getAttributes('textStyle').fontSize || '';
 
   return (
     <div
@@ -191,6 +212,8 @@ export default function TipTapEditor({
               onClick={() => {
                 setShowColorPicker(!showColorPicker);
                 setShowHighlightPicker(false);
+                setShowFontSizePicker(false);
+                setShowTableMenu(false);
               }}
               title="Đổi màu chữ"
               className={`w-7 h-7 rounded-lg flex flex-col items-center justify-center transition-colors cursor-pointer ${
@@ -247,33 +270,75 @@ export default function TipTapEditor({
 
           <span className="w-px h-4 bg-slate-200 mx-1" />
 
-          {/* Heading 2 */}
-          <button
-            type="button"
-            onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()}
-            title="Tiêu đề đoạn (H2)"
-            className={`px-1.5 h-7 rounded-lg flex items-center justify-center transition-colors text-[11px] font-bold cursor-pointer ${
-              editor.isActive('heading', { level: 2 })
-                ? 'bg-crimson-primary text-white shadow-2xs'
-                : 'hover:bg-slate-200/70 hover:text-slate-900'
-            }`}
-          >
-            H2
-          </button>
+          {/* Chọn cỡ chữ (Font Size) thay cho H2/H3 */}
+          <div className="relative" ref={fontSizePickerRef}>
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                setShowFontSizePicker((prev) => !prev);
+                setShowColorPicker(false);
+                setShowHighlightPicker(false);
+                setShowTableMenu(false);
+              }}
+              title="Cỡ chữ (Font Size)"
+              className={`h-7 px-2 rounded-lg inline-flex items-center gap-1 transition-colors text-[11.5px] font-bold cursor-pointer ${
+                showFontSizePicker || currentFontSize
+                  ? 'bg-crimson-primary/10 text-crimson-primary'
+                  : 'hover:bg-slate-200/70 hover:text-slate-900'
+              }`}
+            >
+              <span className="material-symbols-outlined text-[16px]">format_size</span>
+              <span className="tabular-nums min-w-[26px] text-center">
+                {currentFontSize ? currentFontSize.replace('px', '') : '14'}
+              </span>
+              <span className="material-symbols-outlined text-[14px] -ml-0.5 opacity-70">expand_more</span>
+            </button>
 
-          {/* Heading 3 */}
-          <button
-            type="button"
-            onClick={() => editor.chain().focus().toggleHeading({ level: 3 }).run()}
-            title="Tiêu đề phụ (H3)"
-            className={`px-1.5 h-7 rounded-lg flex items-center justify-center transition-colors text-[11px] font-bold cursor-pointer ${
-              editor.isActive('heading', { level: 3 })
-                ? 'bg-crimson-primary text-white shadow-2xs'
-                : 'hover:bg-slate-200/70 hover:text-slate-900'
-            }`}
-          >
-            H3
-          </button>
+            {showFontSizePicker && (
+              <div className="absolute left-0 top-full mt-1.5 w-32 p-1.5 bg-white rounded-xl shadow-lg border border-slate-200 z-50 flex flex-col gap-0.5 animate-in fade-in zoom-in-95 duration-150">
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => {
+                    editor.chain().focus().unsetFontSize().run();
+                    setShowFontSizePicker(false);
+                  }}
+                  className={`w-full px-2.5 py-1.5 rounded-lg text-left text-xs font-semibold flex items-center justify-between transition-colors cursor-pointer ${
+                    !currentFontSize
+                      ? 'bg-crimson-primary/10 text-crimson-primary'
+                      : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                  }`}
+                >
+                  <span>Mặc định</span>
+                  {!currentFontSize && <span className="material-symbols-outlined text-[14px]">check</span>}
+                </button>
+                <div className="h-px bg-slate-100 my-0.5" />
+                {FONT_SIZE_OPTIONS.map((sz) => {
+                  const active = currentFontSize === sz;
+                  return (
+                    <button
+                      key={sz}
+                      type="button"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => {
+                        editor.chain().focus().setFontSize(sz).run();
+                        setShowFontSizePicker(false);
+                      }}
+                      className={`w-full px-2.5 py-1 rounded-lg text-left text-xs font-semibold flex items-center justify-between transition-colors cursor-pointer ${
+                        active
+                          ? 'bg-crimson-primary text-white'
+                          : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900'
+                      }`}
+                    >
+                      <span className="tabular-nums">{sz}</span>
+                      {active && <span className="material-symbols-outlined text-[14px]">check</span>}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
 
           <span className="w-px h-4 bg-slate-200 mx-1" />
 
@@ -387,6 +452,213 @@ export default function TipTapEditor({
             <span className="material-symbols-outlined text-[17px]">horizontal_rule</span>
           </button>
 
+          {/* Table (Chèn & chỉnh sửa bảng) */}
+          <div className="relative" ref={tableMenuRef}>
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                setShowTableMenu((prev) => !prev);
+                setTableGridHover({ rows: 0, cols: 0 });
+                setShowColorPicker(false);
+                setShowHighlightPicker(false);
+                setShowFontSizePicker(false);
+              }}
+              title={editor.isActive('table') ? 'Chỉnh sửa bảng' : 'Chèn bảng'}
+              className={`w-7 h-7 rounded-lg flex items-center justify-center transition-colors text-xs cursor-pointer ${
+                editor.isActive('table') || showTableMenu
+                  ? 'bg-crimson-primary text-white font-bold shadow-2xs'
+                  : 'hover:bg-slate-200/70 hover:text-slate-900'
+              }`}
+            >
+              <span className="material-symbols-outlined text-[17px]">table_chart</span>
+            </button>
+
+            {showTableMenu && (
+              <div className="absolute left-0 top-full mt-1.5 bg-white rounded-xl shadow-xl border border-slate-200 z-50 animate-in fade-in zoom-in-95 duration-150">
+                {!editor.isActive('table') ? (
+                  <div className="p-2.5 w-[178px]">
+                    <div className="flex items-center justify-between mb-2">
+                      <span className="text-[11px] font-bold text-slate-700">Chèn bảng</span>
+                      <span className="text-[11px] font-semibold text-crimson-primary tabular-nums">
+                        {tableGridHover.rows > 0
+                          ? `${tableGridHover.rows} × ${tableGridHover.cols}`
+                          : 'Chọn kích thước'}
+                      </span>
+                    </div>
+                    <div
+                      className="grid grid-cols-6 gap-1"
+                      onMouseLeave={() => setTableGridHover({ rows: 0, cols: 0 })}
+                    >
+                      {Array.from({ length: 36 }).map((_, idx) => {
+                        const r = Math.floor(idx / 6) + 1;
+                        const c = (idx % 6) + 1;
+                        const active = r <= tableGridHover.rows && c <= tableGridHover.cols;
+                        return (
+                          <button
+                            key={`${r}-${c}`}
+                            type="button"
+                            onMouseDown={(e) => e.preventDefault()}
+                            onMouseEnter={() => setTableGridHover({ rows: r, cols: c })}
+                            onClick={() => {
+                              editor
+                                .chain()
+                                .focus()
+                                .insertTable({ rows: r, cols: c, withHeaderRow: true })
+                                .run();
+                              setShowTableMenu(false);
+                              setTableGridHover({ rows: 0, cols: 0 });
+                            }}
+                            title={`Bảng ${r} hàng × ${c} cột`}
+                            className={`w-5 h-5 rounded-[4px] border transition-colors cursor-pointer ${
+                              active
+                                ? 'bg-crimson-primary/15 border-crimson-primary'
+                                : 'bg-slate-50 border-slate-200 hover:border-slate-300'
+                            }`}
+                          />
+                        );
+                      })}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="p-1.5 w-48 flex flex-col gap-0.5 text-xs">
+                    <button
+                      type="button"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => {
+                        editor.chain().focus().addRowBefore().run();
+                        setShowTableMenu(false);
+                      }}
+                      className="w-full px-2.5 py-1.5 rounded-lg text-left font-medium text-slate-700 hover:bg-slate-100 flex items-center gap-2 cursor-pointer"
+                    >
+                      <span className="material-symbols-outlined text-[15px] text-slate-500">add_row_above</span>
+                      <span>Thêm hàng trên</span>
+                    </button>
+                    <button
+                      type="button"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => {
+                        editor.chain().focus().addRowAfter().run();
+                        setShowTableMenu(false);
+                      }}
+                      className="w-full px-2.5 py-1.5 rounded-lg text-left font-medium text-slate-700 hover:bg-slate-100 flex items-center gap-2 cursor-pointer"
+                    >
+                      <span className="material-symbols-outlined text-[15px] text-slate-500">add_row_below</span>
+                      <span>Thêm hàng dưới</span>
+                    </button>
+                    <button
+                      type="button"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => {
+                        editor.chain().focus().deleteRow().run();
+                        setShowTableMenu(false);
+                      }}
+                      className="w-full px-2.5 py-1.5 rounded-lg text-left font-medium text-slate-700 hover:bg-slate-100 flex items-center gap-2 cursor-pointer"
+                    >
+                      <span className="material-symbols-outlined text-[15px] text-slate-500">table_rows</span>
+                      <span>Xóa hàng hiện tại</span>
+                    </button>
+
+                    <div className="h-px bg-slate-100 my-0.5" />
+
+                    <button
+                      type="button"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => {
+                        editor.chain().focus().addColumnBefore().run();
+                        setShowTableMenu(false);
+                      }}
+                      className="w-full px-2.5 py-1.5 rounded-lg text-left font-medium text-slate-700 hover:bg-slate-100 flex items-center gap-2 cursor-pointer"
+                    >
+                      <span className="material-symbols-outlined text-[15px] text-slate-500">add_column_left</span>
+                      <span>Thêm cột bên trái</span>
+                    </button>
+                    <button
+                      type="button"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => {
+                        editor.chain().focus().addColumnAfter().run();
+                        setShowTableMenu(false);
+                      }}
+                      className="w-full px-2.5 py-1.5 rounded-lg text-left font-medium text-slate-700 hover:bg-slate-100 flex items-center gap-2 cursor-pointer"
+                    >
+                      <span className="material-symbols-outlined text-[15px] text-slate-500">add_column_right</span>
+                      <span>Thêm cột bên phải</span>
+                    </button>
+                    <button
+                      type="button"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => {
+                        editor.chain().focus().deleteColumn().run();
+                        setShowTableMenu(false);
+                      }}
+                      className="w-full px-2.5 py-1.5 rounded-lg text-left font-medium text-slate-700 hover:bg-slate-100 flex items-center gap-2 cursor-pointer"
+                    >
+                      <span className="material-symbols-outlined text-[15px] text-slate-500">view_column</span>
+                      <span>Xóa cột hiện tại</span>
+                    </button>
+
+                    <div className="h-px bg-slate-100 my-0.5" />
+
+                    <button
+                      type="button"
+                      onMouseDown={(e) => e.preventDefault()}
+                      disabled={!editor.can().mergeCells()}
+                      onClick={() => {
+                        editor.chain().focus().mergeCells().run();
+                        setShowTableMenu(false);
+                      }}
+                      className="w-full px-2.5 py-1.5 rounded-lg text-left font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-2 cursor-pointer"
+                    >
+                      <span className="material-symbols-outlined text-[15px] text-slate-500">cell_merge</span>
+                      <span>Gộp các ô đã chọn</span>
+                    </button>
+                    <button
+                      type="button"
+                      onMouseDown={(e) => e.preventDefault()}
+                      disabled={!editor.can().splitCell()}
+                      onClick={() => {
+                        editor.chain().focus().splitCell().run();
+                        setShowTableMenu(false);
+                      }}
+                      className="w-full px-2.5 py-1.5 rounded-lg text-left font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-2 cursor-pointer"
+                    >
+                      <span className="material-symbols-outlined text-[15px] text-slate-500">splitscreen_right</span>
+                      <span>Tách ô</span>
+                    </button>
+                    <button
+                      type="button"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => {
+                        editor.chain().focus().toggleHeaderRow().run();
+                        setShowTableMenu(false);
+                      }}
+                      className="w-full px-2.5 py-1.5 rounded-lg text-left font-medium text-slate-700 hover:bg-slate-100 flex items-center gap-2 cursor-pointer"
+                    >
+                      <span className="material-symbols-outlined text-[15px] text-slate-500">title</span>
+                      <span>Bật/tắt hàng tiêu đề</span>
+                    </button>
+
+                    <div className="h-px bg-slate-100 my-0.5" />
+
+                    <button
+                      type="button"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => {
+                        editor.chain().focus().deleteTable().run();
+                        setShowTableMenu(false);
+                      }}
+                      className="w-full px-2.5 py-1.5 rounded-lg text-left font-semibold text-rose-600 hover:bg-rose-50 flex items-center gap-2 cursor-pointer"
+                    >
+                      <span className="material-symbols-outlined text-[15px]">delete</span>
+                      <span>Xóa bảng</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
           <span className="w-px h-4 bg-slate-200 mx-1" />
 
           {/* Chọn màu Highlight (Đưa xuống cuối thanh công cụ) */}
@@ -396,6 +668,8 @@ export default function TipTapEditor({
               onClick={() => {
                 setShowHighlightPicker(!showHighlightPicker);
                 setShowColorPicker(false);
+                setShowFontSizePicker(false);
+                setShowTableMenu(false);
               }}
               title="Tô sáng / Highlight nhiều màu"
               className={`w-7 h-7 rounded-lg flex items-center justify-center transition-colors text-xs cursor-pointer ${
@@ -478,6 +752,130 @@ export default function TipTapEditor({
               {wordCount} từ
             </span>
           </div>
+        </div>
+      )}
+
+      {/* Thanh thao tác nhanh cho Bảng (tự động hiện khi con trỏ đang nằm trong bảng) */}
+      {editable && editor.isActive('table') && (
+        <div className="px-2.5 py-1 bg-slate-100/80 border-b border-slate-200/80 flex flex-wrap items-center gap-1 text-[11px] text-slate-700 select-none">
+          <span className="inline-flex items-center gap-1 pr-1.5 mr-0.5 text-[10.5px] font-bold text-crimson-primary border-r border-slate-200">
+            <span className="material-symbols-outlined text-[14px]">table_chart</span>
+            <span>Bảng</span>
+          </span>
+
+          {/* Hàng */}
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => editor.chain().focus().addRowBefore().run()}
+            title="Thêm hàng phía trên"
+            className="h-6 px-1.5 rounded-md inline-flex items-center gap-1 font-medium hover:bg-white hover:text-slate-900 hover:shadow-2xs transition-all cursor-pointer"
+          >
+            <span className="material-symbols-outlined text-[14px] text-slate-500">add_row_above</span>
+            <span>+ Hàng trên</span>
+          </button>
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => editor.chain().focus().addRowAfter().run()}
+            title="Thêm hàng phía dưới"
+            className="h-6 px-1.5 rounded-md inline-flex items-center gap-1 font-medium hover:bg-white hover:text-slate-900 hover:shadow-2xs transition-all cursor-pointer"
+          >
+            <span className="material-symbols-outlined text-[14px] text-slate-500">add_row_below</span>
+            <span>+ Hàng dưới</span>
+          </button>
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => editor.chain().focus().deleteRow().run()}
+            title="Xóa hàng hiện tại"
+            className="h-6 px-1.5 rounded-md inline-flex items-center gap-0.5 font-medium text-slate-600 hover:bg-rose-50 hover:text-rose-600 transition-colors cursor-pointer"
+          >
+            <span className="material-symbols-outlined text-[14px]">remove</span>
+            <span>Hàng</span>
+          </button>
+
+          <span className="w-px h-3.5 bg-slate-200 mx-0.5" />
+
+          {/* Cột */}
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => editor.chain().focus().addColumnBefore().run()}
+            title="Thêm cột bên trái"
+            className="h-6 px-1.5 rounded-md inline-flex items-center gap-1 font-medium hover:bg-white hover:text-slate-900 hover:shadow-2xs transition-all cursor-pointer"
+          >
+            <span className="material-symbols-outlined text-[14px] text-slate-500">add_column_left</span>
+            <span>+ Cột trái</span>
+          </button>
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => editor.chain().focus().addColumnAfter().run()}
+            title="Thêm cột bên phải"
+            className="h-6 px-1.5 rounded-md inline-flex items-center gap-1 font-medium hover:bg-white hover:text-slate-900 hover:shadow-2xs transition-all cursor-pointer"
+          >
+            <span className="material-symbols-outlined text-[14px] text-slate-500">add_column_right</span>
+            <span>+ Cột phải</span>
+          </button>
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => editor.chain().focus().deleteColumn().run()}
+            title="Xóa cột hiện tại"
+            className="h-6 px-1.5 rounded-md inline-flex items-center gap-0.5 font-medium text-slate-600 hover:bg-rose-50 hover:text-rose-600 transition-colors cursor-pointer"
+          >
+            <span className="material-symbols-outlined text-[14px]">remove</span>
+            <span>Cột</span>
+          </button>
+
+          <span className="w-px h-3.5 bg-slate-200 mx-0.5" />
+
+          {/* Gộp / Tách / Tiêu đề */}
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            disabled={!editor.can().mergeCells()}
+            onClick={() => editor.chain().focus().mergeCells().run()}
+            title="Gộp các ô đang chọn"
+            className="h-6 px-1.5 rounded-md inline-flex items-center gap-1 font-medium hover:bg-white hover:text-slate-900 hover:shadow-2xs disabled:opacity-35 disabled:cursor-not-allowed transition-all cursor-pointer"
+          >
+            <span className="material-symbols-outlined text-[14px] text-slate-500">cell_merge</span>
+            <span>Gộp ô</span>
+          </button>
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            disabled={!editor.can().splitCell()}
+            onClick={() => editor.chain().focus().splitCell().run()}
+            title="Tách ô đã gộp"
+            className="h-6 px-1.5 rounded-md inline-flex items-center gap-1 font-medium hover:bg-white hover:text-slate-900 hover:shadow-2xs disabled:opacity-35 disabled:cursor-not-allowed transition-all cursor-pointer"
+          >
+            <span className="material-symbols-outlined text-[14px] text-slate-500">splitscreen_right</span>
+            <span>Tách ô</span>
+          </button>
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => editor.chain().focus().toggleHeaderRow().run()}
+            title="Bật/tắt hàng tiêu đề"
+            className="h-6 px-1.5 rounded-md inline-flex items-center gap-1 font-medium hover:bg-white hover:text-slate-900 hover:shadow-2xs transition-all cursor-pointer"
+          >
+            <span className="material-symbols-outlined text-[14px] text-slate-500">title</span>
+            <span>Tiêu đề</span>
+          </button>
+
+          {/* Xóa bảng */}
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => editor.chain().focus().deleteTable().run()}
+            title="Xóa toàn bộ bảng"
+            className="ml-auto h-6 px-2 rounded-md inline-flex items-center gap-1 font-semibold text-rose-600 hover:bg-rose-100/80 transition-colors cursor-pointer"
+          >
+            <span className="material-symbols-outlined text-[14px]">delete</span>
+            <span>Xóa bảng</span>
+          </button>
         </div>
       )}
 

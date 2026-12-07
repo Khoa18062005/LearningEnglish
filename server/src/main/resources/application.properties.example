@@ -40,3 +40,13 @@ app.jwt.refresh-expiration-days=30
 
 # Logging (Production nên dùng INFO)
 logging.level.com.dolvocab.app=INFO
+
+# =======================================================
+# Cloudinary CDN Configuration (Lưu trữ ảnh đại diện & media)
+# =======================================================
+app.cloudinary.cloud-name=${CLOUDINARY_CLOUD_NAME:}
+app.cloudinary.api-key=${CLOUDINARY_API_KEY:}
+app.cloudinary.api-secret=${CLOUDINARY_API_SECRET:}
+app.cloudinary.folder=${CLOUDINARY_FOLDER:lexicon-vocab}
+spring.servlet.multipart.max-file-size=10MB
+spring.servlet.multipart.max-request-size=10MB

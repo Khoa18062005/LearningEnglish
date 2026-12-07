@@ -31,4 +31,20 @@ export const noteListApi = {
     const res = await api.put('/note-lists/reorder', { ids });
     return res.data;
   },
+
+  // [READING] Câu hỏi đọc hiểu của bài đọc (zdocument/reading.md mục 6)
+  getQuestions: async (listId, passageId) => {
+    const res = await api.get(`/note-lists/${listId}/passages/${passageId}/questions`);
+    return res.data;
+  },
+
+  saveQuestions: async (listId, passageId, payload) => {
+    const res = await api.put(`/note-lists/${listId}/passages/${passageId}/questions`, payload);
+    return res.data;
+  },
+
+  parseQuestions: async (listId, passageId, type, text) => {
+    const res = await api.post(`/note-lists/${listId}/passages/${passageId}/questions/parse`, { type, text });
+    return res.data;
+  },
 };

@@ -240,6 +240,7 @@ export default function ForgotPasswordPage({ initialEmail = '', onBackToLogin, o
                 <input
                   type="email"
                   value={email}
+                  maxLength={254} // [INPUT] trùng giới hạn server
                   autoFocus
                   onChange={(e) => {
                     setEmail(e.target.value);
@@ -331,6 +332,7 @@ export default function ForgotPasswordPage({ initialEmail = '', onBackToLogin, o
                     <input
                       type={showPassword ? 'text' : 'password'}
                       value={newPassword}
+                      maxLength={72} // [INPUT] trùng giới hạn server
                       autoFocus
                       autoComplete="new-password"
                       onChange={(e) => {
@@ -376,6 +378,7 @@ export default function ForgotPasswordPage({ initialEmail = '', onBackToLogin, o
                   <input
                     type={showPassword ? 'text' : 'password'}
                     value={confirmPassword}
+                    maxLength={72} // [INPUT] trùng giới hạn server
                     autoComplete="new-password"
                     onChange={(e) => {
                       setConfirmPassword(e.target.value);

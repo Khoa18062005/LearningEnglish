@@ -6,6 +6,7 @@ import com.dolvocab.app.dto.request.ResetPasswordRequest;
 import com.dolvocab.app.dto.request.UpdateProfileRequest;
 import com.dolvocab.app.dto.response.AuthResponse;
 import com.dolvocab.app.dto.response.UserResponse;
+import org.springframework.web.multipart.MultipartFile;
 
 public interface AuthService {
 
@@ -51,4 +52,8 @@ public interface AuthService {
     UserResponse getCurrentUser(String email);
 
     UserResponse updateProfile(String email, UpdateProfileRequest request);
+
+    UserResponse updateAvatar(String email, MultipartFile file);
+
+    UserResponse deleteAvatar(String email);
 }

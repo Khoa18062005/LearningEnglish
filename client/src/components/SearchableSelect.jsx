@@ -66,6 +66,7 @@ export default function SearchableSelect({
   const containerRef = useRef(null);
   const inputRef = useRef(null);
   const listRef = useRef(null);
+  const justSelectedRef = useRef(false);
 
   // Tìm item đang được chọn hiện tại
   const selectedItem = useMemo(() => {
@@ -196,22 +197,43 @@ export default function SearchableSelect({
   // Khi chọn một mục từ danh sách dropdown
   const handleSelect = (item) => {
     if (!item) return;
+    justSelectedRef.current = true;
     setInputText(item.name);
     setIsTyping(false);
     onChange(item);
     setIsOpen(false);
     setHighlightedIndex(-1);
+    inputRef.current?.blur();
+    setTimeout(() => {
+      justSelectedRef.current = false;
+    }, 0);
   };
 
   // Khi ô input mất focus (Blur - do phím Tab hoặc bấm ra ngoài)
   const handleInputBlur = (e) => {
+    // Vừa chọn xong từ dropdown: bỏ qua blur để không ghi đè lại giá trị cũ từ closure
+    if (justSelectedRef.current) {
+      justSelectedRef.current = false;
+      return;
+    }
     // Nếu click vào một mục trong danh sách dropdown thì bỏ qua vì handleSelect sẽ xử lý
     if (containerRef.current && containerRef.current.contains(e.relatedTarget)) {
       return;
     }
 
     setIsOpen(false);
+    const wasTyping = isTyping;
     setIsTyping(false);
+
+    // Nếu người dùng không gõ gì mà chỉ mở/đóng dropdown thì giữ nguyên lựa chọn hiện tại
+    if (!wasTyping) {
+      if (selectedItem) {
+        setInputText(selectedItem.name);
+      } else {
+        setInputText('');
+      }
+      return;
+    }
 
     const trimmed = inputText.trim();
     if (!trimmed) {
@@ -432,18 +454,22 @@ export default function SearchableSelect({
                     type="button"
                     data-code={item.code}
                     onMouseDown={(e) => {
-                      // e.preventDefault() ngăn input bị blur; gọi trực tiếp handleSelect để phản hồi tức thì
+                      // e.preventDefault() ngăn input bị blur sớm; gọi handleSelect rồi blur gọn gàng
                       e.preventDefault();
+                      e.stopPropagation();
                       handleSelect(item);
                     }}
-                    onClick={() => handleSelect(item)}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                    }}
                     onMouseEnter={() => setHighlightedIndex(index)}
                     className={`w-full text-left px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-between transition-colors cursor-pointer ${
                       isSelected
                         ? 'bg-crimson-primary text-white shadow-xs font-bold'
                         : isHighlighted
-                        ? 'bg-surface-crimson-subtle text-crimson-primary'
-                        : 'text-text-body hover:bg-surface-crimson-subtle hover:text-crimson-primary'
+                        ? 'bg-slate-100 text-slate-900'
+                        : 'text-text-body hover:bg-slate-100 hover:text-slate-900'
                     }`}
                   >
                     <span className="truncate">{item.name}</span>

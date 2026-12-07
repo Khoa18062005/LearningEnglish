@@ -3,6 +3,7 @@ import DatePicker from '../../../components/DatePicker';
 import SearchableSelect from '../../../components/SearchableSelect';
 import { locationApi } from '../../../api/locationApi';
 import { authApi } from '../../../api/authApi';
+import AvatarCropModal from './AvatarCropModal';
 
 /**
  * UserProfileCard: Hiển thị và chỉnh sửa trực tiếp (inline) thông tin cá nhân của học viên
@@ -24,6 +25,9 @@ export default function UserProfileCard({
   const [dateOfBirth, setDateOfBirth] = useState('');
   const [gender, setGender] = useState('MALE');
   const [avatar, setAvatar] = useState(null);
+  const [pendingAvatarFile, setPendingAvatarFile] = useState(null);
+  const [avatarRemoved, setAvatarRemoved] = useState(false);
+  const [cropSourceFile, setCropSourceFile] = useState(null);
 
   const [selectedProvinceCode, setSelectedProvinceCode] = useState('');
   const [selectedProvinceName, setSelectedProvinceName] = useState('');
@@ -50,7 +54,7 @@ export default function UserProfileCard({
     wardName: currentUser?.wardName || '',
     role: currentUser?.role || 'ROLE_USER',
     createdAt: currentUser?.createdAt || '',
-    avatar: currentUser?.avatar || null,
+    avatar: currentUser?.avatarUrl || currentUser?.avatar || null,
   };
 
   // Khởi tạo giá trị draft từ currentUser khi bật chế độ chỉnh sửa
@@ -58,7 +62,9 @@ export default function UserProfileCard({
     setFullName(user?.fullName || '');
     setDateOfBirth(user?.dateOfBirth ? String(user.dateOfBirth).split('T')[0] : '');
     setGender((user?.gender || 'MALE').toUpperCase());
-    setAvatar(user?.avatar || null);
+    setAvatar(user?.avatarUrl || user?.avatar || null);
+    setPendingAvatarFile(null);
+    setAvatarRemoved(false);
 
     setSelectedProvinceCode(user?.provinceCode ? String(user.provinceCode) : '');
     setSelectedProvinceName(user?.provinceName || '');
@@ -179,20 +185,30 @@ export default function UserProfileCard({
 
   const handleAvatarFileChange = (e) => {
     const file = e.target.files?.[0];
-    if (file) {
-      if (file.size > 2 * 1024 * 1024) {
-        setErrorMessage('Dung lượng ảnh tối đa là 2MB.');
-        return;
-      }
-      const reader = new FileReader();
-      reader.onload = () => {
-        setAvatar(reader.result);
-        if (errorMessage) setErrorMessage('');
-      };
-      reader.readAsDataURL(file);
-    }
     // Reset input để có thể chọn lại cùng 1 file nếu muốn
     e.target.value = '';
+    if (!file) return;
+
+    if (file.size > 20 * 1024 * 1024) {
+      setErrorMessage('Dung lượng ảnh gốc tối đa là 20MB.');
+      return;
+    }
+    if (!/^image\/(jpeg|jpg|png|webp|gif)$/i.test(file.type)) {
+      setErrorMessage('Chỉ hỗ trợ định dạng ảnh JPG, PNG, WebP hoặc GIF.');
+      return;
+    }
+
+    if (errorMessage) setErrorMessage('');
+    // Mở khung căn chỉnh hình tròn để người dùng chọn chính xác vùng ảnh muốn hiển thị
+    setCropSourceFile(file);
+  };
+
+  const handleConfirmCrop = (croppedFile, previewUrl) => {
+    setCropSourceFile(null);
+    setPendingAvatarFile(croppedFile);
+    setAvatarRemoved(false);
+    setAvatar(previewUrl);
+    if (errorMessage) setErrorMessage('');
   };
 
   const handleProvinceSelect = (item) => {
@@ -263,7 +279,8 @@ export default function UserProfileCard({
     let updatedUser = {
       ...(currentUser || {}),
       ...payload,
-      avatar,
+      avatarUrl: currentUser?.avatarUrl || null,
+      avatar: currentUser?.avatarUrl || currentUser?.avatar || null,
     };
 
     const token = localStorage.getItem('access_token');
@@ -271,24 +288,46 @@ export default function UserProfileCard({
     if (token) {
       try {
         const responseData = await authApi.updateProfile(payload);
-        const savedUser = responseData?.data || responseData;
+        let savedUser = responseData?.data || responseData;
+
+        // Upload ảnh đại diện lên Cloudinary CDN và lưu link HTTPS vào MongoDB
+        if (pendingAvatarFile) {
+          const avatarRes = await authApi.uploadAvatar(pendingAvatarFile);
+          savedUser = avatarRes?.data || avatarRes || savedUser;
+        } else if (avatarRemoved && (currentUser?.avatarUrl || currentUser?.avatar)) {
+          const delRes = await authApi.deleteAvatar();
+          savedUser = delRes?.data || delRes || savedUser;
+        }
+
         if (savedUser && savedUser.email) {
+          const resolvedAvatar = savedUser.avatarUrl || null;
           updatedUser = {
             ...updatedUser,
             ...savedUser,
-            avatar,
+            avatarUrl: resolvedAvatar,
+            avatar: resolvedAvatar,
           };
         }
       } catch (err) {
-        console.error('Lỗi khi cập nhật profile lên Backend:', err);
+        console.error('Lỗi khi cập nhật profile / avatar lên Backend:', err);
         setErrorMessage(
-          err.message ||
+          err?.response?.data?.message ||
+            err.message ||
             'Không thể lưu thông tin lên máy chủ. Vui lòng kiểm tra kết nối Backend.'
         );
         setIsSubmitting(false);
         return;
       }
+    } else {
+      updatedUser = {
+        ...updatedUser,
+        avatar,
+        avatarUrl: avatar,
+      };
     }
+
+    setPendingAvatarFile(null);
+    setAvatarRemoved(false);
 
     try {
       localStorage.setItem('current_user', JSON.stringify(updatedUser));
@@ -431,6 +470,8 @@ export default function UserProfileCard({
                 onClick={(e) => {
                   e.stopPropagation();
                   setAvatar(null);
+                  setPendingAvatarFile(null);
+                  setAvatarRemoved(true);
                 }}
                 className="absolute -top-1 -right-1 w-6 h-6 rounded-full bg-white text-crimson-primary border border-red-200 shadow-sm hover:bg-red-50 flex items-center justify-center transition-colors cursor-pointer"
                 title="Xóa ảnh đại diện"
@@ -448,6 +489,14 @@ export default function UserProfileCard({
             />
           </div>
         </div>
+
+        {/* Hộp thoại căn chỉnh vùng cắt hình tròn cho ảnh đại diện */}
+        <AvatarCropModal
+          isOpen={Boolean(cropSourceFile)}
+          file={cropSourceFile}
+          onCancel={() => setCropSourceFile(null)}
+          onConfirm={handleConfirmCrop}
+        />
 
         {/* 2. BÊN DƯỚI: CÁC TRƯỜNG THÔNG TIN */}
         <div className="space-y-3 mt-0.5">

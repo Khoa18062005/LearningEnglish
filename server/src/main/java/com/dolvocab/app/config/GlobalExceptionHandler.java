@@ -20,6 +20,7 @@ import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.util.stream.Collectors;
@@ -77,6 +78,15 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<ApiResponse<Void>> handleIllegalArgumentException(IllegalArgumentException ex) {
+        // [INPUT] Chỉ trả nguyên thông báo khi lỗi do mã của dự án ném ra (thông báo nghiệp vụ tiếng Việt);
+        // lỗi do thư viện ném (ObjectId sai định dạng, enum lạ...) có thể lộ chi tiết kỹ thuật -> trả câu chung
+        // (zdocument/input.md mục 7.6)
+        StackTraceElement[] trace = ex.getStackTrace();
+        boolean fromApp = trace.length > 0 && trace[0].getClassName().startsWith("com.dolvocab.");
+        if (!fromApp || ex.getMessage() == null || ex.getMessage().isBlank()) {
+            log.debug("IllegalArgumentException từ thư viện: {}", ex.getMessage());
+            return ResponseEntity.badRequest().body(ApiResponse.error("Dữ liệu gửi lên không hợp lệ."));
+        }
         return ResponseEntity.badRequest().body(ApiResponse.error(ex.getMessage()));
     }
 
@@ -128,6 +138,24 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(UsernameNotFoundException.class)
     public ResponseEntity<ApiResponse<Void>> handleUsernameNotFoundException(UsernameNotFoundException ex) {
         return ResponseEntity.status(HttpStatus.NOT_FOUND).body(ApiResponse.error(ex.getMessage()));
+    }
+
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    public ResponseEntity<ApiResponse<Void>> handleMaxUploadSizeExceeded(MaxUploadSizeExceededException ex) {
+        return ResponseEntity.badRequest()
+                .body(ApiResponse.error("Dung lượng tệp tải lên vượt quá giới hạn cho phép (tối đa 10MB)."));
+    }
+
+    @ExceptionHandler(IllegalStateException.class)
+    public ResponseEntity<ApiResponse<Void>> handleIllegalStateException(IllegalStateException ex) {
+        log.warn("Lỗi trạng thái dịch vụ: {}", ex.getMessage());
+        StackTraceElement[] trace = ex.getStackTrace();
+        boolean fromApp = trace.length > 0 && trace[0].getClassName().startsWith("com.dolvocab.");
+        String msg = (fromApp && ex.getMessage() != null && !ex.getMessage().isBlank())
+                ? ex.getMessage()
+                : "Dịch vụ tạm thời không khả dụng. Vui lòng thử lại sau.";
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                .body(ApiResponse.error(msg));
     }
 
     @ExceptionHandler(Exception.class)

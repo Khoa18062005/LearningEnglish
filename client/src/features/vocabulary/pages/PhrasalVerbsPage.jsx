@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { toDisplayImageUrl } from '../../../utils/imageUrl';
 import {
   groupPhrasalVerbsByRoot,
@@ -12,6 +12,23 @@ const SORT_OPTIONS = [
   { id: 'za', label: 'Z–A', title: 'Sắp xếp Z–A theo động từ gốc' },
 ];
 
+const VIEW_PREFS_STORAGE_KEY = 'lexiconvocab_phrasal_verbs_prefs_v1';
+
+const readSavedPrefs = () => {
+  try {
+    const raw = localStorage.getItem(VIEW_PREFS_STORAGE_KEY);
+    if (!raw) return { sortBy: 'newest', minCountFilter: 'all' };
+    const parsed = JSON.parse(raw);
+    const validSort = SORT_OPTIONS.some((o) => o.id === parsed?.sortBy)
+      ? parsed.sortBy
+      : 'newest';
+    const validFilter = parsed?.minCountFilter === 'multi' ? 'multi' : 'all';
+    return { sortBy: validSort, minCountFilter: validFilter };
+  } catch {
+    return { sortBy: 'newest', minCountFilter: 'all' };
+  }
+};
+
 export default function PhrasalVerbsPage({
   vocabList = [],
   onOpenAddModal,
@@ -19,9 +36,21 @@ export default function PhrasalVerbsPage({
   onStartFlashcard,
   onStartQuiz,
 }) {
+  const initialPrefs = useMemo(() => readSavedPrefs(), []);
   const [searchTerm, setSearchTerm] = useState('');
-  const [sortBy, setSortBy] = useState('newest');
-  const [minCountFilter, setMinCountFilter] = useState('all'); // 'all' | 'multi'
+  const [sortBy, setSortBy] = useState(initialPrefs.sortBy);
+  const [minCountFilter, setMinCountFilter] = useState(initialPrefs.minCountFilter); // 'all' | 'multi'
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        VIEW_PREFS_STORAGE_KEY,
+        JSON.stringify({ sortBy, minCountFilter })
+      );
+    } catch {
+      // ignore
+    }
+  }, [sortBy, minCountFilter]);
 
   const allGroups = useMemo(
     () => groupPhrasalVerbsByRoot(vocabList),

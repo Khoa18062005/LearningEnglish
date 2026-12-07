@@ -44,6 +44,37 @@ public class EmailServiceImpl implements EmailService {
                 "Bạn vừa yêu cầu đặt lại mật khẩu cho tài khoản <strong>LexiconVocab LMS</strong> gắn với email này.");
     }
 
+    @Async
+    @Override
+    public void sendAccountExistsEmail(String toEmail) {
+        if (mailSender == null) {
+            log.warn("JavaMailSender chưa được cấu hình. Bỏ qua thư báo email đã có tài khoản cho {}", toEmail);
+            return;
+        }
+        try {
+            MimeMessage message = mailSender.createMimeMessage();
+            MimeMessageHelper helper = new MimeMessageHelper(message, MimeMessageHelper.MULTIPART_MODE_MIXED_RELATED, StandardCharsets.UTF_8.name());
+            helper.setFrom(fromEmail, appName);
+            helper.setTo(toEmail);
+            helper.setSubject("[" + appName + "] Email của bạn đã có tài khoản");
+            helper.setText("""
+                <!DOCTYPE html>
+                <html lang="vi"><head><meta charset="UTF-8"></head>
+                <body style="font-family: 'Segoe UI', Tahoma, sans-serif; background:#F8FAFC; padding:24px; color:#1E293B;">
+                  <div style="max-width:520px; margin:0 auto; background:#FFFFFF; border:1px solid #E2E8F0; border-radius:18px; padding:24px;">
+                    <p>Ai đó (có thể là bạn) vừa dùng email này để đăng ký tài khoản mới trên <strong>LexiconVocab LMS</strong>.</p>
+                    <p>Email này <strong>đã có tài khoản</strong>, nên không có mã đăng ký nào được tạo. Bạn có thể đăng nhập,
+                       hoặc dùng chức năng <strong>Quên mật khẩu</strong> nếu không nhớ mật khẩu.</p>
+                    <p style="color:#64748B; font-size:13px;">Nếu không phải bạn, hãy bỏ qua thư này — tài khoản của bạn không bị thay đổi gì.</p>
+                  </div>
+                </body></html>
+                """, true);
+            mailSender.send(message);
+        } catch (Exception e) {
+            log.error("Không thể gửi thư báo email đã có tài khoản tới {}: {}", toEmail, e.getMessage());
+        }
+    }
+
     private void sendOtp(String toEmail, String otpCode, String subject, String introHtml) {
         if (mailSender == null) {
             // Chỉ in mã ra log khi chưa cấu hình gửi mail (môi trường dev), để vẫn thử nghiệm được

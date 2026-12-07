@@ -33,6 +33,7 @@ import java.util.Optional;
 @RequiredArgsConstructor
 public class CategoryServiceImpl implements CategoryService {
 
+    private final com.dolvocab.app.service.UserQuota userQuota; // [INPUT]
     private final CategoryRepository categoryRepository;
     private final VocabularyRepository vocabularyRepository;
     private final SecurityUtils securityUtils;
@@ -64,6 +65,7 @@ public class CategoryServiceImpl implements CategoryService {
     @Transactional
     public CategoryResponse createCategory(CategoryCreateRequest request) {
         User currentUser = securityUtils.getCurrentUser();
+        userQuota.checkCategories(currentUser.getId());
         String trimmedName = request.getName().trim();
         String nameLower = trimmedName.toLowerCase();
 

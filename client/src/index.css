@@ -216,6 +216,75 @@ body {
   margin: 1rem 0;
 }
 
+/* TipTap Table Styles (Editor & Reader) */
+.tiptap-content .tableWrapper {
+  overflow-x: auto;
+  margin: 0.75rem 0;
+}
+
+.tiptap-content table {
+  border-collapse: collapse;
+  table-layout: fixed;
+  width: 100%;
+  margin: 0.75rem 0;
+  overflow: hidden;
+  border-radius: 0.25rem;
+}
+
+.tiptap-content .tableWrapper table {
+  margin: 0;
+}
+
+.tiptap-content td,
+.tiptap-content th {
+  min-width: 2.5rem;
+  border: 1px solid #cbd5e1;
+  padding: 0.45rem 0.65rem;
+  vertical-align: top;
+  box-sizing: border-box;
+  position: relative;
+}
+
+.tiptap-content th {
+  font-weight: 700;
+  text-align: left;
+  background-color: #f8fafc;
+  color: #0f172a;
+}
+
+.tiptap-content td > p,
+.tiptap-content th > p {
+  margin-bottom: 0.25rem;
+}
+
+.tiptap-content td > p:last-child,
+.tiptap-content th > p:last-child {
+  margin-bottom: 0;
+}
+
+.tiptap-content .selectedCell::after {
+  z-index: 2;
+  position: absolute;
+  content: "";
+  inset: 0;
+  background: rgba(37, 99, 235, 0.12);
+  pointer-events: none;
+}
+
+.tiptap-content .column-resize-handle {
+  position: absolute;
+  right: -2px;
+  top: 0;
+  bottom: -2px;
+  width: 4px;
+  background-color: #3b82f6;
+  pointer-events: none;
+}
+
+.tiptap-content .ProseMirror.resize-cursor {
+  cursor: col-resize;
+}
+
 /* Flashcard Focus Mode & Progressive Reveal Animations */
 @keyframes flashcardStageEnter {
   from {

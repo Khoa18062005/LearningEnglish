@@ -15,6 +15,7 @@ import com.dolvocab.app.repository.UserRepository;
 import com.dolvocab.app.security.RequestRateLimiter;
 import com.dolvocab.app.security.jwt.JwtProvider;
 import com.dolvocab.app.service.AuthService;
+import com.dolvocab.app.service.CloudinaryService;
 import com.dolvocab.app.service.EmailService;
 import com.dolvocab.app.service.GoogleTokenVerifier;
 import com.dolvocab.app.service.RefreshTokenService;
@@ -31,6 +32,7 @@ import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
@@ -51,6 +53,7 @@ public class AuthServiceImpl implements AuthService {
     private final RefreshTokenService refreshTokenService;
     private final RequestRateLimiter rateLimiter;
     private final GoogleTokenVerifier googleTokenVerifier;
+    private final CloudinaryService cloudinaryService;
     private final MongoTemplate mongoTemplate;
 
     // Giới hạn chống dò mật khẩu và spam OTP
@@ -183,8 +186,11 @@ public class AuthServiceImpl implements AuthService {
         String normalizedEmail = normalizeEmail(rawEmail);
         checkOtpSendLimit(clientIp, normalizedEmail);
 
+        // [INPUT] Không báo trên màn hình email đã có tài khoản (tránh dò danh sách email); gửi thư báo cho chủ email
+        // thay cho mã OTP. Người dùng thật sẽ đọc thư và đăng nhập. zdocument/input.md mục 7.5
         if (userRepository.existsByEmail(normalizedEmail)) {
-            throw new IllegalArgumentException("Email '" + normalizedEmail + "' đã được sử dụng. Vui lòng chọn email khác.");
+            emailService.sendAccountExistsEmail(normalizedEmail);
+            return;
         }
 
         String otpCode = issueOtp(normalizedEmail, OtpPurpose.REGISTER);
@@ -203,13 +209,14 @@ public class AuthServiceImpl implements AuthService {
     public AuthResponse register(RegisterRequest request) {
         String normalizedEmail = request.getEmail().trim().toLowerCase();
 
-        // 1. Kiểm tra email trùng
-        if (userRepository.existsByEmail(normalizedEmail)) {
-            throw new IllegalArgumentException("Email '" + normalizedEmail + "' đã được sử dụng. Vui lòng chọn email khác.");
-        }
-
-        // 2. Xác thực mã OTP 6 số (cùng giới hạn 5 lần thử như bước xác thực)
+        // 1. Xác thực mã OTP 6 số trước (cùng giới hạn 5 lần thử như bước xác thực). Email đã có tài khoản thì không
+        //    có mã nào được tạo nên luôn báo sai mã — không lộ email đã đăng ký (zdocument/input.md mục 7.5)
         checkOtp(normalizedEmail, OtpPurpose.REGISTER, request.getOtpCode());
+
+        // 2. Kiểm tra email trùng (phòng trường hợp tài khoản được tạo trong lúc đang đăng ký)
+        if (userRepository.existsByEmail(normalizedEmail)) {
+            throw new IllegalArgumentException("Không thể đăng ký với email này. Vui lòng đăng nhập hoặc dùng chức năng Quên mật khẩu.");
+        }
 
         // 3. Kiểm tra định dạng mật khẩu và giới hạn 72 byte UTF-8 của BCrypt (CVE-2025-22228)
         validatePasswordByteLength(request.getPassword());
@@ -409,6 +416,30 @@ public class AuthServiceImpl implements AuthService {
             user.setAddressDetail(request.getAddressDetail().trim());
         }
 
+        User updatedUser = userRepository.save(user);
+        return UserResponse.fromEntity(updatedUser);
+    }
+
+    @Override
+    @Transactional
+    public UserResponse updateAvatar(String email, MultipartFile file) {
+        User user = userRepository.findByEmail(email)
+                .orElseThrow(() -> new UsernameNotFoundException("Không tìm thấy người dùng với email: " + email));
+
+        String avatarUrl = cloudinaryService.uploadAvatar(user.getId(), file);
+        user.setAvatarUrl(avatarUrl);
+        User updatedUser = userRepository.save(user);
+        return UserResponse.fromEntity(updatedUser);
+    }
+
+    @Override
+    @Transactional
+    public UserResponse deleteAvatar(String email) {
+        User user = userRepository.findByEmail(email)
+                .orElseThrow(() -> new UsernameNotFoundException("Không tìm thấy người dùng với email: " + email));
+
+        cloudinaryService.deleteAvatar(user.getId());
+        user.setAvatarUrl(null);
         User updatedUser = userRepository.save(user);
         return UserResponse.fromEntity(updatedUser);
     }

@@ -350,6 +350,7 @@ export default function EditProfileModal({
               <input
                 type="text"
                 value={fullName}
+                maxLength={120} // [INPUT] trùng giới hạn server
                 onChange={(e) => setFullName(e.target.value)}
                 placeholder="Ví dụ: Nguyễn Văn A"
                 className="w-full h-10 pl-9 pr-3 rounded-xl border border-slate-200 focus:border-crimson-primary focus:ring-2 focus:ring-red-100 outline-none text-slate-900 text-xs transition-all font-medium"
@@ -370,7 +371,7 @@ export default function EditProfileModal({
               </span>
               <input
                 type="email"
-                value={currentUser?.email || 'nguyenquockhoa18062005@gmail.com'}
+                value={currentUser?.email || ''} // [INPUT] không hiện email mặc định gắn cứng
                 disabled
                 className="w-full h-10 pl-9 pr-3 rounded-xl border border-slate-200 bg-slate-50 text-slate-600 text-xs font-medium cursor-not-allowed"
               />
@@ -478,7 +479,7 @@ export default function EditProfileModal({
               </span>
               <input
                 type="text"
-                value={currentUser?.createdAt ? currentUser.createdAt.split('T')[0] : '2026-10-30'}
+                value={currentUser?.createdAt ? currentUser.createdAt.split('T')[0] : ''}
                 disabled
                 className="w-full h-10 pl-9 pr-3 rounded-xl border border-slate-200 bg-slate-50 text-slate-600 text-xs font-medium cursor-not-allowed"
               />

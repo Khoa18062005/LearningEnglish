@@ -105,7 +105,9 @@ public class VocabularyQueryRepositoryImpl implements VocabularyQueryRepository 
 
         // 8. Tìm kiếm từ khóa (Keyword) - bắt buộc Pattern.quote để chống ReDoS / Injection
         if (keyword != null && !keyword.trim().isEmpty()) {
-            String quoted = Pattern.quote(keyword.trim());
+            // [INPUT] Cắt từ khóa ở 100 ký tự để regex không quá dài (zdocument/input.md mục 3.6)
+            String kw = keyword.trim();
+            String quoted = Pattern.quote(kw.length() > 100 ? kw.substring(0, 100) : kw);
             Criteria keywordCriteria = new Criteria().orOperator(
                     Criteria.where("word").regex(quoted, "i"),
                     Criteria.where("meaning").regex(quoted, "i"),

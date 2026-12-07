@@ -19,4 +19,10 @@ public class ReadingPassageResponse {
     private Integer sortOrder;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
+    /** zdocument/reading.md mục 6.3 */
+    private Integer questionStartNumber;
+    private Boolean paragraphLabels;
+    private String examCategory;
+    private java.util.List<String> topics;
+    private java.util.List<com.dolvocab.app.entity.QuestionGroup> questionGroups;
 }

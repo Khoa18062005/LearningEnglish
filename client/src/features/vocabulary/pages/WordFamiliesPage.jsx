@@ -13,6 +13,17 @@ const SORT_OPTIONS = [
   { id: 'za', label: 'Z–A', shortLabel: 'Z–A', icon: null, title: 'Sắp xếp theo thứ tự Z → A' },
 ];
 
+const SORT_STORAGE_KEY = 'lexiconvocab_word_families_sort_v1';
+
+const readSavedSort = () => {
+  try {
+    const saved = localStorage.getItem(SORT_STORAGE_KEY);
+    return SORT_OPTIONS.some((o) => o.id === saved) ? saved : 'newest';
+  } catch {
+    return 'newest';
+  }
+};
+
 const loadSavedConfig = () => {
   try {
     const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem(LEGACY_STORAGE_KEY);
@@ -67,7 +78,15 @@ export default function WordFamiliesPage({
   onDeleteWordFamily,
 }) {
   const [searchTerm, setSearchTerm] = useState('');
-  const [sortBy, setSortBy] = useState('newest');
+  const [sortBy, setSortBy] = useState(readSavedSort);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(SORT_STORAGE_KEY, sortBy);
+    } catch {
+      // ignore
+    }
+  }, [sortBy]);
   const [savedConfig, setSavedConfig] = useState(loadSavedConfig);
   const [toastMessage, setToastMessage] = useState('');
   const [dismissedSuggestions, setDismissedSuggestions] = useState({});

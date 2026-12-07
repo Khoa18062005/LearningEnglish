@@ -1,5 +1,6 @@
 package com.dolvocab.app.dto.request;
 
+import jakarta.validation.constraints.Pattern;
 import com.fasterxml.jackson.annotation.JsonAlias;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -26,9 +27,11 @@ public class VocabCreateRequest {
     private String phonetic;
 
     @Size(max = 2000, message = "Đường dẫn âm thanh không được vượt quá 2.000 ký tự")
+    @Pattern(regexp = "^(https?://\\S+)?$", flags = Pattern.Flag.CASE_INSENSITIVE, message = "Đường dẫn âm thanh phải bắt đầu bằng http:// hoặc https://")
     private String audioUrl;
 
     @Size(max = 2000, message = "Đường dẫn ảnh minh họa không được vượt quá 2.000 ký tự")
+    @Pattern(regexp = "^(https?://\\S+)?$", flags = Pattern.Flag.CASE_INSENSITIVE, message = "Đường dẫn ảnh phải bắt đầu bằng http:// hoặc https://")
     private String imageUrl;
 
     @Size(max = 2000, message = "Ghi chú chung không được vượt quá 2.000 ký tự")

@@ -645,6 +645,7 @@ export default function AddReadingListModal({
                 <input
                   type="text"
                   value={code}
+                  maxLength={30} // [INPUT] trùng giới hạn server
                   onChange={(e) => {
                     setCode(e.target.value);
                     setIsCodeAutoSuggested(false);
@@ -686,6 +687,7 @@ export default function AddReadingListModal({
                 type="text"
                 autoFocus
                 value={title}
+                maxLength={200} // [INPUT] trùng giới hạn server
                 onChange={(e) => setTitle(e.target.value)}
                 placeholder="vd: Cambridge 18 - Test 1, The Economist, Podcast, TED Talks..."
                 className="w-full h-10 px-3.5 bg-white rounded-xl text-sm font-semibold text-slate-900 placeholder:font-normal placeholder:text-slate-400 border border-slate-200 focus:border-crimson-primary focus:ring-2 focus:ring-crimson-primary/15 transition-all outline-none"
@@ -706,6 +708,7 @@ export default function AddReadingListModal({
               <input
                 type="text"
                 value={sourceReference}
+                maxLength={300} // [INPUT] trùng giới hạn server
                 onChange={(e) => setSourceReference(e.target.value)}
                 placeholder="vd: Cambridge IELTS 18, The Economist, BBC News, TED Talks..."
                 className="w-full h-10 px-3.5 bg-white rounded-xl text-xs text-slate-900 placeholder:text-slate-400 border border-slate-200 focus:border-crimson-primary focus:ring-2 focus:ring-crimson-primary/15 transition-all outline-none"
@@ -722,6 +725,7 @@ export default function AddReadingListModal({
             <textarea
               rows={2}
               value={note}
+              maxLength={5000} // [INPUT] trùng giới hạn server
               onChange={(e) => setNote(e.target.value)}
               placeholder="vd: Tập trung vào từ vựng học thuật Band 7.5+, lưu ý các từ đồng nghĩa hay xuất hiện trong câu hỏi Matching Headings..."
               className="w-full px-3.5 py-2.5 bg-white rounded-xl text-xs text-slate-900 placeholder:text-slate-400 border border-slate-200 focus:border-crimson-primary focus:ring-2 focus:ring-crimson-primary/15 transition-all outline-none resize-none leading-relaxed"
@@ -800,6 +804,7 @@ export default function AddReadingListModal({
                           <input
                             type="text"
                             value={p.title}
+                            maxLength={200} // [INPUT] trùng giới hạn server
                             onChange={(e) => handleUpdatePassage(idx, 'title', e.target.value)}
                             onKeyDown={(e) => {
                               if (e.key === 'Enter' || e.key === 'Tab') {

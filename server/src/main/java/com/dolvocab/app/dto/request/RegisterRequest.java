@@ -1,5 +1,7 @@
 package com.dolvocab.app.dto.request;
 
+import jakarta.validation.constraints.Past;
+import jakarta.validation.constraints.Positive;
 import com.dolvocab.app.entity.enums.Gender;
 import com.fasterxml.jackson.annotation.JsonFormat;
 import jakarta.validation.constraints.Email;
@@ -39,17 +41,20 @@ public class RegisterRequest {
 
     @NotNull(message = "Ngày sinh không được để trống")
     @JsonFormat(pattern = "yyyy-MM-dd")
+    @Past(message = "Ngày sinh phải là một ngày trong quá khứ")
     private LocalDate dateOfBirth;
 
     @NotNull(message = "Giới tính không được để trống")
     private Gender gender;
 
     // Địa chỉ theo cấu trúc 2 cấp sáp nhập mới nhất (Provinces Open API v2)
+    @Positive(message = "Mã tỉnh/thành không hợp lệ")
     private Integer provinceCode;
 
     @Size(max = 120, message = "Tên tỉnh/thành không được vượt quá 120 ký tự")
     private String provinceName;
 
+    @Positive(message = "Mã phường/xã không hợp lệ")
     private Integer wardCode;
 
     @Size(max = 120, message = "Tên phường/xã không được vượt quá 120 ký tự")

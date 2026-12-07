@@ -170,6 +170,8 @@ export default function Header({
               ? 'Phrasal Verbs (Cụm động từ)'
               : currentView === 'list-vocabulary'
               ? 'List Vocabulary (Danh sách từ vựng)'
+              : currentView === 'reading-lists'
+              ? 'Reading Lists (Kho bài đọc)'
               : currentView === 'reading-list'
               ? 'Reading List'
               : currentView === 'topic-vocabulary'
@@ -278,8 +280,16 @@ export default function Header({
               }`}
               title="Thông tin tài khoản"
             >
-              <div className="w-8 h-8 rounded-full bg-crimson-primary text-white flex items-center justify-center shadow-xs font-bold text-xs ring-2 ring-transparent group-hover:ring-crimson-primary/20 transition-all">
-                {getUserInitial()}
+              <div className="w-8 h-8 rounded-full bg-crimson-primary text-white flex items-center justify-center shadow-xs font-bold text-xs ring-2 ring-transparent group-hover:ring-crimson-primary/20 transition-all overflow-hidden">
+                {currentUser.avatarUrl || currentUser.avatar ? (
+                  <img
+                    src={currentUser.avatarUrl || currentUser.avatar}
+                    alt={currentUser.fullName || 'Avatar'}
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  getUserInitial()
+                )}
               </div>
               <div className="hidden sm:flex flex-col text-left">
                 <span

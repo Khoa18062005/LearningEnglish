@@ -52,4 +52,7 @@ public interface VocabularyRepository extends MongoRepository<Vocabulary, String
     default boolean existsByWordIgnoreCaseAndUserId(String word, String userId) {
         return existsByWordLowerAndUserId(word != null ? word.trim().toLowerCase() : null, userId);
     }
+
+    /** [INPUT] Đếm để giới hạn số bản ghi mỗi tài khoản (UserQuota) */
+    long countByUserId(String userId);
 }

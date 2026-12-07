@@ -1,10 +1,131 @@
 import React from 'react';
+import { createPortal } from 'react-dom';
 import { getVocabNoteListIds, vocabInList } from '../../../utils/vocabLists';
 import VocabCard from '../../vocabulary/components/VocabCard';
 import SortDropdown, { sortVocabularies } from '../../../components/SortDropdown';
 import PosFilterDropdown from '../../../components/PosFilterDropdown'; // [MOBILE]
 import TipTapEditor from '../../../components/TipTapEditor';
 import ReadingPassageReader from '../components/ReadingPassageReader';
+import PassageImageEditor from '../components/PassageImageEditor';
+import PassageImageViewer from '../components/PassageImageViewer';
+import PassageDrawingOverlay from '../components/PassageDrawingOverlay';
+import PassageTaxonomyFields from '../components/PassageTaxonomyFields';
+import {
+  buildImagePassageHtml,
+  extractPassageImages,
+  isEmptyPassageContent,
+  isImageOnlyPassage,
+} from '../utils/passageImages';
+import {
+  collectUserExamCategories,
+  collectUserTopics,
+  normalizeExamCategory,
+  normalizeTopics,
+} from '../utils/passageTaxonomy';
+import {
+  loadPassageDraft,
+  savePassageDraft,
+  clearPassageDraft,
+  formatDraftTime,
+} from '../utils/passageDraftStorage';
+import QuestionPanel from '../components/questions/QuestionPanel'; // [READING]
+import { loadQuestionDraft } from '../components/questions/questionDraft'; // [READING]
+import ShareCodeModal from '../components/ShareCodeModal'; // [READING]
+import { useMediaQuery } from '../../../hooks/useMediaQuery'; // [READING]
+import { computeNumbering, countLabelledParagraphs, countQuestions, numberLabel } from '../utils/readingGrader'; // [READING]
+
+// [READING] id bài đọc đã lưu trên server (ObjectId) — chỉ bài đã lưu mới có câu hỏi / mã chia sẻ
+const isSavedPassageId = (id) => typeof id === 'string' && /^[a-f0-9]{24}$/i.test(id);
+const QUESTIONS_PANEL_KEY = 'reading_questions_panel_open';
+const EVIDENCE_STORAGE_PREFIX = 'reading_evidence_';
+const IMAGE_NOTES_STORAGE_PREFIX = 'reading_img_notes_';
+const IMAGE_DRAW_COLORS = [
+  { label: 'Đỏ', value: '#dc2626' },
+  { label: 'Xanh dương', value: '#2563eb' },
+  { label: 'Xanh lá', value: '#16a34a' },
+  { label: 'Vàng dạ quang', value: '#eab308' },
+  { label: 'Cam', value: '#ea580c' },
+  { label: 'Tím', value: '#9333ea' },
+  { label: 'Đen', value: '#0f172a' },
+];
+const IMAGE_DRAW_WIDTHS = [
+  { label: 'Mảnh', value: 1.5, dot: 4 },
+  { label: 'Vừa', value: 3, dot: 7 },
+  { label: 'Đậm', value: 5, dot: 10 },
+  { label: 'Dạ quang', value: 11, dot: 13 },
+];
+const PINNED_HIGHLIGHT_COLORS = [
+  { label: 'Vàng', value: '#fef08a' },
+  { label: 'Xanh lá', value: '#bbf7d0' },
+  { label: 'Xanh lam', value: '#bae6fd' },
+  { label: 'Cam', value: '#fed7aa' },
+  { label: 'Hồng', value: '#fecdd3' },
+  { label: 'Tím', value: '#e9d5ff' },
+];
+const loadImageFreeAnnotations = (passageKey) => {
+  if (!passageKey) return [];
+  try {
+    const raw = localStorage.getItem(IMAGE_NOTES_STORAGE_PREFIX + passageKey);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+};
+const saveImageFreeAnnotations = (passageKey, list) => {
+  if (!passageKey) return;
+  try {
+    if (!Array.isArray(list) || list.length === 0) {
+      localStorage.removeItem(IMAGE_NOTES_STORAGE_PREFIX + passageKey);
+    } else {
+      localStorage.setItem(IMAGE_NOTES_STORAGE_PREFIX + passageKey, JSON.stringify(list));
+    }
+  } catch {
+    // localStorage có thể bị chặn; bỏ qua
+  }
+};
+const loadEvidence = (passageId) => {
+  if (!passageId) return {};
+  try {
+    const raw = sessionStorage.getItem(EVIDENCE_STORAGE_PREFIX + passageId);
+    const data = raw ? JSON.parse(raw) : null;
+    return data && typeof data === 'object' ? data : {};
+  } catch {
+    return {};
+  }
+};
+const saveEvidence = (passageId, map) => {
+  if (!passageId) return;
+  try {
+    const cleaned = Object.fromEntries(
+      Object.entries(map || {}).filter(([, spans]) => Array.isArray(spans) && spans.length > 0)
+    );
+    if (!Object.keys(cleaned).length) sessionStorage.removeItem(EVIDENCE_STORAGE_PREFIX + passageId);
+    else sessionStorage.setItem(EVIDENCE_STORAGE_PREFIX + passageId, JSON.stringify(cleaned));
+  } catch {
+    // sessionStorage có thể bị chặn; bỏ qua
+  }
+};
+const getFullscreenStorageKey = (listId) => (listId ? `reading_passage_fullscreen_${listId}` : null);
+const readSavedFullscreen = (listId) => {
+  try {
+    const key = getFullscreenStorageKey(listId);
+    return key ? sessionStorage.getItem(key) === '1' : false;
+  } catch {
+    return false;
+  }
+};
+const resolvePassageIndex = (passages, targetPassageId) => {
+  if (!Array.isArray(passages) || passages.length === 0 || !targetPassageId) return 0;
+  const target = String(targetPassageId);
+  const byId = passages.findIndex((p) => p?.id != null && String(p.id) === target);
+  if (byId >= 0) return byId;
+  if (/^\d+$/.test(target)) {
+    const num = Number(target);
+    if (num >= 0 && num < passages.length) return num;
+  }
+  return 0;
+};
 
 export default function ReadingListView({
   readingList,
@@ -30,6 +151,9 @@ export default function ReadingListView({
   setSortBy,
   onStartFlashcard,
   onStartQuiz,
+  onPassageQuestionsSaved, // [READING]
+  initialPassageId, // [READING] mở đúng tab bài đọc (ví dụ sau khi nhận bài bằng mã hoặc F5)
+  onActivePassageChange, // [READING] đồng bộ bài đọc đang chọn lên URL/sessionStorage
 }) {
   const [localSortBy, setLocalSortBy] = React.useState('newest');
   const activeSortBy = setSortBy ? sortBy : localSortBy;
@@ -116,8 +240,13 @@ export default function ReadingListView({
     return [];
   }, [readingList?.passages, readingList?.passage]);
 
-  const [activePassageIndex, setActivePassageIndex] = React.useState(0);
+  const [activePassageIndex, setActivePassageIndex] = React.useState(() =>
+    resolvePassageIndex(passageList, initialPassageId)
+  );
   const [showPassage, setShowPassage] = React.useState(true);
+  const [isPassageFullscreen, setIsPassageFullscreen] = React.useState(() =>
+    readSavedFullscreen(readingList?.id)
+  );
   const [isCopied, setIsCopied] = React.useState(false);
 
   const totalWords = React.useMemo(() => {
@@ -159,6 +288,9 @@ export default function ReadingListView({
           await onUpdateReadingList(readingList.id, payload);
         }
         setActivePassageIndex((prev) => Math.max(0, Math.min(prev, remainingPassages.length - 1)));
+        if (remainingPassages.length === 0) {
+          setIsPassageFullscreen(false);
+        }
       };
 
       if (showNotification) {
@@ -171,6 +303,10 @@ export default function ReadingListView({
               <p className="text-sm font-bold text-crimson-primary break-words">
                 {passageTitle}
               </p>
+              {/* [READING] Bộ câu hỏi nằm trong bài đọc nên bị xóa theo */}
+              {countQuestions(targetPassage) > 0 && (
+                <p className="text-xs font-semibold text-slate-700">Kèm {countQuestions(targetPassage)} câu hỏi của bài đọc.</p>
+              )}
               <p className="text-xs text-slate-500">Hành động này không thể hoàn tác.</p>
             </div>
           ),
@@ -392,6 +528,8 @@ export default function ReadingListView({
         content: p.content,
         wordCount: p.wordCount,
         sortOrder: idx,
+        examCategory: p.examCategory || '',
+        topics: Array.isArray(p.topics) ? p.topics : [],
       })),
       passage: updatedPassages[0]?.content || null,
     };
@@ -418,9 +556,302 @@ export default function ReadingListView({
   const [editingPassageTitle, setEditingPassageTitle] = React.useState('');
   const [editingPassageContent, setEditingPassageContent] = React.useState('');
   const [editingPassageWordCount, setEditingPassageWordCount] = React.useState(0);
+  const [editingPassageMode, setEditingPassageMode] = React.useState('text'); // 'text' | 'image'
+  const [editingPassageImages, setEditingPassageImages] = React.useState([]);
+  const [editingPassageExamCategory, setEditingPassageExamCategory] = React.useState('');
+  const [editingPassageTopics, setEditingPassageTopics] = React.useState([]);
+  const [isUploadingPassageImage, setIsUploadingPassageImage] = React.useState(false);
+
+  const allListsForTaxonomy = React.useMemo(() => {
+    const lists = Array.isArray(existingLists) ? existingLists : [];
+    if (readingList?.id && !lists.some((l) => String(l.id) === String(readingList.id))) {
+      return [...lists, readingList];
+    }
+    return lists;
+  }, [existingLists, readingList]);
+
+  const userExamOptions = React.useMemo(
+    () => collectUserExamCategories(allListsForTaxonomy),
+    [allListsForTaxonomy]
+  );
+  const userTopicSuggestions = React.useMemo(
+    () => collectUserTopics(allListsForTaxonomy),
+    [allListsForTaxonomy]
+  );
+  const [imageInlineZoom, setImageInlineZoom] = React.useState(1);
+  const [imageDrawTool, setImageDrawTool] = React.useState('rect'); // 'rect' | 'freehand' | 'eraser'
+  const [isImageNormalDrawActive, setIsImageNormalDrawActive] = React.useState(false);
+  const [isQuickHighlightActive, setIsQuickHighlightActive] = React.useState(false);
+  const [quickHighlightColor, setQuickHighlightColor] = React.useState('#fef08a');
+  const [imageDrawColor, setImageDrawColor] = React.useState('#dc2626');
+  const [imageDrawStrokeWidth, setImageDrawStrokeWidth] = React.useState(3);
+  const [openImageDrawPopover, setOpenImageDrawPopover] = React.useState(null); // 'color' | 'width' | null
+  const imageDrawPopoverRef = React.useRef(null);
+  const [freeImageAnnotations, setFreeImageAnnotations] = React.useState([]);
+  const freeAnnotationHistoryRef = React.useRef({ past: [], future: [] });
+  const [, setFreeHistoryTick] = React.useState(0);
+  const [imageLightboxRequest, setImageLightboxRequest] = React.useState(null); // { index, key }
   const [isSavingPassage, setIsSavingPassage] = React.useState(false);
+  const [restoredDraftAt, setRestoredDraftAt] = React.useState(null);
+  const [draftSavedAt, setDraftSavedAt] = React.useState(null);
   const isInEditPassageMode = isEditingPassage || isCreatingPassage;
   const passageEditorRef = React.useRef(null);
+  const restoredListIdRef = React.useRef(null);
+
+  const normalizePassageHtml = (html) => (isEmptyPassageContent(html) ? '' : String(html || '').trim());
+
+  const hasUnsavedPassageChanges = () => {
+    if (!isInEditPassageMode) return false;
+    const normExam = normalizeExamCategory(editingPassageExamCategory);
+    const normTopics = normalizeTopics(editingPassageTopics);
+    if (isCreatingPassage) {
+      return (
+        editingPassageTitle.trim().length > 0 ||
+        !isEmptyPassageContent(editingPassageContent) ||
+        editingPassageImages.length > 0 ||
+        normExam.length > 0 ||
+        normTopics.length > 0
+      );
+    }
+    const current = passageList[activePassageIndex] || passageList[0];
+    if (!current) {
+      return (
+        editingPassageTitle.trim().length > 0 ||
+        !isEmptyPassageContent(editingPassageContent) ||
+        editingPassageImages.length > 0 ||
+        normExam.length > 0 ||
+        normTopics.length > 0
+      );
+    }
+    const origTitle = (current.title || `Bài đọc ${activePassageIndex + 1}`).trim();
+    const origImgOnly = isImageOnlyPassage(current.content || '');
+    const origMode = origImgOnly ? 'image' : 'text';
+    const origText = origImgOnly ? '' : normalizePassageHtml(current.content || '');
+    const origImages = extractPassageImages(current.content || '');
+    const origExam = normalizeExamCategory(current.examCategory || '');
+    const origTopics = normalizeTopics(current.topics);
+
+    if (editingPassageTitle.trim() !== origTitle) return true;
+    if (editingPassageMode !== origMode) return true;
+    if (normExam !== origExam) return true;
+    if (JSON.stringify(normTopics) !== JSON.stringify(origTopics)) return true;
+    if (editingPassageMode === 'text') {
+      return normalizePassageHtml(editingPassageContent) !== origText;
+    }
+    return JSON.stringify(editingPassageImages) !== JSON.stringify(origImages);
+  };
+
+  const buildCurrentPassageDraftPayload = () => {
+    const current = !isCreatingPassage ? (passageList[activePassageIndex] || passageList[0]) : null;
+    return {
+      isCreating: isCreatingPassage,
+      passageId: current?.id || null,
+      passageIndex: activePassageIndex,
+      title: editingPassageTitle,
+      content: editingPassageContent,
+      wordCount: editingPassageWordCount,
+      mode: editingPassageMode,
+      images: editingPassageImages,
+      examCategory: editingPassageExamCategory,
+      topics: editingPassageTopics,
+    };
+  };
+
+  // Tự động khôi phục bản nháp bài đọc từ localStorage khi tải lại trang (F5) hoặc mất mạng
+  React.useEffect(() => {
+    const listId = readingList?.id;
+    if (!listId || restoredListIdRef.current === listId) return;
+    restoredListIdRef.current = listId;
+
+    const draft = loadPassageDraft(listId);
+    if (!draft) return;
+
+    const hasDraftBody =
+      (draft.title && draft.title.trim().length > 0) ||
+      !isEmptyPassageContent(draft.content) ||
+      (Array.isArray(draft.images) && draft.images.length > 0) ||
+      (draft.examCategory && draft.examCategory.trim().length > 0) ||
+      (Array.isArray(draft.topics) && draft.topics.length > 0);
+    if (!hasDraftBody) {
+      clearPassageDraft(listId);
+      return;
+    }
+
+    if (draft.isCreating) {
+      setIsCreatingPassage(true);
+      setActivePassageIndex(passageList.length);
+    } else {
+      let targetIdx = Number.isInteger(draft.passageIndex) ? draft.passageIndex : 0;
+      if (draft.passageId) {
+        const foundIdx = passageList.findIndex((p) => p?.id === draft.passageId);
+        if (foundIdx >= 0) targetIdx = foundIdx;
+      }
+      targetIdx = Math.min(Math.max(0, targetIdx), Math.max(0, passageList.length - 1));
+      setIsCreatingPassage(false);
+      setActivePassageIndex(targetIdx);
+    }
+
+    setShowPassage(true);
+    setEditingPassageTitle(draft.title || '');
+    setEditingPassageContent(draft.content || '');
+    setEditingPassageWordCount(draft.wordCount || 0);
+    setEditingPassageMode(draft.mode === 'image' ? 'image' : 'text');
+    setEditingPassageImages(Array.isArray(draft.images) ? draft.images : []);
+    setEditingPassageExamCategory(draft.examCategory || '');
+    setEditingPassageTopics(Array.isArray(draft.topics) ? draft.topics : []);
+    setIsUploadingPassageImage(false);
+    setIsEditingPassage(true);
+    setRestoredDraftAt(draft.savedAt || Date.now());
+    setDraftSavedAt(draft.savedAt || Date.now());
+  }, [readingList?.id, passageList]);
+
+  // Tự động lưu bản nháp vào localStorage khi đang soạn/chỉnh sửa bài đọc (debounce + flush khi F5/rời trang)
+  React.useEffect(() => {
+    const listId = readingList?.id;
+    if (!isInEditPassageMode || !listId) return;
+
+    const flushDraft = () => {
+      if (hasUnsavedPassageChanges()) {
+        if (savePassageDraft(listId, buildCurrentPassageDraftPayload())) {
+          setDraftSavedAt(Date.now());
+        }
+      } else {
+        clearPassageDraft(listId);
+        setDraftSavedAt(null);
+      }
+    };
+
+    const timer = setTimeout(flushDraft, 300);
+    const handleBeforeUnload = () => flushDraft();
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') flushDraft();
+    };
+
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [
+    isInEditPassageMode,
+    isCreatingPassage,
+    activePassageIndex,
+    editingPassageTitle,
+    editingPassageContent,
+    editingPassageWordCount,
+    editingPassageMode,
+    editingPassageImages,
+    editingPassageExamCategory,
+    editingPassageTopics,
+    readingList?.id,
+    passageList,
+  ]);
+
+  const currentPassageKey = React.useMemo(() => {
+    const p = passageList[activePassageIndex] || passageList[0];
+    if (!readingList?.id || !p) return null;
+    return p.id ? String(p.id) : `${readingList.id}_${activePassageIndex}`;
+  }, [readingList?.id, passageList, activePassageIndex]);
+
+  React.useEffect(() => {
+    setFreeImageAnnotations(loadImageFreeAnnotations(currentPassageKey));
+    freeAnnotationHistoryRef.current = { past: [], future: [] };
+    setFreeHistoryTick((t) => t + 1);
+    setOpenImageDrawPopover(null);
+  }, [currentPassageKey]);
+
+  React.useEffect(() => {
+    if (!openImageDrawPopover) return undefined;
+    const handleOutside = (e) => {
+      if (imageDrawPopoverRef.current && !imageDrawPopoverRef.current.contains(e.target)) {
+        setOpenImageDrawPopover(null);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, [openImageDrawPopover]);
+
+  const pushFreeAnnotationHistory = React.useCallback((snapshot) => {
+    const hist = freeAnnotationHistoryRef.current;
+    hist.past.push(JSON.parse(JSON.stringify(snapshot || [])));
+    if (hist.past.length > 50) hist.past.shift();
+    hist.future = [];
+    setFreeHistoryTick((t) => t + 1);
+  }, []);
+
+  const handleAddFreeAnnotation = React.useCallback(
+    (shape) => {
+      if (!currentPassageKey || !shape) return;
+      setFreeImageAnnotations((prev) => {
+        pushFreeAnnotationHistory(prev);
+        const next = [
+          ...prev,
+          {
+            ...shape,
+            id: `note-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+          },
+        ];
+        saveImageFreeAnnotations(currentPassageKey, next);
+        return next;
+      });
+    },
+    [currentPassageKey, pushFreeAnnotationHistory]
+  );
+
+  const handleRemoveFreeAnnotation = React.useCallback(
+    (shapeId) => {
+      if (!currentPassageKey || !shapeId) return;
+      setFreeImageAnnotations((prev) => {
+        if (!prev.some((item) => item.id === shapeId)) return prev;
+        pushFreeAnnotationHistory(prev);
+        const next = prev.filter((item) => item.id !== shapeId);
+        saveImageFreeAnnotations(currentPassageKey, next);
+        return next;
+      });
+    },
+    [currentPassageKey, pushFreeAnnotationHistory]
+  );
+
+  const handleReplaceFreeAnnotations = React.useCallback(
+    (nextList, { skipHistory = false } = {}) => {
+      if (!currentPassageKey) return;
+      setFreeImageAnnotations((prev) => {
+        if (!skipHistory) pushFreeAnnotationHistory(prev);
+        const safeNext = Array.isArray(nextList) ? nextList : [];
+        saveImageFreeAnnotations(currentPassageKey, safeNext);
+        return safeNext;
+      });
+    },
+    [currentPassageKey, pushFreeAnnotationHistory]
+  );
+
+  const handleUndoFreeAnnotation = React.useCallback(() => {
+    if (!currentPassageKey) return;
+    const hist = freeAnnotationHistoryRef.current;
+    if (!hist.past.length) return;
+    setFreeImageAnnotations((prev) => {
+      hist.future.push(JSON.parse(JSON.stringify(prev)));
+      const restored = hist.past.pop() || [];
+      saveImageFreeAnnotations(currentPassageKey, restored);
+      setFreeHistoryTick((t) => t + 1);
+      return restored;
+    });
+  }, [currentPassageKey]);
+
+  const handleRedoFreeAnnotation = React.useCallback(() => {
+    if (!currentPassageKey) return;
+    const hist = freeAnnotationHistoryRef.current;
+    if (!hist.future.length) return;
+    setFreeImageAnnotations((prev) => {
+      hist.past.push(JSON.parse(JSON.stringify(prev)));
+      const restored = hist.future.pop() || [];
+      saveImageFreeAnnotations(currentPassageKey, restored);
+      setFreeHistoryTick((t) => t + 1);
+      return restored;
+    });
+  }, [currentPassageKey]);
 
   const handleAddNewPassageInline = () => {
     setShowPassage(true);
@@ -429,7 +860,62 @@ export default function ReadingListView({
     setEditingPassageTitle('');
     setEditingPassageContent('');
     setEditingPassageWordCount(0);
+    setEditingPassageMode('text');
+    setEditingPassageImages([]);
+    setEditingPassageExamCategory('');
+    setEditingPassageTopics([]);
+    setIsUploadingPassageImage(false);
     setActivePassageIndex(passageList.length);
+  };
+
+  const handleStartEditPassageWithMode = (mode = 'text') => {
+    const current = passageList[activePassageIndex] || passageList[0];
+    if (current) {
+      const imgs = extractPassageImages(current.content || '');
+      const imgOnly = isImageOnlyPassage(current.content || '');
+      setEditingPassageTitle(current.title || `Bài đọc ${activePassageIndex + 1}`);
+      setEditingPassageContent(imgOnly ? '' : (current.content || ''));
+      setEditingPassageWordCount(imgOnly ? 0 : (current.wordCount || 0));
+      setEditingPassageImages(imgs);
+      setEditingPassageExamCategory(current.examCategory || '');
+      setEditingPassageTopics(Array.isArray(current.topics) ? current.topics : []);
+    }
+    setEditingPassageMode(mode);
+    setIsUploadingPassageImage(false);
+    setIsCreatingPassage(false);
+    setIsEditingPassage(true);
+  };
+
+  const handleSwitchPassageMode = (nextMode) => {
+    if (nextMode === editingPassageMode) return;
+    const hasCurrentText = !isEmptyPassageContent(editingPassageContent);
+    const hasCurrentImages = editingPassageImages.length > 0;
+    const hasExistingDataInCurrentMode =
+      (editingPassageMode === 'text' && hasCurrentText) ||
+      (editingPassageMode === 'image' && hasCurrentImages);
+
+    if (!hasExistingDataInCurrentMode) {
+      setEditingPassageMode(nextMode);
+      return;
+    }
+
+    const msg =
+      editingPassageMode === 'text'
+        ? 'Bài đọc hiện đang có nội dung văn bản. Nếu chuyển sang dạng Hình ảnh và lưu, nội dung văn bản cũ sẽ bị thay thế. Bạn có muốn chuyển không?'
+        : `Bài đọc hiện đang có ${editingPassageImages.length} hình ảnh. Nếu chuyển sang dạng Văn bản và lưu, các hình ảnh cũ sẽ bị thay thế. Bạn có muốn chuyển không?`;
+
+    if (showNotification) {
+      showNotification({
+        title: 'Chuyển đổi định dạng bài đọc?',
+        message: msg,
+        type: 'warning',
+        confirmText: 'Vẫn chuyển',
+        cancelText: 'Giữ nguyên',
+        onConfirm: () => setEditingPassageMode(nextMode),
+      });
+    } else if (window.confirm(msg)) {
+      setEditingPassageMode(nextMode);
+    }
   };
 
   const handleToggleEditPassage = () => {
@@ -438,32 +924,80 @@ export default function ReadingListView({
     } else {
       const current = passageList[activePassageIndex] || passageList[0];
       if (current) {
+        const imgs = extractPassageImages(current.content || '');
+        const imgOnly = isImageOnlyPassage(current.content || '');
         setEditingPassageTitle(current.title || `Bài đọc ${activePassageIndex + 1}`);
-        setEditingPassageContent(current.content || '');
-        setEditingPassageWordCount(current.wordCount || 0);
+        setEditingPassageContent(imgOnly ? '' : (current.content || ''));
+        setEditingPassageWordCount(imgOnly ? 0 : (current.wordCount || 0));
+        setEditingPassageMode(imgOnly ? 'image' : 'text');
+        setEditingPassageImages(imgs);
+        setEditingPassageExamCategory(current.examCategory || '');
+        setEditingPassageTopics(Array.isArray(current.topics) ? current.topics : []);
+        setIsUploadingPassageImage(false);
       }
       setIsCreatingPassage(false);
       setIsEditingPassage(true);
     }
   };
 
-  const handleCancelEditPassage = () => {
+  const performCancelEditPassage = () => {
+    clearPassageDraft(readingList?.id);
+    setRestoredDraftAt(null);
+    setDraftSavedAt(null);
     setIsEditingPassage(false);
     setIsCreatingPassage(false);
+    setEditingPassageMode('text');
+    setEditingPassageImages([]);
+    setEditingPassageExamCategory('');
+    setEditingPassageTopics([]);
+    setIsUploadingPassageImage(false);
     setActivePassageIndex((prev) => Math.min(prev, Math.max(0, passageList.length - 1)));
   };
 
+  const handleCancelEditPassage = () => {
+    if (!hasUnsavedPassageChanges()) {
+      performCancelEditPassage();
+      return;
+    }
+
+    const msg =
+      'Nội dung bài đọc bạn đang soạn thảo chưa được lưu. Nếu hủy bỏ, các thay đổi chưa lưu sẽ bị mất.';
+    if (showNotification) {
+      showNotification({
+        title: 'Các thay đổi chưa được lưu',
+        message: msg,
+        type: 'warning',
+        confirmText: 'Hủy thay đổi',
+        cancelText: 'Tiếp tục soạn',
+        onConfirm: performCancelEditPassage,
+      });
+    } else if (window.confirm(msg)) {
+      performCancelEditPassage();
+    }
+  };
+
   const handleSaveInlinePassage = async () => {
-    if (isSavingPassage) return;
+    if (isSavingPassage || isUploadingPassageImage) return;
     setIsSavingPassage(true);
     try {
+      const finalContent =
+        editingPassageMode === 'image'
+          ? buildImagePassageHtml(editingPassageImages)
+          : editingPassageContent;
+      const finalWordCount = editingPassageMode === 'image' ? 0 : editingPassageWordCount;
+
+      const finalExamCategory = normalizeExamCategory(editingPassageExamCategory);
+      const finalTopics = normalizeTopics(editingPassageTopics);
+
       let updatedPassages;
       if (isCreatingPassage) {
         const newPassage = {
           id: null,
           title: editingPassageTitle.trim() || `Bài đọc ${passageList.length + 1}`,
-          content: editingPassageContent,
-          wordCount: editingPassageWordCount,
+          content: finalContent,
+          wordCount: finalWordCount,
+          examCategory: finalExamCategory,
+          topics: finalTopics,
         };
         updatedPassages = [...passageList, newPassage];
       } else {
@@ -472,8 +1006,10 @@ export default function ReadingListView({
             return {
               ...p,
               title: editingPassageTitle.trim() || `Bài đọc ${idx + 1}`,
-              content: editingPassageContent,
-              wordCount: editingPassageWordCount,
+              content: finalContent,
+              wordCount: finalWordCount,
+              examCategory: finalExamCategory,
+              topics: finalTopics,
             };
           }
           return p;
@@ -493,19 +1029,38 @@ export default function ReadingListView({
           content: p.content,
           wordCount: p.wordCount,
           sortOrder: idx,
+          examCategory: p.examCategory || '',
+          topics: Array.isArray(p.topics) ? p.topics : [],
         })),
         passage: updatedPassages[0]?.content || null,
       };
 
       if (onUpdateReadingList && readingList?.id) {
-        await onUpdateReadingList(readingList.id, payload);
+        await onUpdateReadingList(readingList.id, payload, { throwOnError: true });
       }
+      clearPassageDraft(readingList?.id);
+      setRestoredDraftAt(null);
+      setDraftSavedAt(null);
       const newIndex = isCreatingPassage ? passageList.length : activePassageIndex;
       setIsEditingPassage(false);
       setIsCreatingPassage(false);
       setActivePassageIndex(newIndex);
     } catch (err) {
       console.error('Lỗi khi lưu bài đọc:', err);
+      if (readingList?.id) {
+        savePassageDraft(readingList.id, buildCurrentPassageDraftPayload());
+        setDraftSavedAt(Date.now());
+      }
+      if (showNotification) {
+        showNotification({
+          title: 'Không thể lưu lên máy chủ',
+          message:
+            'Có thể kết nối mạng đang bị gián đoạn. Bản nháp bài đọc của bạn đã được lưu tự động trên trình duyệt nên sẽ không bị mất khi tải lại trang.',
+          type: 'danger',
+          isAlertOnly: true,
+          confirmText: 'Đã hiểu',
+        });
+      }
     } finally {
       setIsSavingPassage(false);
     }
@@ -527,7 +1082,22 @@ export default function ReadingListView({
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isInEditPassageMode, isCreatingPassage, editingPassageTitle, editingPassageContent, editingPassageWordCount, passageList, activePassageIndex, readingList]);
+  }, [
+    isInEditPassageMode,
+    isCreatingPassage,
+    editingPassageTitle,
+    editingPassageContent,
+    editingPassageWordCount,
+    editingPassageMode,
+    editingPassageImages,
+    editingPassageExamCategory,
+    editingPassageTopics,
+    isSavingPassage,
+    isUploadingPassageImage,
+    passageList,
+    activePassageIndex,
+    readingList,
+  ]);
 
   const [isEditing, setIsEditing] = React.useState(false);
   const [editCode, setEditCode] = React.useState(readingList?.code || readingList?.shortTitle || '');
@@ -535,18 +1105,46 @@ export default function ReadingListView({
   const [editSource, setEditSource] = React.useState(readingList?.sourceReference || '');
   const [editNote, setEditNote] = React.useState(readingList?.note || '');
 
-  // Reset and sync state when readingList changes
+  // Reset and sync state when readingList changes (không reset ở lần mount đầu để giữ tab/fullscreen khi F5)
+  const prevReadingListIdRef = React.useRef(readingList?.id);
   React.useEffect(() => {
+    if (prevReadingListIdRef.current === readingList?.id) return;
+    prevReadingListIdRef.current = readingList?.id;
     setIsEditing(false);
     setIsEditingPassage(false);
     setIsCreatingPassage(false);
-    setActivePassageIndex(0);
+    setIsPassageFullscreen(readSavedFullscreen(readingList?.id));
+    setActivePassageIndex(resolvePassageIndex(passageList, initialPassageId));
     setShowPassage(true);
     setEditCode(readingList?.code || readingList?.shortTitle || '');
     setEditTitle(readingList?.title || '');
     setEditSource(readingList?.sourceReference || '');
     setEditNote(readingList?.note || '');
   }, [readingList?.id]);
+
+  // Đồng bộ bài đọc đang chọn lên URL (giữ nguyên tab khi F5)
+  React.useEffect(() => {
+    if (isCreatingPassage || !onActivePassageChange) return;
+    const currentPassage = passageList[activePassageIndex];
+    if (!currentPassage) return;
+    const currentKey = currentPassage.id ? String(currentPassage.id) : String(activePassageIndex);
+    onActivePassageChange(currentKey);
+  }, [activePassageIndex, passageList, isCreatingPassage, onActivePassageChange]);
+
+  // Lưu trạng thái toàn màn hình theo danh sách để giữ lại khi F5
+  React.useEffect(() => {
+    try {
+      const key = getFullscreenStorageKey(readingList?.id);
+      if (!key) return;
+      if (isPassageFullscreen) {
+        sessionStorage.setItem(key, '1');
+      } else {
+        sessionStorage.removeItem(key);
+      }
+    } catch {
+      // sessionStorage có thể bị chặn; bỏ qua
+    }
+  }, [isPassageFullscreen, readingList?.id]);
 
   React.useEffect(() => {
     if (!isCreatingPassage) {
@@ -787,36 +1385,536 @@ export default function ReadingListView({
   // Từ vựng đang được rê chuột hoặc focus ở danh sách bên dưới
   const [hoveredVocabWord, setHoveredVocabWord] = React.useState('');
 
-  // Cuộn mượt đến thẻ từ vựng bên dưới khi click vào từ highlight trong bài đọc
+  // Mở ngay thẻ chi tiết từ vựng (VocabDetailModal) khi click vào từ highlight đỏ trong bài đọc
   const handleScrollToVocab = React.useCallback((word) => {
     if (!word) return;
     const cleanWord = word.trim().toLowerCase();
-    let targetCard = document.querySelector(`[data-vocab-word="${cleanWord}"]`);
-    if (!targetCard) {
-      // Thử tìm thẻ từ theo các biến thể hình thái học (bỏ đuôi ed, ing, s, es hoặc thêm)
-      const variants = [
-        cleanWord.replace(/ed$/, ''),
-        cleanWord.replace(/ing$/, ''),
-        cleanWord.replace(/es$/, ''),
-        cleanWord.replace(/s$/, ''),
-        cleanWord + 'ed',
-        cleanWord + 'ing',
-        cleanWord + 's',
-      ];
+    const variants = [
+      cleanWord,
+      cleanWord.replace(/ed$/, ''),
+      cleanWord.replace(/ing$/, ''),
+      cleanWord.replace(/es$/, ''),
+      cleanWord.replace(/s$/, ''),
+      cleanWord + 'ed',
+      cleanWord + 'ing',
+      cleanWord + 's',
+    ].filter(Boolean);
+
+    if (onSelectRelatedWord) {
+      const matchedVocab =
+        allReadingListWords.find((v) => (v.word || '').trim().toLowerCase() === cleanWord) ||
+        allReadingListWords.find((v) => variants.includes((v.word || '').trim().toLowerCase()));
+      if (matchedVocab?.word) {
+        onSelectRelatedWord(matchedVocab.word);
+        return;
+      }
+      onSelectRelatedWord(word.trim());
+      return;
+    }
+
+    const scrollToTarget = () => {
+      let targetCard = null;
       for (const v of variants) {
-        if (!v || v === cleanWord) continue;
         targetCard = document.querySelector(`[data-vocab-word="${v}"]`);
         if (targetCard) break;
       }
+      if (targetCard) {
+        targetCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        targetCard.classList.add('ring-4', 'ring-crimson-primary/40');
+        setTimeout(() => {
+          targetCard.classList.remove('ring-4', 'ring-crimson-primary/40');
+        }, 2000);
+      }
+    };
+
+    if (isPassageFullscreen) {
+      setIsPassageFullscreen(false);
+      setTimeout(scrollToTarget, 60);
+    } else {
+      scrollToTarget();
     }
-    if (targetCard) {
-      targetCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      targetCard.classList.add('ring-4', 'ring-crimson-primary/40');
-      setTimeout(() => {
-        targetCard.classList.remove('ring-4', 'ring-crimson-primary/40');
-      }, 2000);
+  }, [isPassageFullscreen, onSelectRelatedWord, allReadingListWords]);
+
+  // ==================== [READING] Câu hỏi đọc hiểu (zdocument/reading.md mục 7) ====================
+  const isWideLayout = useMediaQuery('(min-width: 1280px)');
+  const [questionsPanelOpen, setQuestionsPanelOpen] = React.useState(() => {
+    try {
+      return localStorage.getItem(QUESTIONS_PANEL_KEY) !== 'false';
+    } catch {
+      return true;
+    }
+  });
+  const setPanelOpen = React.useCallback((open) => {
+    setQuestionsPanelOpen(open);
+    try {
+      localStorage.setItem(QUESTIONS_PANEL_KEY, open ? 'true' : 'false');
+    } catch {
+      /* bỏ qua */
     }
   }, []);
+  // Bài chưa có câu hỏi: bấm "Thêm câu hỏi" thì mở cột ở chế độ soạn cho đúng bài đó
+  const [addingQuestionsFor, setAddingQuestionsFor] = React.useState(null);
+  // Màn hình < 1280px: tab con "Bài đọc | Câu hỏi"
+  const [passageSubTab, setPassageSubTab] = React.useState('passage');
+  const [isEditingQuestions, setIsEditingQuestions] = React.useState(false);
+  const [sharePassage, setSharePassage] = React.useState(null);
+  const [armedEvidence, setArmedEvidence] = React.useState(null); // { questionId, label }
+  const [focusedEvidence, setFocusedEvidence] = React.useState(null); // { questionId, label, pulseKey }
+
+  // Phím tắt Ctrl+Z / Shift+Ctrl+Z cho chế độ vẽ bình thường trên bài đọc ảnh
+  React.useEffect(() => {
+    if (!isImageNormalDrawActive || isInEditPassageMode || armedEvidence?.questionId || focusedEvidence?.questionId) {
+      return undefined;
+    }
+    const onKey = (e) => {
+      const mod = e.ctrlKey || e.metaKey;
+      if (!mod || e.altKey) return;
+      const key = e.key.toLowerCase();
+      if (key === 'z' && !e.shiftKey) {
+        e.preventDefault();
+        handleUndoFreeAnnotation();
+      } else if ((key === 'z' && e.shiftKey) || key === 'y') {
+        e.preventDefault();
+        handleRedoFreeAnnotation();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [
+    isImageNormalDrawActive,
+    isInEditPassageMode,
+    armedEvidence?.questionId,
+    focusedEvidence?.questionId,
+    handleUndoFreeAnnotation,
+    handleRedoFreeAnnotation,
+  ]);
+
+  // Khóa cuộn nền và hỗ trợ nhấn ESC để thoát chế độ toàn màn hình bài đọc
+  React.useEffect(() => {
+    if (!isPassageFullscreen) return undefined;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    const handleEsc = (e) => {
+      if (e.key !== 'Escape') return;
+      if (isInEditPassageMode || isEditingQuestions || armedEvidence || focusedEvidence) return;
+      if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
+      e.preventDefault();
+      setIsPassageFullscreen(false);
+    };
+
+    window.addEventListener('keydown', handleEsc);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', handleEsc);
+    };
+  }, [isPassageFullscreen, isInEditPassageMode, isEditingQuestions, armedEvidence, focusedEvidence]);
+
+  // Mở đúng tab bài đọc khi được yêu cầu (nhận bài bằng mã / điều hướng URL)
+  // (điều chỉnh state ngay khi render thay vì trong effect — tránh render nối tiếp)
+  const [appliedInitialPassageId, setAppliedInitialPassageId] = React.useState(initialPassageId || null);
+  if (initialPassageId && appliedInitialPassageId !== initialPassageId) {
+    const idx = resolvePassageIndex(passageList, initialPassageId);
+    const matched = passageList[idx];
+    const matchesTarget =
+      matched &&
+      (String(matched.id) === String(initialPassageId) || String(idx) === String(initialPassageId));
+    if (matchesTarget) {
+      setAppliedInitialPassageId(initialPassageId);
+      if (idx !== activePassageIndex) {
+        setActivePassageIndex(idx);
+      }
+    }
+  }
+
+  // Đổi tab bài đọc: về tab con "Bài đọc", bỏ trạng thái thêm câu hỏi của bài cũ
+  const [questionsForIndex, setQuestionsForIndex] = React.useState(activePassageIndex);
+  if (questionsForIndex !== activePassageIndex) {
+    setQuestionsForIndex(activePassageIndex);
+    setPassageSubTab('passage');
+    setAddingQuestionsFor(null);
+    setIsEditingQuestions(false);
+  }
+
+  // [READING] Highlight dẫn chứng câu hỏi (nền đỏ #E31E24 - chữ trắng) theo từng bài đọc
+  const activeSavedPassage = isCreatingPassage ? null : (passageList[activePassageIndex] || passageList[0] || null);
+  const activeSavedPassageId = activeSavedPassage?.id || null;
+  const [evidenceByQuestion, setEvidenceByQuestion] = React.useState(() => loadEvidence(activeSavedPassageId));
+
+  const prevEvidencePassageRef = React.useRef(activeSavedPassageId);
+  // Lịch sử Undo / Redo cho dẫn chứng theo từng câu hỏi (tối đa 40 bước / câu)
+  const evidenceHistoryRef = React.useRef({}); // { [qid]: { past: Array<Span[]>, future: Array<Span[]> } }
+  const [, setEvidenceHistoryVersion] = React.useState(0);
+
+  const pushEvidencePast = React.useCallback((questionId, snapshotSpans) => {
+    if (!questionId) return;
+    const entry = evidenceHistoryRef.current[questionId] || { past: [], future: [] };
+    const cloned = JSON.parse(JSON.stringify(snapshotSpans || []));
+    const nextPast = [...entry.past, cloned].slice(-40);
+    evidenceHistoryRef.current[questionId] = { past: nextPast, future: [] };
+    setEvidenceHistoryVersion((v) => v + 1);
+  }, []);
+
+  React.useEffect(() => {
+    if (prevEvidencePassageRef.current === activeSavedPassageId) return;
+    prevEvidencePassageRef.current = activeSavedPassageId;
+    setEvidenceByQuestion(loadEvidence(activeSavedPassageId));
+    evidenceHistoryRef.current = {};
+    setEvidenceHistoryVersion((v) => v + 1);
+    setArmedEvidence(null);
+    setFocusedEvidence(null);
+  }, [activeSavedPassageId]);
+
+  React.useEffect(() => {
+    saveEvidence(activeSavedPassageId, evidenceByQuestion);
+  }, [activeSavedPassageId, evidenceByQuestion]);
+
+  React.useEffect(() => {
+    if (isInEditPassageMode || isEditingQuestions) {
+      setArmedEvidence(null);
+      setFocusedEvidence(null);
+    }
+  }, [isInEditPassageMode, isEditingQuestions]);
+
+  React.useEffect(() => {
+    if (!armedEvidence && !focusedEvidence) return undefined;
+    const onKey = (e) => {
+      if (e.key === 'Escape') {
+        setArmedEvidence(null);
+        setFocusedEvidence(null);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [armedEvidence, focusedEvidence]);
+
+  const activeQuestionLabels = React.useMemo(() => {
+    if (!activeSavedPassage) return {};
+    const { byQuestion } = computeNumbering(activeSavedPassage);
+    const map = {};
+    for (const [qid, range] of Object.entries(byQuestion)) {
+      map[qid] = numberLabel(range);
+    }
+    return map;
+  }, [activeSavedPassage]);
+
+  const handleAddEvidenceHighlight = React.useCallback((questionId, span) => {
+    if (!questionId || !span) return;
+    setEvidenceByQuestion((prev) => {
+      const existing = prev[questionId] || [];
+      const dup =
+        typeof span.from === 'number' &&
+        typeof span.to === 'number' &&
+        existing.some((s) => s.from === span.from && s.to === span.to);
+      if (dup) return prev;
+      pushEvidencePast(questionId, existing);
+      const nextSpan = {
+        id: `ev-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
+        ...span,
+      };
+      return { ...prev, [questionId]: [...existing, nextSpan] };
+    });
+  }, [pushEvidencePast]);
+
+  React.useEffect(() => {
+    if (focusedEvidence?.questionId && !(evidenceByQuestion[focusedEvidence.questionId]?.length > 0)) {
+      // Nếu người dùng dùng gôm hoặc nhấn đúp xóa hết dẫn chứng cuối cùng -> giữ nguyên chế độ chọn để tiếp tục vẽ/tô lại ngay
+      setArmedEvidence({ questionId: focusedEvidence.questionId, label: focusedEvidence.label });
+      setFocusedEvidence(null);
+    }
+  }, [evidenceByQuestion, focusedEvidence]);
+
+  const handleRemoveEvidenceHighlight = React.useCallback((questionId, spanId) => {
+    if (!questionId) return;
+    setEvidenceByQuestion((prev) => {
+      const currentSpans = prev[questionId] || [];
+      if (currentSpans.length === 0) return prev;
+      pushEvidencePast(questionId, currentSpans);
+      const nextSpans = spanId ? currentSpans.filter((s) => s.id !== spanId) : [];
+      if (nextSpans.length === 0) {
+        const { [questionId]: _removed, ...rest } = prev;
+        return rest;
+      }
+      return { ...prev, [questionId]: nextSpans };
+    });
+  }, [pushEvidencePast]);
+
+  // Cập nhật trực tiếp danh sách dẫn chứng của 1 câu hỏi (dùng cho cục gôm tẩy một phần nét vẽ trên ảnh)
+  const handleReplaceEvidenceHighlights = React.useCallback((questionId, nextSpans, options = {}) => {
+    if (!questionId) return;
+    setEvidenceByQuestion((prev) => {
+      if (!options?.skipHistory) {
+        pushEvidencePast(questionId, prev[questionId] || []);
+      }
+      if (!Array.isArray(nextSpans) || nextSpans.length === 0) {
+        const { [questionId]: _removed, ...rest } = prev;
+        return rest;
+      }
+      return { ...prev, [questionId]: nextSpans };
+    });
+  }, [pushEvidencePast]);
+
+  const handleUndoEvidence = React.useCallback((questionId) => {
+    if (!questionId) return;
+    const entry = evidenceHistoryRef.current[questionId];
+    if (!entry || entry.past.length === 0) return;
+    const previousSpans = entry.past[entry.past.length - 1];
+    const remainingPast = entry.past.slice(0, -1);
+    setEvidenceByQuestion((prev) => {
+      const currentSpans = JSON.parse(JSON.stringify(prev[questionId] || []));
+      evidenceHistoryRef.current[questionId] = {
+        past: remainingPast,
+        future: [currentSpans, ...entry.future].slice(0, 40),
+      };
+      setEvidenceHistoryVersion((v) => v + 1);
+      if (!previousSpans || previousSpans.length === 0) {
+        const { [questionId]: _removed, ...rest } = prev;
+        return rest;
+      }
+      return { ...prev, [questionId]: previousSpans };
+    });
+  }, []);
+
+  const handleRedoEvidence = React.useCallback((questionId) => {
+    if (!questionId) return;
+    const entry = evidenceHistoryRef.current[questionId];
+    if (!entry || entry.future.length === 0) return;
+    const nextSpans = entry.future[0];
+    const remainingFuture = entry.future.slice(1);
+    setEvidenceByQuestion((prev) => {
+      const currentSpans = JSON.parse(JSON.stringify(prev[questionId] || []));
+      evidenceHistoryRef.current[questionId] = {
+        past: [...entry.past, currentSpans].slice(-40),
+        future: remainingFuture,
+      };
+      setEvidenceHistoryVersion((v) => v + 1);
+      if (!nextSpans || nextSpans.length === 0) {
+        const { [questionId]: _removed, ...rest } = prev;
+        return rest;
+      }
+      return { ...prev, [questionId]: nextSpans };
+    });
+  }, []);
+
+  // Phím tắt Ctrl+Z / ⌘Z (Hoàn tác) và Shift+Ctrl+Z / ⇧⌘Z / Ctrl+Y (Làm lại) khi đang ở chế độ dẫn chứng
+  React.useEffect(() => {
+    const activeQid = armedEvidence?.questionId || focusedEvidence?.questionId || null;
+    if (!activeQid || isInEditPassageMode || isEditingQuestions) return undefined;
+
+    const onKeyDown = (e) => {
+      const target = e.target;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      const key = (e.key || '').toLowerCase();
+      if (key === 'z' && !e.shiftKey) {
+        const entry = evidenceHistoryRef.current[activeQid];
+        if (entry?.past?.length > 0) {
+          e.preventDefault();
+          handleUndoEvidence(activeQid);
+        }
+      } else if ((key === 'z' && e.shiftKey) || (key === 'y' && !e.shiftKey)) {
+        const entry = evidenceHistoryRef.current[activeQid];
+        if (entry?.future?.length > 0) {
+          e.preventDefault();
+          handleRedoEvidence(activeQid);
+        }
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [armedEvidence, focusedEvidence, isInEditPassageMode, isEditingQuestions, handleUndoEvidence, handleRedoEvidence]);
+
+  const handleToggleEvidenceMode = React.useCallback(
+    (questionId, label) => {
+      setFocusedEvidence(null);
+      setArmedEvidence((prev) => {
+        if (prev?.questionId === questionId) return null;
+        return { questionId, label };
+      });
+      if (!isWideLayout) {
+        setPassageSubTab('passage');
+      }
+    },
+    [isWideLayout]
+  );
+
+  const handleReviewEvidence = React.useCallback(
+    (questionId, label) => {
+      setArmedEvidence(null);
+      setFocusedEvidence((prev) => {
+        if (prev?.questionId === questionId) {
+          return null;
+        }
+        return { questionId, label, pulseKey: Date.now() };
+      });
+      if (!isWideLayout) {
+        setPassageSubTab((prevTab) =>
+          focusedEvidence?.questionId === questionId ? prevTab : 'passage'
+        );
+      }
+    },
+    [isWideLayout, focusedEvidence?.questionId]
+  );
+
+  const handleClearEvidence = React.useCallback(
+    (questionId) => {
+      if (!questionId) return;
+      const doClear = () => {
+        handleRemoveEvidenceHighlight(questionId, null);
+        setArmedEvidence((prev) => (prev?.questionId === questionId ? null : prev));
+        setFocusedEvidence((prev) => (prev?.questionId === questionId ? null : prev));
+      };
+      const label = activeQuestionLabels[questionId];
+      if (showNotification) {
+        showNotification({
+          title: 'Xóa dẫn chứng',
+          message: label
+            ? `Bạn có chắc muốn xóa toàn bộ đoạn dẫn chứng của Câu ${label} không?`
+            : 'Bạn có chắc muốn xóa toàn bộ đoạn dẫn chứng của câu hỏi này không?',
+          type: 'danger',
+          confirmText: 'Xóa dẫn chứng',
+          cancelText: 'Hủy',
+          onConfirm: doClear,
+        });
+      } else if (window.confirm(label ? `Xóa dẫn chứng của Câu ${label}?` : 'Xóa dẫn chứng của câu hỏi này?')) {
+        doClear();
+      }
+    },
+    [handleRemoveEvidenceHighlight, activeQuestionLabels, showNotification]
+  );
+
+  const handleOpenQuestions = (passage) => {
+    const has = (passage?.questionGroups || []).length > 0;
+    if (!has) setAddingQuestionsFor(passage.id);
+    setPanelOpen(true);
+    if (!isWideLayout) setPassageSubTab('questions');
+  };
+
+  const handleQuestionsSaved = (passageId, res) => {
+    setAddingQuestionsFor(null);
+    onPassageQuestionsSaved?.(readingList?.id, passageId, res);
+  };
+
+  /** Bố cục bài đọc + cột câu hỏi: >= 1280px chia 2 cột cuộn riêng; nhỏ hơn dùng tab con */
+  const renderPassageWithQuestions = (current, passageHeader, passageBody, passageFooter = null) => {
+    const plainPassage = isPassageFullscreen ? (
+      <div className="flex-1 min-h-0 flex flex-col bg-white">
+        {passageHeader}
+        <div className="flex-1 min-h-0 overflow-y-auto">{passageBody}</div>
+        {passageFooter}
+      </div>
+    ) : (
+      <div className="flex flex-col bg-white">
+        {passageHeader}
+        {passageBody}
+        {passageFooter}
+      </div>
+    );
+
+    if (!current || isCreatingPassage || !isSavedPassageId(current.id) || !readingList?.id) {
+      return plainPassage;
+    }
+    const hasQuestions = (current.questionGroups || []).length > 0;
+    // Còn bản nháp soạn câu hỏi (vừa F5 khi đang soạn) thì mở lại cột câu hỏi
+    const adding = addingQuestionsFor === current.id || Boolean(loadQuestionDraft(current.id));
+    if (!hasQuestions && !adding) return plainPassage;
+
+    const panel = (
+      <QuestionPanel
+        key={`questions-${current.id}`}
+        listId={readingList.id}
+        passage={current}
+        initialEditing={!hasQuestions}
+        onSaved={handleQuestionsSaved}
+        onHidePanel={() => {
+          if (!hasQuestions) setAddingQuestionsFor(null);
+          if (isWideLayout) setPanelOpen(false);
+          else setPassageSubTab('passage');
+        }}
+        onEditingChange={setIsEditingQuestions}
+        showNotification={showNotification}
+        scrollable={isWideLayout || isPassageFullscreen}
+        evidenceByQuestion={evidenceByQuestion}
+        armedEvidence={armedEvidence}
+        focusedEvidence={focusedEvidence}
+        onToggleEvidenceMode={handleToggleEvidenceMode}
+        onStopEvidenceMode={() => setArmedEvidence(null)}
+        onReviewEvidence={handleReviewEvidence}
+        onClearEvidence={handleClearEvidence}
+      />
+    );
+
+    if (isWideLayout) {
+      if (!questionsPanelOpen && !adding) return plainPassage;
+      return (
+        <div className={isPassageFullscreen ? 'flex flex-1 min-h-0' : 'flex h-[calc(100dvh-11rem)] min-h-[480px]'}>
+          <div className="flex-1 min-w-0 flex flex-col min-h-0 bg-white">
+            {passageHeader}
+            {/* Không dùng overscroll-contain: cuộn hết cột thì lăn chuột chuyển sang cuộn cả trang */}
+            <div className="flex-1 min-h-0 overflow-y-auto">{passageBody}</div>
+            {passageFooter}
+          </div>
+          <aside className="w-[440px] shrink-0 border-l border-slate-200 min-h-0">{panel}</aside>
+        </div>
+      );
+    }
+
+    const total = countQuestions(current);
+    return (
+      <div className={isPassageFullscreen ? 'flex flex-col flex-1 min-h-0' : 'flex flex-col'}>
+        <div className="px-5 max-sm:px-3.5 pt-3 bg-white border-b border-slate-200/70 flex items-center gap-1 shrink-0 max-lg:sticky max-lg:top-0 max-lg:z-20">
+          {[
+            { id: 'passage', label: 'Bài đọc' },
+            { id: 'questions', label: hasQuestions ? `Câu hỏi (${total})` : 'Câu hỏi' },
+          ].map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setPassageSubTab(t.id)}
+              className={`px-3.5 h-9 max-sm:h-11 text-xs font-bold border-b-2 -mb-px cursor-pointer transition-colors ${
+                passageSubTab === t.id
+                  ? 'border-crimson-primary text-crimson-primary'
+                  : 'border-transparent text-slate-500 hover:text-slate-800'
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+        {/* Giữ cả hai để không mất trạng thái khi chuyển tab con */}
+        <div
+          className={
+            passageSubTab === 'passage'
+              ? isPassageFullscreen
+                ? 'flex-1 min-h-0 flex flex-col bg-white'
+                : 'flex flex-col bg-white'
+              : 'hidden'
+          }
+        >
+          {passageHeader}
+          {isPassageFullscreen ? (
+            <div className="flex-1 min-h-0 overflow-y-auto">{passageBody}</div>
+          ) : (
+            passageBody
+          )}
+          {passageFooter}
+        </div>
+        <div className={passageSubTab === 'questions' ? (isPassageFullscreen ? 'flex-1 min-h-0' : '') : 'hidden'}>
+          {panel}
+        </div>
+      </div>
+    );
+  };
+  // ==================== [/READING] ====================
 
   if (!readingList) return null;
 
@@ -1183,62 +2281,85 @@ export default function ReadingListView({
           </div>
         </section>
         {/* READING PASSAGE COLLAPSIBLE SECTION (Hỗ trợ nhiều bài đọc TipTap) */}
-        {passageList.length > 0 || isCreatingPassage ? (
-          <section className="bg-card-white rounded-2xl border border-slate-line/80 shadow-xs overflow-hidden transition-all">
-            <div className="w-full px-5 py-3.5 max-sm:px-3.5 max-sm:py-2.5 bg-slate-50/80 border-b border-slate-line/60 flex items-center justify-between gap-3 text-left">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <span className="material-symbols-outlined text-[20px] text-crimson-primary shrink-0">
-                  menu_book
-                </span>
-                <span className="font-headline font-bold text-sm text-text-high-contrast truncate">
-                  Tài liệu liên quan
-                </span>
-              </div>
+        {passageList.length > 0 || isCreatingPassage ? (() => {
+          const passageSection = (
+            <section
+              className={
+                isPassageFullscreen
+                  ? 'fixed inset-0 z-[55] bg-white flex flex-col overflow-hidden'
+                  : 'bg-card-white rounded-2xl border border-slate-line/80 shadow-xs overflow-hidden transition-all'
+              }
+            >
+              {!isPassageFullscreen && (
+                <div className="w-full px-5 py-3.5 max-sm:px-3.5 max-sm:py-2.5 bg-slate-50/80 border-b border-slate-line/60 flex items-center justify-between gap-3 text-left shrink-0">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="material-symbols-outlined text-[20px] text-crimson-primary shrink-0">
+                      menu_book
+                    </span>
+                    <span className="font-headline font-bold text-sm text-text-high-contrast truncate">
+                      Tài liệu liên quan
+                    </span>
+                  </div>
 
-              <div className="flex items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={handleAddNewPassageInline}
-                  disabled={isSavingPassage}
-                  className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-500 hover:text-crimson-primary hover:bg-slate-100 transition-colors cursor-pointer border border-slate-200/80 hover:border-crimson-primary/40"
-                  title="Thêm bài đọc mới"
-                >
-                  <span className="material-symbols-outlined text-[18px]">add</span>
-                </button>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsPassageFullscreen(true);
+                        setShowPassage(true);
+                      }}
+                      className="h-7 px-2 max-sm:w-7 max-sm:px-0 rounded-lg inline-flex items-center justify-center gap-1 text-[11px] font-bold transition-colors cursor-pointer border text-slate-500 hover:text-crimson-primary hover:bg-slate-100 border-slate-200/80 hover:border-crimson-primary/40"
+                      title="Mở rộng toàn màn hình"
+                      aria-label="Mở rộng toàn màn hình"
+                    >
+                      <span className="material-symbols-outlined text-[16px]">fullscreen</span>
+                      <span className="max-sm:hidden">Toàn màn hình</span>
+                    </button>
 
-                <button
-                  type="button"
-                  onClick={() => setShowPassage(!showPassage)}
-                  className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-500 hover:text-text-high-contrast hover:bg-slate-200/60 transition-colors cursor-pointer border border-slate-200/80"
-                  title={showPassage ? 'Thu gọn' : 'Xem nội dung'}
-                  aria-label={showPassage ? 'Thu gọn' : 'Xem nội dung'}
-                >
-                  <span className="material-symbols-outlined text-[18px]">
-                    {showPassage ? 'expand_less' : 'expand_more'}
-                  </span>
-                </button>
-              </div>
-            </div>
+                    <button
+                      type="button"
+                      onClick={handleAddNewPassageInline}
+                      disabled={isSavingPassage}
+                      className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-500 hover:text-crimson-primary hover:bg-slate-100 transition-colors cursor-pointer border border-slate-200/80 hover:border-crimson-primary/40"
+                      title="Thêm bài đọc mới"
+                    >
+                      <span className="material-symbols-outlined text-[18px]">add</span>
+                    </button>
 
-            {showPassage && (
-              <div className="flex flex-col bg-white">
-                {/* Tabs bài đọc (nếu có từ 2 bài trở lên hoặc đang tạo bài mới) */}
-                {(passageList.length > 1 || (isCreatingPassage && passageList.length > 0)) && (
-                  <div
-                    onDragOver={(e) => {
-                      if (draggedPassageIndexRef.current !== null) {
-                        e.preventDefault();
-                        e.dataTransfer.dropEffect = 'move';
-                        updatePassageAutoScroll(e.clientX, e.clientY);
-                      }
-                    }}
-                    onDrop={(e) => {
-                      if (draggedPassageIndexRef.current !== null) {
-                        handlePassageDrop(e);
-                      }
-                    }}
-                    className="pl-[17px] pr-5 pt-2.5 pb-0 bg-slate-50/50 border-b border-slate-200/70 flex items-center max-sm:pl-[11px] max-sm:pr-3.5"
-                  >
+                    <button
+                      type="button"
+                      onClick={() => setShowPassage(!showPassage)}
+                      className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-500 hover:text-text-high-contrast hover:bg-slate-200/60 transition-colors cursor-pointer border border-slate-200/80"
+                      title={showPassage ? 'Thu gọn' : 'Xem nội dung'}
+                      aria-label={showPassage ? 'Thu gọn' : 'Xem nội dung'}
+                    >
+                      <span className="material-symbols-outlined text-[18px]">
+                        {showPassage ? 'expand_less' : 'expand_more'}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {showPassage && (
+                <div className={`flex flex-col bg-white ${isPassageFullscreen ? 'flex-1 min-h-0' : ''}`}>
+                  {/* Tabs bài đọc (luôn hiện khi ở toàn màn hình để chứa nút Thu gọn sát mép phải, hoặc khi có từ 2 bài trở lên) */}
+                  {(isPassageFullscreen || passageList.length > 1 || (isCreatingPassage && passageList.length > 0)) && (
+                    <div
+                      onDragOver={(e) => {
+                        if (draggedPassageIndexRef.current !== null) {
+                          e.preventDefault();
+                          e.dataTransfer.dropEffect = 'move';
+                          updatePassageAutoScroll(e.clientX, e.clientY);
+                        }
+                      }}
+                      onDrop={(e) => {
+                        if (draggedPassageIndexRef.current !== null) {
+                          handlePassageDrop(e);
+                        }
+                      }}
+                      className="pl-[17px] pr-5 pt-2.5 pb-0 bg-slate-50/50 border-b border-slate-200/70 flex items-center shrink-0 max-sm:pl-[11px] max-sm:pr-3.5"
+                    >
                     <div
                       ref={tabsScrollRef}
                       onWheel={(e) => {
@@ -1305,7 +2426,7 @@ export default function ReadingListView({
                                 isActive ? 'text-crimson-primary' : 'text-slate-400 group-hover:text-slate-600'
                               }`}
                             >
-                              article
+                              {isImageOnlyPassage(p?.content) ? 'image' : 'article'}
                             </span>
                             <span title="" className="line-clamp-1 flex-1 text-left">
                               {passageTitle}
@@ -1326,45 +2447,112 @@ export default function ReadingListView({
                         </div>
                       )}
                     </div>
+
+                    {/* Nút Thu gọn ghim sát mép phải ngoài cùng thanh tab khi ở chế độ toàn màn hình */}
+                    {isPassageFullscreen && (
+                      <div className="pl-3 pb-2 shrink-0 flex items-center">
+                        <button
+                          type="button"
+                          onClick={() => setIsPassageFullscreen(false)}
+                          className="h-7 px-2.5 max-sm:w-7 max-sm:px-0 rounded-lg inline-flex items-center justify-center gap-1 text-[11px] font-bold transition-colors cursor-pointer bg-crimson-primary hover:bg-crimson-dark text-white border border-crimson-primary shadow-2xs"
+                          title="Thoát toàn màn hình (ESC)"
+                          aria-label="Thoát toàn màn hình"
+                        >
+                          <span className="material-symbols-outlined text-[16px]">fullscreen_exit</span>
+                          <span className="max-sm:hidden">Thu gọn</span>
+                        </button>
+                      </div>
+                    )}
                   </div>
                 )}
 
                 {/* Nội dung bài đọc hiện tại */}
                 {(() => {
                   const current = isCreatingPassage
-                    ? { title: editingPassageTitle, content: editingPassageContent, wordCount: editingPassageWordCount }
+                    ? {
+                        title: editingPassageTitle,
+                        content:
+                          editingPassageMode === 'image'
+                            ? buildImagePassageHtml(editingPassageImages)
+                            : editingPassageContent,
+                        wordCount: editingPassageMode === 'image' ? 0 : editingPassageWordCount,
+                      }
                     : (passageList[activePassageIndex] || passageList[0]);
                   if (!current && !isCreatingPassage) return null;
-                  const isHtml = /<[a-z][\s\S]*>/i.test(current?.content || '');
+                  const currentPassageImages = extractPassageImages(current?.content || '');
+                  const isCurrentImagePassage = isImageOnlyPassage(current?.content || '');
+                  const isCurrentPassageEmpty = isEmptyPassageContent(current?.content || '');
 
-                  return (
-                    <div className="p-5 sm:p-6 max-sm:p-3.5 flex flex-col gap-3">
+                  const passageHeader = (
+                    <div className="px-5 sm:px-6 py-3.5 sm:py-4 max-sm:px-3.5 max-sm:py-3 border-b border-slate-200/80 bg-white shrink-0">
                       {/* Sub-header trong bài đọc */}
-                      <div className="flex items-center justify-between pb-3 border-b border-slate-100 flex-wrap gap-2">
-                        <div className="flex items-center gap-2 min-w-0 flex-1 mr-2">
+                      <div className="flex items-center justify-between min-h-[34px] flex-wrap gap-2">
+                        <div className="flex items-center gap-2 min-w-0 flex-1 mr-2 flex-wrap sm:flex-nowrap">
                           <span className="w-6 h-6 rounded-lg bg-crimson-primary text-white flex items-center justify-center text-xs font-bold shrink-0">
                             {isCreatingPassage ? passageList.length + 1 : activePassageIndex + 1}
                           </span>
                           {isInEditPassageMode ? (
-                            <input
-                              type="text"
-                              value={editingPassageTitle}
-                              onChange={(e) => setEditingPassageTitle(e.target.value)}
-                              onKeyDown={(e) => {
-                                if (e.key === 'Enter' || e.key === 'Tab') {
-                                  e.preventDefault();
-                                  if (passageEditorRef.current) {
-                                    passageEditorRef.current.commands?.focus?.('end');
-                                  } else {
-                                    const proseMirrorEl = document.querySelector('.tiptap-content .ProseMirror');
-                                    proseMirrorEl?.focus();
+                            <>
+                              <input
+                                type="text"
+                                value={editingPassageTitle}
+                                onChange={(e) => setEditingPassageTitle(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter' || e.key === 'Tab') {
+                                    if (editingPassageMode === 'text') {
+                                      e.preventDefault();
+                                      if (passageEditorRef.current) {
+                                        passageEditorRef.current.commands?.focus?.('end');
+                                      } else {
+                                        const proseMirrorEl = document.querySelector('.tiptap-content .ProseMirror');
+                                        proseMirrorEl?.focus();
+                                      }
+                                    }
                                   }
-                                }
-                              }}
-                              placeholder={isCreatingPassage ? `Nhập tiêu đề bài đọc ${passageList.length + 1}...` : "Nhập tiêu đề bài đọc..."}
-                              autoFocus={isCreatingPassage}
-                              className="font-bold text-xs sm:text-sm text-crimson-primary bg-white border border-slate-200 rounded-lg px-2.5 py-1 focus:border-slate-300 focus:outline-none flex-1 max-w-md shadow-2xs"
-                            />
+                                }}
+                                placeholder={isCreatingPassage ? `Nhập tiêu đề bài đọc ${passageList.length + 1}...` : "Nhập tiêu đề bài đọc..."}
+                                autoFocus={isCreatingPassage}
+                                className="font-bold text-xs sm:text-sm text-crimson-primary bg-white border border-slate-200 rounded-lg px-2.5 py-1 focus:border-slate-300 focus:outline-none flex-1 min-w-[160px] max-w-md shadow-2xs"
+                              />
+
+                              {/* Nút chuyển đổi dạng Văn bản / Hình ảnh nằm bên phải ô tiêu đề bài đọc */}
+                              <div
+                                className="inline-flex items-center p-0.5 rounded-xl bg-slate-100 border border-slate-200/80 shrink-0"
+                                role="tablist"
+                                aria-label="Chế độ nhập bài đọc"
+                              >
+                                <button
+                                  type="button"
+                                  role="tab"
+                                  aria-selected={editingPassageMode === 'text'}
+                                  onClick={() => handleSwitchPassageMode('text')}
+                                  className={`h-7 px-2.5 rounded-lg text-[11.5px] font-bold inline-flex items-center gap-1 transition-all cursor-pointer ${
+                                    editingPassageMode === 'text'
+                                      ? 'bg-white text-crimson-primary shadow-2xs'
+                                      : 'text-slate-500 hover:text-slate-800'
+                                  }`}
+                                  title="Soạn bài đọc dạng văn bản"
+                                >
+                                  <span className="material-symbols-outlined text-[15px]">article</span>
+                                  <span>Văn bản</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  role="tab"
+                                  aria-selected={editingPassageMode === 'image'}
+                                  onClick={() => handleSwitchPassageMode('image')}
+                                  className={`h-7 px-2.5 rounded-lg text-[11.5px] font-bold inline-flex items-center gap-1 transition-all cursor-pointer ${
+                                    editingPassageMode === 'image'
+                                      ? 'bg-white text-crimson-primary shadow-2xs'
+                                      : 'text-slate-500 hover:text-slate-800'
+                                  }`}
+                                  title="Tải lên hoặc dán ảnh chụp đề bài (TOEIC vé, hóa đơn, báo...)"
+                                >
+                                  <span className="material-symbols-outlined text-[15px]">image</span>
+                                  <span>Hình ảnh</span>
+                                </button>
+                              </div>
+                            </>
                           ) : (
                             <h3 className="font-headline font-bold text-sm sm:text-base text-crimson-primary truncate">
                               {current?.title || `Bài đọc ${activePassageIndex + 1}`}
@@ -1372,9 +2560,22 @@ export default function ReadingListView({
                           )}
                         </div>
 
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          {/* Nút Sao chép (Icon only - màu xám) - ẩn khi đang soạn thảo */}
-                          {!isInEditPassageMode && (
+                        <div className="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
+                          {/* [READING] Nút chia sẻ bài đọc bằng mã */}
+                          {!isInEditPassageMode && isSavedPassageId(current?.id) && (
+                            <button
+                              type="button"
+                              onClick={() => setSharePassage(current)}
+                              className="w-8 h-8 rounded-xl flex items-center justify-center text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition-colors cursor-pointer border border-slate-200"
+                              title="Chia sẻ bài đọc bằng mã"
+                              aria-label="Chia sẻ bài đọc bằng mã"
+                            >
+                              <span className="material-symbols-outlined text-[17px]">share</span>
+                            </button>
+                          )}
+
+                          {/* Nút Sao chép (Icon only - màu xám) - ẩn khi đang soạn thảo, bài ảnh hoặc bài trống */}
+                          {!isInEditPassageMode && !isCurrentImagePassage && !isCurrentPassageEmpty && (
                             <button
                               type="button"
                               onClick={() => handleCopyPassage(current?.content)}
@@ -1391,7 +2592,7 @@ export default function ReadingListView({
                           <button
                             type="button"
                             onClick={handleToggleEditPassage}
-                            disabled={isSavingPassage}
+                            disabled={isSavingPassage || isUploadingPassageImage || isEditingQuestions /* [READING] đang soạn câu hỏi thì không sửa bài */}
                             className={`w-8 h-8 rounded-xl flex items-center justify-center transition-all cursor-pointer ${
                               isInEditPassageMode
                                 ? 'bg-crimson-primary text-white border border-crimson-primary shadow-xs ring-2 ring-crimson-primary/20'
@@ -1431,31 +2632,154 @@ export default function ReadingListView({
                               <span className="material-symbols-outlined text-[17px]">delete</span>
                             </button>
                           )}
+
+                          {/* [READING] Nút câu hỏi: đặt ngoài cùng bên phải để mở cột câu hỏi / thêm câu hỏi */}
+                          {!isInEditPassageMode && isSavedPassageId(current?.id) && (() => {
+                            const qCount = countQuestions(current);
+                            const isAddingHere =
+                              addingQuestionsFor === current.id || Boolean(loadQuestionDraft(current.id));
+                            const panelVisible =
+                              (qCount > 0 || isAddingHere) &&
+                              (isWideLayout ? questionsPanelOpen || isAddingHere : passageSubTab === 'questions');
+                            if (isEditingQuestions) return null;
+                            if (qCount > 0 && isWideLayout && panelVisible) return null;
+                            if (qCount === 0 && isAddingHere) return null;
+                            if (qCount > 0 && !isWideLayout) return null; // đã có tab con "Câu hỏi"
+                            return (
+                              <button
+                                type="button"
+                                onClick={() => handleOpenQuestions(current)}
+                                className="h-8 px-2.5 max-sm:w-8 max-sm:px-0 rounded-xl inline-flex items-center justify-center gap-1 text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition-colors cursor-pointer border border-slate-200 text-xs font-bold"
+                                title={qCount > 0 ? 'Hiện cột câu hỏi' : 'Thêm câu hỏi đọc hiểu cho bài này'}
+                              >
+                                <span className="material-symbols-outlined text-[17px]">{qCount > 0 ? 'right_panel_open' : 'add'}</span>
+                                <span className="max-sm:hidden">{qCount > 0 ? 'Câu hỏi' : 'Thêm câu hỏi'}</span>
+                              </button>
+                            );
+                          })()}
                         </div>
                       </div>
+                    </div>
+                  );
 
-                      {/* Vùng hiển thị hoặc Soạn thảo TipTap ngay tại bài đọc */}
+                  const currentExamCategory = normalizeExamCategory(current?.examCategory || '');
+                  const currentTopics = normalizeTopics(current?.topics);
+                  const hasCurrentTaxonomy = Boolean(currentExamCategory || currentTopics.length > 0);
+
+                  const passageBody = (
+                    <div className="px-5 sm:px-6 pt-3 pb-5 sm:pb-6 max-sm:px-3.5 max-sm:pt-3 max-sm:pb-3.5 flex flex-col gap-3">
+                      {/* Dải nhãn Phạm trù & Chủ đề ở chế độ xem (nằm trong thân bài để không làm lệch đường kẻ header) */}
+                      {!isInEditPassageMode && hasCurrentTaxonomy && (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {currentExamCategory && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-900 text-white text-[11px] font-bold tracking-wide">
+                              <span className="material-symbols-outlined text-[12px]">school</span>
+                              <span>{currentExamCategory}</span>
+                            </span>
+                          )}
+                          {currentTopics.map((topic) => (
+                            <span
+                              key={topic}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 border border-slate-200 text-[11px] font-semibold"
+                            >
+                              <span>{topic}</span>
+                            </span>
+                          ))}
+                        </div>
+                      )}
+
+                      {/* Vùng hiển thị hoặc Soạn thảo TipTap / Hình ảnh ngay tại bài đọc */}
                       {isInEditPassageMode ? (
                         <div className="flex flex-col gap-3 animate-in fade-in duration-150">
-                          <TipTapEditor
-                            editorRef={passageEditorRef}
-                            content={editingPassageContent}
-                            onSaveShortcut={handleSaveInlinePassage}
-                            onChange={(html, wc) => {
-                              setEditingPassageContent(html);
-                              setEditingPassageWordCount(wc);
-                            }}
-                            placeholder="Dán hoặc soạn thảo bài đọc, transcript nghe... Hỗ trợ in đậm, in nghiêng, highlight từ vựng quan trọng."
-                            minHeight="220px"
+                          {restoredDraftAt && (
+                            <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-amber-50 border border-amber-200/80 text-amber-800 text-xs">
+                              <div className="flex items-center gap-2 min-w-0">
+                                <span className="material-symbols-outlined text-[16px] text-amber-600 shrink-0">history</span>
+                                <span className="leading-snug">
+                                  Đã khôi phục bản nháp chưa lưu lúc{' '}
+                                  <strong className="font-bold">{formatDraftTime(restoredDraftAt)}</strong>. Nhấn{' '}
+                                  <strong className="font-bold">{isCreatingPassage ? 'Thêm bài đọc' : 'Lưu thay đổi'}</strong> để đồng bộ lên máy chủ.
+                                </span>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => setRestoredDraftAt(null)}
+                                className="p-0.5 rounded-md text-amber-600 hover:bg-amber-100 transition-colors cursor-pointer shrink-0"
+                                title="Ẩn thông báo"
+                              >
+                                <span className="material-symbols-outlined text-[15px]">close</span>
+                              </button>
+                            </div>
+                          )}
+
+                          {/* Phạm trù & Chủ đề bài đọc */}
+                          <PassageTaxonomyFields
+                            examCategory={editingPassageExamCategory}
+                            onChangeExamCategory={setEditingPassageExamCategory}
+                            topics={editingPassageTopics}
+                            onChangeTopics={setEditingPassageTopics}
+                            examOptions={userExamOptions}
+                            topicSuggestions={userTopicSuggestions}
                           />
+
+                          {editingPassageMode === 'image' ? (
+                            <PassageImageEditor
+                              images={editingPassageImages}
+                              onChange={setEditingPassageImages}
+                              onUploadingChange={setIsUploadingPassageImage}
+                            />
+                          ) : (
+                            <TipTapEditor
+                              editorRef={passageEditorRef}
+                              content={editingPassageContent}
+                              onSaveShortcut={handleSaveInlinePassage}
+                              onChange={(html, wc) => {
+                                setEditingPassageContent(html);
+                                setEditingPassageWordCount(wc);
+                              }}
+                              placeholder="Dán hoặc soạn thảo bài đọc, transcript nghe... Hỗ trợ in đậm, in nghiêng, highlight từ vựng quan trọng."
+                              minHeight="220px"
+                            />
+                          )}
 
                           <div className="flex items-center justify-between pt-1 flex-wrap gap-2">
                             <div className="flex items-center gap-1.5 text-[11px] text-text-muted select-none">
-                              <span>Mẹo: Nhấn</span>
-                              <kbd className="inline-flex items-center px-1.5 py-0.5 bg-slate-100 text-slate-600 rounded border border-slate-200 text-[10px] font-mono font-bold shadow-2xs">
-                                Ctrl + Enter
-                              </kbd>
-                              <span>để lưu nhanh</span>
+                              {/* Phạm trù & Chủ đề bài đọc */}
+                          <PassageTaxonomyFields
+                            examCategory={editingPassageExamCategory}
+                            onChangeExamCategory={setEditingPassageExamCategory}
+                            topics={editingPassageTopics}
+                            onChangeTopics={setEditingPassageTopics}
+                            examOptions={userExamOptions}
+                            topicSuggestions={userTopicSuggestions}
+                          />
+
+                          {editingPassageMode === 'image' ? (
+                                <span>
+                                  Mẹo: Chụp màn hình rồi nhấn{' '}
+                                  <kbd className="inline-flex items-center px-1.5 py-0.5 bg-slate-100 text-slate-600 rounded border border-slate-200 text-[10px] font-mono font-bold shadow-2xs">
+                                    Ctrl + V
+                                  </kbd>{' '}
+                                  để dán trực tiếp
+                                </span>
+                              ) : (
+                                <>
+                                  <span>Mẹo: Nhấn</span>
+                                  <kbd className="inline-flex items-center px-1.5 py-0.5 bg-slate-100 text-slate-600 rounded border border-slate-200 text-[10px] font-mono font-bold shadow-2xs">
+                                    Ctrl + Enter
+                                  </kbd>
+                                  <span>để lưu nhanh</span>
+                                </>
+                              )}
+                              {draftSavedAt && (
+                                <span
+                                  className="inline-flex items-center gap-1 ml-1.5 px-1.5 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200/70 text-[10.5px] font-medium"
+                                  title="Bản nháp được tự động lưu cục bộ trong trình duyệt để không mất nội dung khi F5 hoặc mất mạng"
+                                >
+                                  <span className="material-symbols-outlined text-[12px]">cloud_done</span>
+                                  <span>Đã lưu nháp {formatDraftTime(draftSavedAt)}</span>
+                                </span>
+                              )}
                             </div>
 
                             <div className="flex items-center gap-2 ml-auto">
@@ -1471,13 +2795,13 @@ export default function ReadingListView({
                               <button
                                 type="button"
                                 onClick={handleSaveInlinePassage}
-                                disabled={isSavingPassage}
+                                disabled={isSavingPassage || isUploadingPassageImage}
                                 className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-crimson-primary hover:bg-crimson-dark text-white text-xs font-bold transition-all shadow-xs cursor-pointer disabled:opacity-50"
                               >
-                                {isSavingPassage ? (
+                                {isSavingPassage || isUploadingPassageImage ? (
                                   <>
                                     <span className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                                    <span>Đang lưu...</span>
+                                    <span>{isUploadingPassageImage ? 'Đang tải ảnh...' : 'Đang lưu...'}</span>
                                   </>
                                 ) : (
                                   <>
@@ -1489,23 +2813,496 @@ export default function ReadingListView({
                             </div>
                           </div>
                         </div>
-                      ) : (
-                        <ReadingPassageReader
-                          key={`passage-reader-${activePassageIndex}-${current?.id || 'p'}-${readingListVocabs.map((v) => v.id || v.word).join('_')}`}
-                          content={current?.content}
-                          vocabs={readingListVocabs}
-                          activeVocabWord={hoveredVocabWord}
-                          onSelectVocabWord={handleScrollToVocab}
-                          onSaveHighlight={handleSaveHighlight}
+                      ) : isCurrentImagePassage ? (
+                        <PassageImageViewer
+                          images={currentPassageImages}
+                          inlineZoom={imageInlineZoom}
+                          drawTool={imageDrawTool}
+                          normalDrawActive={isImageNormalDrawActive}
+                          drawColor={imageDrawColor}
+                          drawStrokeWidth={imageDrawStrokeWidth}
+                          freeAnnotations={freeImageAnnotations}
+                          onAddFreeAnnotation={handleAddFreeAnnotation}
+                          onRemoveFreeAnnotation={handleRemoveFreeAnnotation}
+                          onReplaceFreeAnnotations={handleReplaceFreeAnnotations}
+                          onPushFreeHistory={pushFreeAnnotationHistory}
+                          lightboxRequest={imageLightboxRequest}
+                          evidenceByQuestion={evidenceByQuestion}
+                          armedEvidence={armedEvidence}
+                          focusedEvidence={focusedEvidence}
+                          questionLabels={activeQuestionLabels}
+                          onAddEvidenceHighlight={handleAddEvidenceHighlight}
+                          onRemoveEvidenceHighlight={handleRemoveEvidenceHighlight}
+                          onReplaceEvidenceHighlights={handleReplaceEvidenceHighlights}
+                          onPushEvidenceHistory={pushEvidencePast}
                         />
+                      ) : isCurrentPassageEmpty ? (
+                        <div className="my-4 rounded-2xl border-2 border-dashed border-slate-200/90 bg-slate-50/70 p-8 sm:p-10 flex flex-col items-center justify-center text-center gap-4">
+                          <div className="w-12 h-12 rounded-2xl bg-white border border-slate-200/80 shadow-2xs flex items-center justify-center text-slate-400">
+                            <span className="material-symbols-outlined text-[26px]">post_add</span>
+                          </div>
+                          <div className="flex flex-col gap-1 max-w-md">
+                            <h4 className="font-headline font-bold text-sm text-slate-800">
+                              Bài đọc này chưa có nội dung
+                            </h4>
+                            <p className="text-xs text-slate-500">
+                              Chọn định dạng phù hợp để thêm nội dung (văn bản IELTS hoặc ảnh chụp đề TOEIC).
+                            </p>
+                          </div>
+                          <div className="flex items-center justify-center gap-2.5 flex-wrap">
+                            <button
+                              type="button"
+                              onClick={() => handleStartEditPassageWithMode('text')}
+                              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 hover:border-crimson-primary/50 text-slate-800 hover:text-crimson-primary text-xs font-bold shadow-2xs transition-all cursor-pointer"
+                            >
+                              <span className="material-symbols-outlined text-[17px] text-crimson-primary">article</span>
+                              <span>Nhập dạng văn bản</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleStartEditPassageWithMode('image')}
+                              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-crimson-primary hover:bg-crimson-dark text-white text-xs font-bold shadow-xs transition-all cursor-pointer"
+                            >
+                              <span className="material-symbols-outlined text-[17px]">image</span>
+                              <span>Tải lên dạng hình ảnh</span>
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="relative">
+                          <ReadingPassageReader
+                            key={`passage-reader-${activePassageIndex}-${current?.id || 'p'}-${readingListVocabs.map((v) => v.id || v.word).join('_')}`}
+                            content={current?.content}
+                            vocabs={readingListVocabs}
+                            activeVocabWord={hoveredVocabWord}
+                            onSelectVocabWord={handleScrollToVocab}
+                            onSaveHighlight={handleSaveHighlight}
+                            isQuickHighlightActive={
+                              isQuickHighlightActive &&
+                              !isImageNormalDrawActive &&
+                              !armedEvidence?.questionId &&
+                              !focusedEvidence?.questionId
+                            }
+                            quickHighlightColor={quickHighlightColor}
+                            evidenceByQuestion={evidenceByQuestion}
+                            armedEvidence={armedEvidence}
+                            focusedEvidence={focusedEvidence}
+                            questionLabels={activeQuestionLabels}
+                            onAddEvidenceHighlight={handleAddEvidenceHighlight}
+                            onRemoveEvidenceHighlight={handleRemoveEvidenceHighlight}
+                            paragraphLabels={Boolean(current?.paragraphLabels) && !countLabelledParagraphs(current?.content)} // [READING] bài đã có nhãn A., B. sẵn thì không vẽ thêm
+                            disableHighlightUndo={isImageNormalDrawActive}
+                            onAddVocabFromSelection={
+                              onOpenAddModal
+                                ? (selectedWord, selectionContext) => onOpenAddModal({ word: selectedWord, context: selectionContext })
+                                : undefined
+                            }
+                          />
+                          <PassageDrawingOverlay
+                            drawActive={
+                              isImageNormalDrawActive &&
+                              !armedEvidence?.questionId &&
+                              !focusedEvidence?.questionId
+                            }
+                            hidden={Boolean(armedEvidence?.questionId || focusedEvidence?.questionId)}
+                            drawTool={imageDrawTool}
+                            drawColor={imageDrawColor}
+                            drawStrokeWidth={imageDrawStrokeWidth}
+                            annotations={freeImageAnnotations}
+                            onAddAnnotation={handleAddFreeAnnotation}
+                            onRemoveAnnotation={handleRemoveFreeAnnotation}
+                            onReplaceAnnotations={handleReplaceFreeAnnotations}
+                            onPushHistory={pushFreeAnnotationHistory}
+                          />
+                        </div>
                       )}
                     </div>
                   );
+                  const activeEvidenceQidForFooter = armedEvidence?.questionId || focusedEvidence?.questionId || null;
+                  const isEvidenceActiveForFooter = Boolean(activeEvidenceQidForFooter);
+                  const showPassageFooter = !isInEditPassageMode && !isCurrentPassageEmpty;
+
+                  const passageFooter = showPassageFooter ? (() => {
+                    const histEntry = activeEvidenceQidForFooter
+                      ? evidenceHistoryRef.current[activeEvidenceQidForFooter]
+                      : null;
+                    const isImageEv = isCurrentImagePassage && isEvidenceActiveForFooter;
+                    const canUndo = isImageEv
+                      ? Boolean(histEntry?.past?.length > 0)
+                      : freeAnnotationHistoryRef.current.past.length > 0;
+                    const canRedo = isImageEv
+                      ? Boolean(histEntry?.future?.length > 0)
+                      : freeAnnotationHistoryRef.current.future.length > 0;
+                    const showDrawTools = isImageEv || (!isEvidenceActiveForFooter && isImageNormalDrawActive);
+                    const activeToolCls = isImageEv
+                      ? 'bg-emerald-700 text-white shadow-2xs'
+                      : 'bg-slate-900 text-white shadow-2xs';
+                    const currentWidthMeta =
+                      IMAGE_DRAW_WIDTHS.find((w) => w.value === imageDrawStrokeWidth) || IMAGE_DRAW_WIDTHS[1];
+                    const stepZoom = (delta) =>
+                      setImageInlineZoom((prev) =>
+                        Math.min(2, Math.max(0.5, Math.round((prev + delta) * 100) / 100))
+                      );
+
+                    return (
+                      <div className="shrink-0 px-5 sm:px-6 py-3 max-sm:px-3.5 max-sm:pb-4 border-t border-slate-200 bg-white flex items-center justify-between gap-2.5 flex-wrap min-h-[65px]">
+                        {/* Mép trái: Mẹo thao tác nhanh */}
+                        <div className="hidden md:flex items-center gap-3 text-[11px] text-slate-500 select-none">
+                          {!isCurrentImagePassage && (
+                            <span className="inline-flex items-center gap-1">
+                              <kbd className="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 text-[10px] font-mono font-bold text-slate-700">
+                                Double click
+                              </kbd>
+                              <span>xóa highlight</span>
+                            </span>
+                          )}
+                          <span className="inline-flex items-center gap-1">
+                            <kbd className="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 text-[10px] font-mono font-bold text-slate-700">
+                              Giữ Shift
+                            </kbd>
+                            <span>vẽ đường thẳng</span>
+                          </span>
+                        </div>
+
+                        {/* Mép phải: Cụm công cụ Highlight, Vẽ & Zoom (công cụ mở rộng hiện bên trái để nút bấm không bị nhảy khỏi con trỏ) */}
+                        <div className="ml-auto flex items-center gap-2 flex-wrap justify-end">
+                        <div
+                          ref={imageDrawPopoverRef}
+                          className="relative inline-flex items-center gap-0.5 p-0.5 rounded-xl bg-slate-100/90 border border-slate-200/90 text-slate-600 flex-wrap"
+                        >
+                          {/* Các công cụ vẽ mở rộng đặt bên trái nút Vẽ để nút Vẽ luôn đứng yên dưới con trỏ */}
+                          {showDrawTools && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => setImageDrawTool('rect')}
+                                title="Khoanh vùng chữ nhật"
+                                className={`h-8 px-2.5 rounded-lg text-xs font-bold inline-flex items-center gap-1 cursor-pointer ${
+                                  imageDrawTool === 'rect'
+                                    ? activeToolCls
+                                    : 'hover:bg-white hover:text-slate-900'
+                                }`}
+                              >
+                                <span className="material-symbols-outlined text-[16px]">crop_free</span>
+                                <span className="hidden sm:inline">Khung</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setImageDrawTool('freehand')}
+                                title="Bút vẽ tự do (giữ Shift để vẽ đường thẳng)"
+                                className={`h-8 px-2.5 rounded-lg text-xs font-bold inline-flex items-center gap-1 cursor-pointer ${
+                                  imageDrawTool === 'freehand'
+                                    ? activeToolCls
+                                    : 'hover:bg-white hover:text-slate-900'
+                                }`}
+                              >
+                                <span className="material-symbols-outlined text-[16px]">draw</span>
+                                <span className="hidden sm:inline">Bút</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setImageDrawTool('eraser')}
+                                title="Cục gôm — kéo qua để tẩy một phần nét vẽ hoặc xóa khung"
+                                className={`h-8 px-2.5 rounded-lg text-xs font-bold inline-flex items-center gap-1 cursor-pointer ${
+                                  imageDrawTool === 'eraser'
+                                    ? 'bg-rose-600 text-white shadow-2xs'
+                                    : 'hover:bg-white hover:text-slate-900'
+                                }`}
+                              >
+                                <span className="material-symbols-outlined text-[16px]">ink_eraser</span>
+                                <span className="hidden sm:inline">Gôm</span>
+                              </button>
+
+                              {/* Màu vẽ & Độ dày nét (mở hướng lên trên để không bị khuất đáy màn hình) */}
+                              {!isImageEv && (
+                                <>
+                                  <span className="w-px h-4 bg-slate-300/80 mx-0.5" />
+                                  <div className="relative">
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setOpenImageDrawPopover((prev) => (prev === 'color' ? null : 'color'))
+                                      }
+                                      title="Chọn màu vẽ"
+                                      className={`w-8 h-8 rounded-lg flex items-center justify-center cursor-pointer ${
+                                        openImageDrawPopover === 'color' ? 'bg-white shadow-2xs' : 'hover:bg-white'
+                                      }`}
+                                    >
+                                      <span
+                                        className="w-4 h-4 rounded-full border border-black/15 shadow-2xs"
+                                        style={{ backgroundColor: imageDrawColor }}
+                                      />
+                                    </button>
+                                    {openImageDrawPopover === 'color' && (
+                                      <div className="absolute right-0 bottom-full mb-1.5 p-1.5 bg-white rounded-xl border border-slate-200 shadow-xl z-40 flex items-center gap-1">
+                                        {IMAGE_DRAW_COLORS.map((c) => {
+                                          const active = imageDrawColor === c.value;
+                                          return (
+                                            <button
+                                              key={c.value}
+                                              type="button"
+                                              onClick={() => {
+                                                setImageDrawColor(c.value);
+                                                setOpenImageDrawPopover(null);
+                                              }}
+                                              title={c.label}
+                                              className="w-6 h-6 rounded-md border border-black/15 hover:scale-110 transition-transform cursor-pointer flex items-center justify-center shrink-0"
+                                              style={{ backgroundColor: c.value }}
+                                            >
+                                              {active && (
+                                                <span className="material-symbols-outlined text-white text-[13px] font-bold">
+                                                  check
+                                                </span>
+                                              )}
+                                            </button>
+                                          );
+                                        })}
+                                      </div>
+                                    )}
+                                  </div>
+
+                                  <div className="relative">
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setOpenImageDrawPopover((prev) => (prev === 'width' ? null : 'width'))
+                                      }
+                                      title={`Độ dày nét: ${currentWidthMeta.label}`}
+                                      className={`h-8 px-2 rounded-lg inline-flex items-center gap-1 cursor-pointer ${
+                                        openImageDrawPopover === 'width' ? 'bg-white shadow-2xs' : 'hover:bg-white'
+                                      }`}
+                                    >
+                                      <span
+                                        className="rounded-full bg-slate-800 inline-block"
+                                        style={{
+                                          width: `${currentWidthMeta.dot}px`,
+                                          height: `${currentWidthMeta.dot}px`,
+                                        }}
+                                      />
+                                      <span className="material-symbols-outlined text-[14px] text-slate-400">
+                                        expand_less
+                                      </span>
+                                    </button>
+                                    {openImageDrawPopover === 'width' && (
+                                      <div className="absolute right-0 bottom-full mb-1.5 p-1.5 bg-white rounded-xl border border-slate-200 shadow-xl z-40 w-36 flex flex-col gap-0.5">
+                                        {IMAGE_DRAW_WIDTHS.map((w) => {
+                                          const active = imageDrawStrokeWidth === w.value;
+                                          return (
+                                            <button
+                                              key={w.value}
+                                              type="button"
+                                              onClick={() => {
+                                                setImageDrawStrokeWidth(w.value);
+                                                setOpenImageDrawPopover(null);
+                                              }}
+                                              className={`w-full px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center justify-between gap-2 cursor-pointer ${
+                                                active
+                                                  ? 'bg-slate-900 text-white'
+                                                  : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900'
+                                              }`}
+                                            >
+                                              <span className="inline-flex items-center gap-2">
+                                                <span className="w-4 flex items-center justify-center">
+                                                  <span
+                                                    className={`rounded-full inline-block ${
+                                                      active ? 'bg-white' : 'bg-slate-800'
+                                                    }`}
+                                                    style={{ width: `${w.dot}px`, height: `${w.dot}px` }}
+                                                  />
+                                                </span>
+                                                <span>{w.label}</span>
+                                              </span>
+                                              {active && (
+                                                <span className="material-symbols-outlined text-[14px]">check</span>
+                                              )}
+                                            </button>
+                                          );
+                                        })}
+                                      </div>
+                                    )}
+                                  </div>
+                                </>
+                              )}
+
+                              <span className="w-px h-4 bg-slate-300/80 mx-0.5" />
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  isImageEv
+                                    ? handleUndoEvidence(activeEvidenceQidForFooter)
+                                    : handleUndoFreeAnnotation()
+                                }
+                                disabled={!canUndo}
+                                title="Hoàn tác (Ctrl+Z / ⌘Z)"
+                                className="w-8 h-8 rounded-lg hover:bg-white hover:text-slate-900 disabled:opacity-35 flex items-center justify-center cursor-pointer"
+                              >
+                                <span className="material-symbols-outlined text-[16px]">undo</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  isImageEv
+                                    ? handleRedoEvidence(activeEvidenceQidForFooter)
+                                    : handleRedoFreeAnnotation()
+                                }
+                                disabled={!canRedo}
+                                title="Làm lại (Shift+Ctrl+Z / ⇧⌘Z)"
+                                className="w-8 h-8 rounded-lg hover:bg-white hover:text-slate-900 disabled:opacity-35 flex items-center justify-center cursor-pointer"
+                              >
+                                <span className="material-symbols-outlined text-[16px]">redo</span>
+                              </button>
+                              {!isImageEv && <span className="w-px h-4 bg-slate-300/80 mx-0.5" />}
+                            </>
+                          )}
+
+                          {/* Bài đọc văn bản: 6 màu nhanh (bên trái) + Nút Ghim Highlight */}
+                          {!isCurrentImagePassage && !isEvidenceActiveForFooter && (
+                            <>
+                              {isQuickHighlightActive && (
+                                <div className="inline-flex items-center gap-1 px-1">
+                                  {PINNED_HIGHLIGHT_COLORS.map((swatch) => {
+                                    const active = quickHighlightColor === swatch.value;
+                                    return (
+                                      <button
+                                        key={swatch.value}
+                                        type="button"
+                                        onClick={() => setQuickHighlightColor(swatch.value)}
+                                        title={`Tô sáng màu ${swatch.label}`}
+                                        className={`w-5 h-5 rounded-full border transition-transform cursor-pointer flex items-center justify-center shrink-0 ${
+                                          active
+                                            ? 'border-slate-900 scale-110 ring-1 ring-slate-900'
+                                            : 'border-black/15 hover:scale-110'
+                                        }`}
+                                        style={{ backgroundColor: swatch.value }}
+                                      >
+                                        {active && (
+                                          <span className="material-symbols-outlined text-slate-900 text-[12px] font-bold">
+                                            check
+                                          </span>
+                                        )}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              )}
+
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const next = !isQuickHighlightActive;
+                                  setIsQuickHighlightActive(next);
+                                  if (next) setIsImageNormalDrawActive(false);
+                                  setOpenImageDrawPopover(null);
+                                }}
+                                title={
+                                  isQuickHighlightActive
+                                    ? 'Tắt ghim Highlight'
+                                    : 'Ghim Highlight cố định — bôi đen đến đâu tô màu ngay đến đó'
+                                }
+                                className={`h-8 px-2.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer focus:outline-none ${
+                                  isQuickHighlightActive
+                                    ? 'bg-crimson-primary text-white shadow-2xs'
+                                    : 'hover:bg-white hover:text-slate-900'
+                                }`}
+                              >
+                                <span className="material-symbols-outlined text-[16px]">ink_highlighter</span>
+                                <span className="hidden sm:inline">Highlight</span>
+                                <span
+                                  className="w-3 h-3 rounded-full border border-black/20 shrink-0"
+                                  style={{ backgroundColor: quickHighlightColor }}
+                                />
+                              </button>
+
+                              <span className="w-px h-4 bg-slate-300/80 mx-0.5" />
+                            </>
+                          )}
+
+                          {/* Nút bật/tắt chế độ Vẽ (cố định sát phải) */}
+                          {!isEvidenceActiveForFooter && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const next = !isImageNormalDrawActive;
+                                setIsImageNormalDrawActive(next);
+                                if (next) setIsQuickHighlightActive(false);
+                                setOpenImageDrawPopover(null);
+                              }}
+                              title={isImageNormalDrawActive ? 'Tắt chế độ vẽ ghi chú' : 'Bật chế độ vẽ ghi chú'}
+                              className={`h-8 px-2.5 rounded-lg text-xs font-bold inline-flex items-center gap-1 cursor-pointer focus:outline-none ${
+                                isImageNormalDrawActive
+                                  ? 'bg-crimson-primary text-white shadow-2xs'
+                                  : 'hover:bg-white hover:text-slate-900'
+                              }`}
+                            >
+                              <span className="material-symbols-outlined text-[16px]">draw</span>
+                              <span className="hidden sm:inline">Vẽ</span>
+                            </button>
+                          )}
+
+                          {/* Trạng thái đang chọn dẫn chứng trên bài văn bản */}
+                          {!isCurrentImagePassage && isEvidenceActiveForFooter && (
+                            <span className="px-2.5 h-8 inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700">
+                              <span className="material-symbols-outlined text-[15px]">edit_note</span>
+                              <span>Bôi đen đoạn văn để đánh dấu dẫn chứng</span>
+                            </span>
+                          )}
+                        </div>
+
+                        {/* Cụm Zoom & Xem ảnh toàn màn hình (chỉ hiện với bài đọc dạng ảnh) */}
+                        {isCurrentImagePassage && (
+                          <div className="inline-flex items-center gap-0.5 p-0.5 rounded-xl bg-slate-100/90 border border-slate-200/90 text-slate-600">
+                            <button
+                              type="button"
+                              onClick={() => stepZoom(-0.15)}
+                              disabled={imageInlineZoom <= 0.5}
+                              title="Thu nhỏ bài đọc"
+                              className="w-8 h-8 rounded-lg hover:bg-white hover:text-slate-900 disabled:opacity-35 flex items-center justify-center cursor-pointer transition-colors"
+                            >
+                              <span className="material-symbols-outlined text-[16px]">zoom_out</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setImageInlineZoom(1)}
+                              title="Đặt lại kích thước 100%"
+                              className="px-1.5 h-8 rounded-lg hover:bg-white hover:text-slate-900 text-xs font-bold tabular-nums min-w-[44px] text-center cursor-pointer transition-colors"
+                            >
+                              {Math.round(imageInlineZoom * 100)}%
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => stepZoom(0.15)}
+                              disabled={imageInlineZoom >= 2}
+                              title="Phóng to bài đọc"
+                              className="w-8 h-8 rounded-lg hover:bg-white hover:text-slate-900 disabled:opacity-35 flex items-center justify-center cursor-pointer transition-colors"
+                            >
+                              <span className="material-symbols-outlined text-[16px]">zoom_in</span>
+                            </button>
+                            <span className="w-px h-4 bg-slate-300/80 mx-0.5" />
+                            <button
+                              type="button"
+                              onClick={() => setImageLightboxRequest({ index: 0, key: Date.now() })}
+                              title="Xem ảnh toàn màn hình"
+                              className="w-8 h-8 rounded-lg hover:bg-white hover:text-slate-900 flex items-center justify-center cursor-pointer transition-colors"
+                            >
+                              <span className="material-symbols-outlined text-[16px]">open_in_full</span>
+                            </button>
+                          </div>
+                        )}
+                        </div>
+                      </div>
+                    );
+                  })() : null;
+
+                  return renderPassageWithQuestions(current, passageHeader, passageBody, passageFooter); // [READING]
                 })()}
               </div>
             )}
-          </section>
-        ) : (
+            </section>
+          );
+          return isPassageFullscreen && typeof document !== 'undefined'
+            ? createPortal(passageSection, document.body)
+            : passageSection;
+        })() : (
           /* Empty State khi chưa có bài đọc */
           (
             <section className="p-4 max-sm:px-3.5 max-sm:py-2.5 rounded-2xl border border-dashed border-slate-200/90 bg-white/80 hover:bg-white transition-all flex items-center justify-between gap-3 max-sm:gap-2.5 flex-wrap max-sm:flex-nowrap">
@@ -1696,17 +3493,31 @@ export default function ReadingListView({
       </div>
 
       {/* Floating Tooltip hiển thị đầy đủ tên bài đọc khi hover tab */}
-      {hoveredTabTooltip && (
-        <div
-          style={{ left: `${hoveredTabTooltip.x}px`, top: `${hoveredTabTooltip.y}px` }}
-          className="fixed -translate-x-1/2 z-[9999] pointer-events-none animate-in fade-in zoom-in-95 duration-150 flex flex-col items-center"
-        >
-          <div className="w-2 h-1 border-x-4 border-x-transparent border-b-4 border-b-slate-900" />
-          <div className="bg-slate-900 text-white text-[11px] font-medium px-2.5 py-1.5 rounded-lg shadow-2xl whitespace-nowrap max-w-[340px] truncate border border-slate-700 max-sm:max-w-[80vw]">
-            {hoveredTabTooltip.title}
-          </div>
-        </div>
-      )}
+      {hoveredTabTooltip && typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            style={{ left: `${hoveredTabTooltip.x}px`, top: `${hoveredTabTooltip.y}px` }}
+            className="fixed -translate-x-1/2 z-[9999] pointer-events-none animate-in fade-in zoom-in-95 duration-150 flex flex-col items-center"
+          >
+            <div className="w-2 h-1 border-x-4 border-x-transparent border-b-4 border-b-slate-900" />
+            <div className="bg-slate-900 text-white text-[11px] font-medium px-2.5 py-1.5 rounded-lg shadow-2xl whitespace-nowrap max-w-[340px] truncate border border-slate-700 max-sm:max-w-[80vw]">
+              {hoveredTabTooltip.title}
+            </div>
+          </div>,
+          document.body
+        )}
+
+      {/* [READING] Modal mã chia sẻ bài đọc */}
+      {sharePassage && readingList?.id && typeof document !== 'undefined' &&
+        createPortal(
+          <ShareCodeModal
+            listId={readingList.id}
+            passage={sharePassage}
+            onClose={() => setSharePassage(null)}
+            showNotification={showNotification}
+          />,
+          document.body
+        )}
     </div>
   );
 }

@@ -1,5 +1,6 @@
 package com.dolvocab.app.dto.request;
 
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
@@ -21,6 +22,8 @@ public class NoteListCreateRequest {
     private String title;
 
     @Size(max = 30, message = "Mã danh sách không được vượt quá 30 ký tự")
+    // [INPUT] Chặn ký tự điều khiển và < > (mã cũ có thể chứa ký tự khác nên không siết hơn để không chặn sửa danh sách cũ)
+    @Pattern(regexp = "^[^<>\\p{Cntrl}]*$", message = "Mã danh sách không được chứa ký tự < > hoặc ký tự điều khiển")
     private String code;
 
     @Size(max = 300, message = "Nguồn tham khảo không được vượt quá 300 ký tự")

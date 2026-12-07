@@ -29,7 +29,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * Cần Docker đang chạy; nếu không có Docker, lớp test này tự động được bỏ qua.
  */
 @DataMongoTest
-@Import(NoteListDeletionHelper.class)
+@Import({NoteListDeletionHelper.class, com.dolvocab.app.service.ReadingShareCodeCleaner.class})
 @Testcontainers(disabledWithoutDocker = true)
 class NoteListDeletionHelperIntegrationTest {
 

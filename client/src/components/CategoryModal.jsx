@@ -215,6 +215,7 @@ function CategoryModalContent({
                 id="category-name-input"
                 type="text"
                 value={name}
+                maxLength={100} // [INPUT] trùng giới hạn server
                 onChange={(e) => setName(e.target.value)}
                 placeholder="Nhập tên chủ đề từ vựng..."
                 className="w-full h-10 px-3.5 bg-white rounded-xl text-sm font-semibold text-slate-900 placeholder:font-normal placeholder:text-slate-400 border border-slate-200 focus:border-crimson-primary focus:ring-2 focus:ring-crimson-primary/15 transition-all outline-none"
@@ -453,6 +454,7 @@ function CategoryModalContent({
                 id="category-desc-input"
                 rows={2}
                 value={description}
+                maxLength={500} // [INPUT] trùng giới hạn server
                 onChange={(e) => setDescription(e.target.value)}
                 placeholder="Ghi chú ngắn về phạm vi từ vựng thuộc chủ đề này..."
                 className="w-full px-3.5 py-2.5 bg-white rounded-xl text-xs text-slate-800 placeholder:text-slate-400 border border-slate-200 focus:border-crimson-primary focus:ring-2 focus:ring-crimson-primary/15 transition-all outline-none resize-none leading-relaxed"

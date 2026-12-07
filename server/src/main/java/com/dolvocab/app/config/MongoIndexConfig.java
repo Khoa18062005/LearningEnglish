@@ -79,6 +79,11 @@ public class MongoIndexConfig implements CommandLineRunner {
             ensureIndexSafely("otp_verifications", new Index().on("email", Direction.ASC));
             ensureIndexSafely("otp_verifications", new Index().on("expiresAt", Direction.ASC).expire(Duration.ZERO));
 
+            // 9. [READING] reading_share_codes: mã duy nhất; tìm mã hiệu lực theo bài đọc; thu hồi theo danh sách (zdocument/reading.md mục 14.5)
+            ensureIndexSafely("reading_share_codes", new Index().on("code", Direction.ASC).unique());
+            ensureIndexSafely("reading_share_codes", new Index().on("ownerUserId", Direction.ASC).on("passageId", Direction.ASC).on("active", Direction.ASC));
+            ensureIndexSafely("reading_share_codes", new Index().on("ownerUserId", Direction.ASC).on("noteListId", Direction.ASC));
+
             // 8. refresh_tokens: tra theo mã băm, thu hồi theo user/familyId, tự xóa khi hết hạn
             ensureIndexSafely("refresh_tokens", new Index().on("tokenHash", Direction.ASC).unique());
             ensureIndexSafely("refresh_tokens", new Index().on("userId", Direction.ASC));

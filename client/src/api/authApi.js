@@ -58,12 +58,23 @@ export const authApi = {
     return res.data;
   },
 
+  uploadAvatar: async (file) => {
+    const formData = new FormData();
+    formData.append('file', file);
+    const res = await api.post('/auth/avatar', formData);
+    return res.data;
+  },
+
+  deleteAvatar: async () => {
+    const res = await api.delete('/auth/avatar');
+    return res.data;
+  },
+
   logout: () => {
     // Thu hồi refresh token trên server (không chờ kết quả)
+    // [INPUT] Server đọc refresh token từ cookie HttpOnly và xóa cookie; phiên cũ thì gửi kèm token còn lưu
     const refreshToken = getRefreshToken();
-    if (refreshToken) {
-      api.post('/auth/logout', { refreshToken }).catch(() => {});
-    }
+    api.post('/auth/logout', refreshToken ? { refreshToken } : {}).catch(() => {});
     clearAuthSession();
     try {
       sessionStorage.removeItem('last_vocab_view');

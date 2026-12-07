@@ -180,7 +180,6 @@ export default function CompetencyRadarChart({
             {/* 3. 9 Trục nan quạt (Spokes) nối từ tâm ra 9 đỉnh */}
             {dimensions.map((d, i) => {
               const { x, y } = getCoordinates(maxScale, i);
-              const isHovered = hoveredDimension?.id === d.id;
               return (
                 <line
                   key={`spoke-${i}`}
@@ -188,10 +187,9 @@ export default function CompetencyRadarChart({
                   y1={centerY}
                   x2={x}
                   y2={y}
-                  stroke={isHovered ? '#E31E24' : '#CBD5E1'}
-                  strokeWidth={isHovered ? '1.8' : '1.2'}
-                  strokeOpacity={isHovered ? 0.65 : 1}
-                  className="transition-all duration-150"
+                  stroke="#CBD5E1"
+                  strokeWidth="1.2"
+                  className="transition-colors"
                 />
               );
             })}

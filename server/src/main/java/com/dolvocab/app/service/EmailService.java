@@ -17,4 +17,10 @@ public interface EmailService {
      * @param otpCode Mã OTP 6 chữ số
      */
     void sendPasswordResetOtpEmail(String toEmail, String otpCode);
+
+    /**
+     * [INPUT] Có người dùng email này để đăng ký tài khoản mới nhưng email đã có tài khoản: báo cho chủ email
+     * thay vì báo trên màn hình, để người khác không dò được email nào đã đăng ký (zdocument/input.md mục 7.5).
+     */
+    void sendAccountExistsEmail(String toEmail);
 }

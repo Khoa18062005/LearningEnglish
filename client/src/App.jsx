@@ -6,6 +6,7 @@ import Header from './components/Header';
 import MasterListPage from './features/vocabulary/pages/MasterListPage';
 import ReadingListView from './features/reading-lists/pages/ReadingListView';
 import ListVocabularyPage from './features/reading-lists/pages/ListVocabularyPage';
+import ReadingListsOverviewPage from './features/reading-lists/pages/ReadingListsOverviewPage';
 import WordFamiliesPage from './features/vocabulary/pages/WordFamiliesPage';
 import PhrasalVerbsPage from './features/vocabulary/pages/PhrasalVerbsPage';
 import CategoryView from './features/categories/pages/CategoryView';
@@ -48,6 +49,7 @@ import ProfilePage from './features/profile/pages/ProfilePage';
 import { vocabApi } from './api/vocabApi';
 import { categoryApi } from './api/categoryApi';
 import { noteListApi } from './api/noteListApi';
+import RedeemShareCodeModal from './features/reading-lists/components/RedeemShareCodeModal'; // [READING]
 import { noteFolderApi } from './api/noteFolderApi';
 import { wordFamilyApi } from './api/wordFamilyApi';
 import { authApi } from './api/authApi';
@@ -155,7 +157,8 @@ export default function App() {
 
       if (listParam) {
         const parsedListId = listParam;
-        return { view: 'reading-list', listId: parsedListId, category: null };
+        const passageParam = params.get('passage') || null;
+        return { view: 'reading-list', listId: parsedListId, passageId: passageParam, category: null };
       }
       if (folderParam) {
         return { view: 'folder', listId: null, category: null, folderId: folderParam };
@@ -172,8 +175,11 @@ export default function App() {
       if (tab === 'phrasal-verbs' || tab === 'phrasal') {
         return { view: 'phrasal-verbs', listId: null, category: null };
       }
-      if (tab === 'list-vocabulary' || tab === 'list vocabulary' || tab === 'lists' || tab === 'reading-lists') {
+      if (tab === 'list-vocabulary' || tab === 'list vocabulary' || tab === 'lists') {
         return { view: 'list-vocabulary', listId: null, category: null };
+      }
+      if (tab === 'reading-lists' || tab === 'reading lists' || tab === 'readings') {
+        return { view: 'reading-lists', listId: null, category: null };
       }
       if (tab === 'topic-vocabulary' || tab === 'topic vocabulary' || tab === 'topics' || tab === 'categories') {
         return { view: 'topic-vocabulary', listId: null, category: null };
@@ -183,12 +189,13 @@ export default function App() {
       try {
         const savedView = sessionStorage.getItem('last_vocab_view');
         const savedListId = sessionStorage.getItem('last_vocab_list_id');
+        const savedPassageId = sessionStorage.getItem('last_vocab_passage_id');
         const savedCat = sessionStorage.getItem('last_vocab_category');
         const savedFolderId = sessionStorage.getItem('last_vocab_folder_id');
 
         if (savedView === 'reading-list' && savedListId) {
           const parsedSavedId = savedListId;
-          return { view: 'reading-list', listId: parsedSavedId, category: null };
+          return { view: 'reading-list', listId: parsedSavedId, passageId: savedPassageId || null, category: null };
         }
         if (savedView === 'folder' && savedFolderId) {
           return { view: 'folder', listId: null, category: null, folderId: savedFolderId };
@@ -211,6 +218,9 @@ export default function App() {
         if (savedView === 'topic-vocabulary') {
           return { view: 'topic-vocabulary', listId: null, category: null };
         }
+        if (savedView === 'reading-lists') {
+          return { view: 'reading-lists', listId: null, category: null };
+        }
       } catch (e) {}
 
       return { view: 'master', listId: null, category: null };
@@ -219,14 +229,45 @@ export default function App() {
     return { view: 'home', listId: null, category: null };
   };
 
+  const VOCAB_FILTER_PREFS_STORAGE_KEY = 'lexiconvocab_vocab_filter_prefs_v1';
+  const VALID_POS_FILTERS = new Set(['all', 'n', 'v', 'adj', 'adv', 'phrasal_verb', 'idiom', 'collocation']);
+  const VALID_VOCAB_SORTS = new Set(['newest', 'oldest', 'az', 'za', 'starred', 'bookmarked']);
+
+  const loadVocabFilterPrefs = () => {
+    try {
+      const raw = localStorage.getItem(VOCAB_FILTER_PREFS_STORAGE_KEY);
+      if (!raw) return { selectedPos: 'all', sortBy: 'newest' };
+      const parsed = JSON.parse(raw);
+      return {
+        selectedPos: VALID_POS_FILTERS.has(parsed?.selectedPos) ? parsed.selectedPos : 'all',
+        sortBy: VALID_VOCAB_SORTS.has(parsed?.sortBy) ? parsed.sortBy : 'newest',
+      };
+    } catch {
+      return { selectedPos: 'all', sortBy: 'newest' };
+    }
+  };
+
   const initialNav = parseNavState();
+  const initialVocabPrefs = loadVocabFilterPrefs();
   const [currentView, setCurrentView] = useState(initialNav.view);
   const [selectedReadingListId, setSelectedReadingListId] = useState(initialNav.listId);
   const [selectedCategory, setSelectedCategory] = useState(initialNav.category);
   const [selectedFolderId, setSelectedFolderId] = useState(initialNav.folderId || null);
-  const [selectedPos, setSelectedPos] = useState('all');
+  const [selectedPos, setSelectedPos] = useState(initialVocabPrefs.selectedPos);
   const [searchTerm, setSearchTerm] = useState('');
-  const [sortBy, setSortBy] = useState('newest');
+  const [sortBy, setSortBy] = useState(initialVocabPrefs.sortBy);
+
+  // Lưu bộ lọc từ loại & tiêu chí sắp xếp từ vựng để F5 không bị reset
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        VOCAB_FILTER_PREFS_STORAGE_KEY,
+        JSON.stringify({ selectedPos, sortBy })
+      );
+    } catch {
+      // ignore storage errors
+    }
+  }, [selectedPos, sortBy]);
 
   // Ref cho vùng cuộn chính (<main>) để đưa về đầu trang khi chuyển view
   const mainScrollRef = React.useRef(null);
@@ -524,14 +565,31 @@ export default function App() {
     }
   }, [vocabList]);
 
-  const handleOpenAddModal = () => {
+  const [prefillAddData, setPrefillAddData] = useState({ word: '', context: null });
+
+  useEffect(() => {
+    if (!isAddModalOpen) {
+      setPrefillAddData({ word: '', context: null });
+    }
+  }, [isAddModalOpen]);
+
+  const handleOpenAddModal = (prefill = null) => {
     pendingEditDraftIdRef.current = null;
     setEditingVocab(null);
+    const nextWord =
+      typeof prefill === 'string'
+        ? prefill.trim()
+        : typeof prefill?.word === 'string'
+        ? prefill.word.trim()
+        : '';
+    const nextContext = prefill?.context && typeof prefill.context === 'object' ? prefill.context : null;
+    setPrefillAddData({ word: nextWord, context: nextContext });
     setIsAddModalOpen(true);
   };
 
   const handleEditVocab = (vocab) => {
     pendingEditDraftIdRef.current = null;
+    setPrefillAddData({ word: '', context: null });
     setEditingVocab(vocab);
     setIsAddModalOpen(true);
   };
@@ -733,6 +791,119 @@ export default function App() {
     setEditingReadingList(null);
     setIsAddReadingListModalOpen(true);
   };
+
+  // ==================== [READING] Câu hỏi đọc hiểu & nhận bài bằng mã ====================
+  const [isRedeemModalOpen, setIsRedeemModalOpen] = useState(false);
+  const [focusPassageId, setFocusPassageId] = useState(initialNav.passageId || null);
+
+  /** Cập nhật bộ câu hỏi của một bài đọc trong state, không tải lại danh sách */
+  const handlePassageQuestionsSaved = (listId, passageId, questionSet) => {
+    setReadingLists((prev) =>
+      prev.map((r) =>
+        String(r.id) !== String(listId)
+          ? r
+          : {
+              ...r,
+              passages: (r.passages || []).map((p) =>
+                String(p.id) === String(passageId)
+                  ? {
+                      ...p,
+                      questionStartNumber: questionSet.questionStartNumber,
+                      questionGroups: questionSet.groups || [],
+                      paragraphLabels: Boolean(questionSet.paragraphLabels),
+                    }
+                  : p
+              ),
+            }
+      )
+    );
+    showToast('Đã lưu bộ câu hỏi');
+  };
+
+  /** Nhận bài thành công: thay/thêm danh sách đích, mở đúng tab bài đọc mới */
+  const handleShareCodeRedeemed = (res) => {
+    const list = res?.noteList;
+    if (!list?.id) return;
+    const folder = list.folderId ? noteFolders.find((f) => String(f.id) === String(list.folderId)) : null;
+    const enriched = {
+      ...list,
+      folderCode: list.folderCode ?? (folder ? folder.code : null),
+      folderName: list.folderName ?? (folder ? folder.name : null),
+    };
+    setReadingLists((prev) =>
+      prev.some((r) => String(r.id) === String(list.id))
+        ? prev.map((r) => (String(r.id) === String(list.id) ? { ...r, ...enriched } : r))
+        : [...prev, enriched]
+    );
+    setIsRedeemModalOpen(false);
+    setFocusPassageId(res.passageId || null);
+    setSelectedReadingListId(list.id);
+    setSelectedCategory(null);
+    setCurrentView('reading-list');
+    showToast(`Đã thêm bài đọc vào ${list.title || 'danh sách'}`);
+  };
+
+  // Xóa chủ đề bài đọc ở trang Reading Lists ('TOPIC_ONLY' | 'TOPIC_AND_PASSAGES')
+  const handleDeleteReadingTopic = async (topicName, mode = 'TOPIC_ONLY') => {
+    const targetLower = String(topicName || '').trim().toLowerCase();
+    if (!targetLower) return;
+
+    const hasTopic = (passage) =>
+      Array.isArray(passage?.topics) &&
+      passage.topics.some((t) => String(t || '').trim().toLowerCase() === targetLower);
+
+    const affectedLists = (readingLists || []).filter(
+      (list) => Array.isArray(list?.passages) && list.passages.some(hasTopic)
+    );
+    if (affectedLists.length === 0) return;
+
+    let deletedPassageCount = 0;
+    for (const list of affectedLists) {
+      const nextPassages =
+        mode === 'TOPIC_AND_PASSAGES'
+          ? list.passages.filter((p) => {
+              const matched = hasTopic(p);
+              if (matched) deletedPassageCount += 1;
+              return !matched;
+            })
+          : list.passages.map((p) =>
+              hasTopic(p)
+                ? {
+                    ...p,
+                    topics: (p.topics || []).filter(
+                      (t) => String(t || '').trim().toLowerCase() !== targetLower
+                    ),
+                  }
+                : p
+            );
+
+      const payload = {
+        title: list.title,
+        code: list.code,
+        sourceReference: list.sourceReference,
+        note: list.note,
+        folderId: list.folderId,
+        passages: nextPassages.map((p, idx) => ({
+          id: typeof p.id === 'string' && /^[a-f0-9]{24}$/i.test(p.id) ? p.id : null,
+          title: p.title,
+          content: p.content,
+          wordCount: p.wordCount,
+          sortOrder: idx,
+          examCategory: p.examCategory || '',
+          topics: Array.isArray(p.topics) ? p.topics : [],
+        })),
+        passage: nextPassages[0]?.content || null,
+      };
+      await handleUpdateReadingList(list.id, payload, { silent: true, throwOnError: true });
+    }
+
+    if (mode === 'TOPIC_AND_PASSAGES') {
+      showToast(`Đã xóa chủ đề "${topicName}" và ${deletedPassageCount} bài đọc bên trong.`);
+    } else {
+      showToast(`Đã xóa chủ đề "${topicName}". Các bài đọc đã được chuyển sang Chưa gắn chủ đề.`);
+    }
+  };
+  // ==================== [/READING] ====================
 
   const handleEditReadingList = (list) => {
     setDefaultFolderForNewList(list?.folderId || null);
@@ -947,7 +1118,7 @@ export default function App() {
   // Điều hướng trang
   const navigateTo = (view) => {
     setCurrentView(view);
-    if (view === 'master' || view === 'vocab' || view === 'profile' || view === 'list-vocabulary' || view === 'topic-vocabulary') {
+    if (view === 'master' || view === 'vocab' || view === 'profile' || view === 'list-vocabulary' || view === 'topic-vocabulary' || view === 'reading-lists') {
       setSelectedReadingListId(null);
       setSelectedCategory(null);
       setSelectedFolderId(null);
@@ -966,6 +1137,9 @@ export default function App() {
   // Mở trang chi tiết một danh sách từ vựng (List Vocabulary)
   const handleSelectReadingList = (listId) => {
     if (listId == null || listId === '') return;
+    if (String(listId) !== String(selectedReadingListId)) {
+      setFocusPassageId(null);
+    }
     setSelectedReadingListId(String(listId));
     setSelectedCategory(null);
     setSelectedFolderId(null);
@@ -1034,12 +1208,28 @@ export default function App() {
         sessionStorage.removeItem('last_vocab_list_id');
         sessionStorage.removeItem('last_vocab_category');
       } catch (e) {}
+    } else if (currentView === 'reading-lists') {
+      targetPath = '/vocab';
+      params.set('tab', 'reading-lists');
+      try {
+        sessionStorage.setItem('last_vocab_view', 'reading-lists');
+        sessionStorage.removeItem('last_vocab_list_id');
+        sessionStorage.removeItem('last_vocab_category');
+      } catch (e) {}
     } else if (currentView === 'reading-list' && selectedReadingListId) {
       targetPath = '/vocab';
       params.set('list', selectedReadingListId);
+      if (focusPassageId) {
+        params.set('passage', focusPassageId);
+      }
       try {
         sessionStorage.setItem('last_vocab_view', 'reading-list');
         sessionStorage.setItem('last_vocab_list_id', selectedReadingListId);
+        if (focusPassageId) {
+          sessionStorage.setItem('last_vocab_passage_id', focusPassageId);
+        } else {
+          sessionStorage.removeItem('last_vocab_passage_id');
+        }
         sessionStorage.removeItem('last_vocab_category');
       } catch (e) {}
     } else if (currentView === 'category' && selectedCategory) {
@@ -1075,13 +1265,27 @@ export default function App() {
     const currentFull = window.location.pathname + window.location.search;
 
     if (currentFull !== fullTarget) {
-      window.history.pushState(
-        { currentView, selectedReadingListId, selectedCategory, selectedFolderId },
-        '',
-        fullTarget
-      );
+      const currentParams = new URLSearchParams(window.location.search);
+      const isOnlyPassageChange =
+        window.location.pathname === targetPath &&
+        currentView === 'reading-list' &&
+        selectedReadingListId &&
+        currentParams.get('list') === String(selectedReadingListId);
+
+      const historyState = {
+        currentView,
+        selectedReadingListId,
+        focusPassageId,
+        selectedCategory,
+        selectedFolderId,
+      };
+      if (isOnlyPassageChange) {
+        window.history.replaceState(historyState, '', fullTarget);
+      } else {
+        window.history.pushState(historyState, '', fullTarget);
+      }
     }
-  }, [currentView, selectedReadingListId, selectedCategory, selectedFolderId]);
+  }, [currentView, selectedReadingListId, focusPassageId, selectedCategory, selectedFolderId]);
 
   useEffect(() => {
     const handlePopState = () => {
@@ -1093,6 +1297,7 @@ export default function App() {
       const nav = parseNavState();
       setCurrentView(nav.view);
       setSelectedReadingListId(nav.listId);
+      setFocusPassageId(nav.passageId || null);
       setSelectedCategory(nav.category);
       setSelectedFolderId(nav.folderId || null);
     };
@@ -2319,6 +2524,9 @@ export default function App() {
       }
     } catch (err) {
       console.error('Lỗi khi cập nhật Reading List lên Backend:', err);
+      if (options?.throwOnError) {
+        throw err;
+      }
     }
 
     // Local fallback
@@ -2862,6 +3070,7 @@ export default function App() {
         vocabList={vocabList}
         onOpenAddModal={handleOpenAddModal}
         onOpenAddReadingListModal={handleOpenAddReadingListModal}
+        onOpenRedeemShareCode={() => setIsRedeemModalOpen(true)} // [READING]
         onOpenAddFolderModal={handleOpenAddFolderModal}
         onEditFolder={handleEditFolder}
         onDeleteFolder={handleDeleteFolder}
@@ -3089,6 +3298,9 @@ export default function App() {
                 onDeleteVocab={handleDeleteVocab}
                 onDeleteReadingList={handleDeleteReadingList}
                 onUpdateReadingList={handleUpdateReadingList}
+                onPassageQuestionsSaved={handlePassageQuestionsSaved} // [READING]
+                initialPassageId={focusPassageId} // [READING]
+                onActivePassageChange={setFocusPassageId} // [READING]
                 onEditReadingList={handleEditReadingList}
                 showNotification={showNotification}
                 onSelectRelatedWord={handleSelectRelatedWord}
@@ -3097,6 +3309,7 @@ export default function App() {
                 onBackToListVocabulary={() => {
                   setCurrentView('list-vocabulary');
                   setSelectedReadingListId(null);
+                  setFocusPassageId(null);
                   setSelectedCategory(null);
                 }}
                 searchTerm={searchTerm}
@@ -3273,6 +3486,31 @@ export default function App() {
             />
           )}
 
+          {currentView === 'reading-lists' && (
+            <ReadingListsOverviewPage
+              readingLists={readingLists}
+              noteFolders={noteFolders}
+              onSelectReadingList={(listId) => {
+                setSelectedReadingListId(listId);
+                setFocusPassageId(null);
+                setSelectedCategory(null);
+                setCurrentView('reading-list');
+              }}
+              onOpenPassage={(listId, passageId) => {
+                setSelectedReadingListId(listId);
+                setFocusPassageId(passageId || null);
+                setSelectedCategory(null);
+                setCurrentView('reading-list');
+              }}
+              onNavigateToListVocabulary={() => {
+                setCurrentView('list-vocabulary');
+                setSelectedReadingListId(null);
+                setSelectedCategory(null);
+              }}
+              onDeleteReadingTopic={handleDeleteReadingTopic}
+            />
+          )}
+
           {currentView === 'list-vocabulary' && (
             <div className="px-4 sm:px-6 pt-5 pb-8 w-full">
               <ListVocabularyPage
@@ -3285,6 +3523,7 @@ export default function App() {
                   setCurrentView('reading-list');
                 }}
                 onOpenAddReadingListModal={handleOpenAddReadingListModal}
+                onOpenRedeemShareCode={() => setIsRedeemModalOpen(true)} // [READING]
                 onOpenAddFolderModal={handleOpenAddFolderModal}
                 onOpenAddModal={handleOpenAddModal}
                 onEditReadingList={handleEditReadingList}
@@ -3314,6 +3553,7 @@ export default function App() {
                     setCurrentView('reading-list');
                   }}
                   onOpenAddReadingListModal={handleOpenAddReadingListModal}
+                  onOpenRedeemShareCode={() => setIsRedeemModalOpen(true)} // [READING]
                   onOpenAddFolderModal={handleOpenAddFolderModal}
                   onOpenAddModal={handleOpenAddModal}
                   onEditReadingList={handleEditReadingList}
@@ -3357,9 +3597,12 @@ export default function App() {
       <AddVocabModal
         isOpen={isAddModalOpen}
         initialVocab={editingVocab}
+        prefillWord={prefillAddData.word}
+        prefillContext={prefillAddData.context}
         onClose={() => {
           setIsAddModalOpen(false);
           setEditingVocab(null);
+          setPrefillAddData({ word: '', context: null });
         }}
         onSave={handleSaveVocab}
         readingLists={readingLists}
@@ -3471,6 +3714,17 @@ export default function App() {
           setIsAddModalOpen(true);
         }}
       />
+
+      {/* [READING] Modal nhập mã bài đọc được chia sẻ */}
+      {isRedeemModalOpen && (
+        <RedeemShareCodeModal
+          existingLists={readingLists}
+          noteFolders={noteFolders}
+          onClose={() => setIsRedeemModalOpen(false)}
+          onRedeemed={handleShareCodeRedeemed}
+          onCreateFolder={handleSaveNoteFolder}
+        />
+      )}
 
       {/* Modal Thêm / Chỉnh Sửa Danh Sách Bài Đọc (Cấp 3) */}
       <AddReadingListModal

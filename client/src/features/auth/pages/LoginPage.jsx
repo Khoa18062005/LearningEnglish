@@ -135,6 +135,7 @@ export default function LoginPage({
                   <input
                     type="email"
                     value={email}
+                    maxLength={254} // [INPUT] trùng giới hạn server
                     onChange={(e) => {
                       setEmail(e.target.value);
                       if (errorMessage) setErrorMessage('');
@@ -167,6 +168,7 @@ export default function LoginPage({
                   <input
                     type={showPassword ? 'text' : 'password'}
                     value={password}
+                    maxLength={72} // [INPUT] trùng giới hạn server
                     onChange={(e) => {
                       setPassword(e.target.value);
                       if (errorMessage) setErrorMessage('');

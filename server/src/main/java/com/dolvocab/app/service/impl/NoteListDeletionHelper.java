@@ -27,6 +27,7 @@ import java.util.Set;
 public class NoteListDeletionHelper {
 
     private final MongoTemplate mongoTemplate;
+    private final com.dolvocab.app.service.ReadingShareCodeCleaner readingShareCodeCleaner;
 
     /**
      * @param userId               chủ sở hữu, mọi thao tác đều lọc theo user này
@@ -75,6 +76,9 @@ public class NoteListDeletionHelper {
                     new Update().pullAll("noteListIds", listOids.toArray()),
                     Vocabulary.class);
         }
+
+        // [READING] Xóa danh sách thì thu hồi mã chia sẻ của mọi bài đọc trong đó (zdocument/reading.md mục 14.8)
+        readingShareCodeCleaner.revokeForLists(userId, listIdSet);
 
         long deletedListCount = mongoTemplate.remove(
                 Query.query(Criteria.where("userId").is(uid).and("_id").in(listOids)),

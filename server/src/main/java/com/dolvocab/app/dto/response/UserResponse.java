@@ -21,6 +21,7 @@ public class UserResponse {
     private String id;
     private String email;
     private String fullName;
+    private String avatarUrl;
 
     @JsonFormat(pattern = "yyyy-MM-dd")
     private LocalDate dateOfBirth;
@@ -44,6 +45,7 @@ public class UserResponse {
                 .id(user.getId())
                 .email(user.getEmail())
                 .fullName(user.getFullName())
+                .avatarUrl(user.getAvatarUrl())
                 .dateOfBirth(user.getDateOfBirth())
                 .gender(user.getGender())
                 .provinceCode(user.getProvinceCode())

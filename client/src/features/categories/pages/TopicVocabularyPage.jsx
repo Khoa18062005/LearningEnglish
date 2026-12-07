@@ -1,6 +1,8 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import astronautImg from '../../../assets/Chibi_PhiHanhGia.png';
 import { getTopicIcon } from '../../../utils/topicIcons';
+
+const VIEW_PREFS_STORAGE_KEY = 'lexiconvocab_topic_vocab_prefs_v1';
 
 const SORT_OPTIONS = [
   { id: 'newest', label: 'Ngày tạo gần nhất', shortLabel: 'Gần nhất', icon: 'schedule' },
@@ -8,6 +10,17 @@ const SORT_OPTIONS = [
   { id: 'az', label: 'A–Z', shortLabel: 'A–Z', icon: null, title: 'Sắp xếp theo thứ tự A → Z' },
   { id: 'za', label: 'Z–A', shortLabel: 'Z–A', icon: null, title: 'Sắp xếp theo thứ tự Z → A' },
 ];
+
+const loadSavedSortBy = () => {
+  try {
+    const raw = localStorage.getItem(VIEW_PREFS_STORAGE_KEY);
+    if (!raw) return 'newest';
+    const parsed = JSON.parse(raw);
+    return SORT_OPTIONS.some((o) => o.id === parsed?.sortBy) ? parsed.sortBy : 'newest';
+  } catch {
+    return 'newest';
+  }
+};
 
 // Trích xuất timestamp từ ISO date hoặc 8 ký tự đầu của MongoDB ObjectId
 const parseTimestamp = (dateVal, idVal) => {
@@ -32,7 +45,15 @@ export default function TopicVocabularyPage({
   onDeleteCategory,
 }) {
   const [searchTerm, setSearchTerm] = useState('');
-  const [sortBy, setSortBy] = useState('newest');
+  const [sortBy, setSortBy] = useState(loadSavedSortBy);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(VIEW_PREFS_STORAGE_KEY, JSON.stringify({ sortBy }));
+    } catch {
+      // ignore storage errors
+    }
+  }, [sortBy]);
 
   // Tính số lượng từ vựng và lấy mẫu từ cho từng chủ đề
   const topicsWithStats = useMemo(() => {

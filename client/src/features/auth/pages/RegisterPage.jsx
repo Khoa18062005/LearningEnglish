@@ -351,6 +351,7 @@ export default function RegisterPage({
                   <input
                     type="text"
                     value={fullName}
+                    maxLength={120} // [INPUT] trùng giới hạn server
                     onChange={(e) => {
                       setFullName(e.target.value);
                       if (errorMessage) setErrorMessage('');
@@ -374,6 +375,7 @@ export default function RegisterPage({
                   <input
                     type="email"
                     value={email}
+                    maxLength={254} // [INPUT] trùng giới hạn server
                     onChange={(e) => {
                       setEmail(e.target.value);
                       if (errorMessage) setErrorMessage('');
@@ -480,6 +482,7 @@ export default function RegisterPage({
                   <input
                     type={showPassword ? 'text' : 'password'}
                     value={password}
+                    maxLength={72} // [INPUT] trùng giới hạn server
                     onChange={(e) => {
                       setPassword(e.target.value);
                       if (errorMessage) setErrorMessage('');
@@ -562,6 +565,7 @@ export default function RegisterPage({
                   <input
                     type={showConfirmPassword ? 'text' : 'password'}
                     value={confirmPassword}
+                    maxLength={72} // [INPUT] trùng giới hạn server
                     onChange={(e) => {
                       setConfirmPassword(e.target.value);
                       if (errorMessage) setErrorMessage('');

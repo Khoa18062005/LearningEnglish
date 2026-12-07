@@ -4,6 +4,7 @@ import { resolveVocabRelations } from '../../../utils/vocabRelations';
 import { toDisplayImageUrl } from '../../../utils/imageUrl';
 import { getVocabNoteListIds } from '../../../utils/vocabLists';
 import { fetchPhoneticAndAudio } from '../../../utils/phoneticUtils';
+import { resolveWordPos, suggestBaseForm } from '../../../utils/posDetector';
 import { speakVocabVoice, preloadVoice, getCanonicalVoiceUrl } from '../../../utils/voiceEngine';
 import { commitActiveInputThen } from '../../../utils/submitShortcut';
 import { findWordFamilySuggestionsForWord } from '../../../utils/wordFamilyMatcher';
@@ -219,6 +220,8 @@ const findLinkedStandaloneCollocations = (targetWord, allVocabs = []) => {
 export default function AddVocabModal({
   isOpen,
   initialVocab = null,
+  prefillWord = '',
+  prefillContext = null,
   onClose,
   onSave,
   readingLists = [],
@@ -558,13 +561,17 @@ export default function AddVocabModal({
   }, []);
 
   const lastFetchedWordRef = useRef('');
+  // Ghi nhận người dùng đã tự tay chọn từ loại chưa để kết quả tra từ điển không ghi đè lựa chọn thủ công
+  const userTouchedPosRef = useRef(false);
+  const prefillContextRef = useRef(prefillContext);
   // Từ đang nhập và trạng thái mở modal mới nhất, để bỏ qua kết quả tra từ điển về muộn của từ khác
   const currentWordRef = useRef('');
   const isOpenRef = useRef(isOpen);
   useEffect(() => {
     currentWordRef.current = word;
     isOpenRef.current = isOpen;
-  }, [word, isOpen]);
+    prefillContextRef.current = prefillContext;
+  }, [word, isOpen, prefillContext]);
 
   // Auto-fetch phonetic IPA and human audio MP3 with multi-source fallback (hỗ trợ tách dấu cách cho cụm từ như "sewing machine")
   const fetchDictionaryData = async (wordToSearch) => {
@@ -575,7 +582,11 @@ export default function AddVocabModal({
 
     setIsFetchingDict(true);
     try {
-      const { phonetic: foundPhonetic, audio: foundAudio } = await fetchPhoneticAndAudio(query);
+      const {
+        phonetic: foundPhonetic,
+        audio: foundAudio,
+        partOfSpeechList: foundPosList = [],
+      } = await fetchPhoneticAndAudio(query);
 
       // Modal đã đóng hoặc người dùng đã đổi sang từ khác trong lúc chờ: bỏ kết quả này
       if (!isOpenRef.current || currentWordRef.current.trim().toLowerCase() !== query.toLowerCase()) {
@@ -589,6 +600,16 @@ export default function AddVocabModal({
       if (foundAudio) {
         setAudioUrl(foundAudio);
         preloadVoice(query);
+      }
+      // Tự động chọn từ loại chuẩn từ từ điển + ngữ cảnh 2 chiều + NLP compromise khi đang tạo mới và người dùng chưa tự chọn tay
+      if (!initialVocab && !userTouchedPosRef.current && foundPosList.length > 0) {
+        const bestPos = resolveWordPos(query, prefillContextRef.current, foundPosList);
+        if (bestPos) {
+          setPos(bestPos);
+          if (bestPos === 'n') {
+            setCountability((prev) => prev || '[C]');
+          }
+        }
       }
     } catch (err) {
       console.warn('Fetch dictionary error:', err);
@@ -997,6 +1018,7 @@ export default function AddVocabModal({
 
   const resetCreateForm = useCallback(() => {
     lastFetchedWordRef.current = '';
+    userTouchedPosRef.current = false;
     setWord('');
     setMeanings([
       {
@@ -1073,10 +1095,13 @@ export default function AddVocabModal({
       return;
     }
 
+    const normalizedPrefillWord = typeof prefillWord === 'string' ? prefillWord.trim() : '';
     const sessionKey = initialVocab
       ? initialVocab.id
         ? `edit:${initialVocab.id}`
         : `prefill:${initialVocab.word || ''}`
+      : normalizedPrefillWord
+      ? `create-prefill:${normalizedPrefillWord}`
       : 'create';
 
     // Không reset lại form đang nhập khi readingLists/vocabList tải xong nền sau F5
@@ -1123,6 +1148,10 @@ export default function AddVocabModal({
       ])).filter((w) => w.toLowerCase() !== cleanWord);
       const fallbackClose = combinedCloseList.join(', ');
 
+      const currentPos = initialVocab.pos || initialVocab.forms?.[0]?.pos || 'v';
+      const isStandaloneCollocationOrPhrasal =
+        currentPos === 'collocation' || currentPos === 'collocations' || currentPos === 'phrasal_verb';
+
       let parsedMeaningDetails = initialVocab.meaningDetails;
       if (typeof parsedMeaningDetails === 'string') {
         try {
@@ -1152,7 +1181,8 @@ export default function AddVocabModal({
             const finalClose = itemCloseList || (idx === 0 ? fallbackClose : '');
 
             const isPatternOrCollocationExample = (text) => {
-              if (!text) return false;
+              // Thẻ Collocation / Phrasal Verb độc lập lưu ví dụ chính của nét nghĩa vào forms[0].example -> KHÔNG được lọc bỏ
+              if (!text || isStandaloneCollocationOrPhrasal) return false;
               const clean = text.trim().toLowerCase();
               return (initialVocab.forms || []).some(
                 (f) => (f.pattern || f.collocation || f.type === 'phrasal_verb') && (f.example || '').trim().toLowerCase() === clean
@@ -1160,29 +1190,38 @@ export default function AddVocabModal({
             };
 
             const isPatternOrCollocationNote = (text) => {
-              if (!text) return false;
+              if (!text || isStandaloneCollocationOrPhrasal) return false;
               const clean = text.trim().toLowerCase();
               return (initialVocab.forms || []).some(
                 (f) => (f.pattern || f.collocation || f.type === 'phrasal_verb') && (f.note || '').trim().toLowerCase() === clean
               );
             };
 
-            const rawEx = (m.example || '').trim();
+            const fallbackPrimaryEx =
+              idx === 0 && isStandaloneCollocationOrPhrasal
+                ? (initialVocab.example || initialVocab.forms?.[0]?.example || '').trim()
+                : '';
+            const rawEx = (m.example || fallbackPrimaryEx || '').trim();
             const rawNt = (m.note || (typeof m.notes === 'string' ? m.notes : '') || '').trim();
             const cleanEx = isPatternOrCollocationExample(rawEx) ? '' : rawEx;
             const cleanNt = isPatternOrCollocationNote(rawNt) ? '' : rawNt;
 
+            const filteredExList =
+              Array.isArray(m.exampleList) && m.exampleList.length > 0
+                ? cleanTextList(m.exampleList).filter((t) => !isPatternOrCollocationExample(t))
+                : [];
+            const filteredNtList =
+              Array.isArray(m.noteList) && m.noteList.length > 0
+                ? cleanTextList(m.noteList).filter((t) => !isPatternOrCollocationNote(t))
+                : [];
+
             return {
               id: m.id || Date.now() + idx,
               text: m.text || m.meaning || '',
-              example: cleanEx,
-              note: cleanNt,
-              exampleList: Array.isArray(m.exampleList) && m.exampleList.length > 0
-                ? cleanTextList(m.exampleList).filter((t) => !isPatternOrCollocationExample(t))
-                : [cleanEx],
-              noteList: Array.isArray(m.noteList) && m.noteList.length > 0
-                ? cleanTextList(m.noteList).filter((t) => !isPatternOrCollocationNote(t))
-                : [cleanNt],
+              example: cleanEx || filteredExList[0] || '',
+              note: cleanNt || filteredNtList[0] || '',
+              exampleList: filteredExList.length > 0 ? filteredExList : [cleanEx],
+              noteList: filteredNtList.length > 0 ? filteredNtList : [cleanNt],
               synonyms: finalSyn,
               closeMeanings: finalClose,
               showSynonyms: !!finalSyn,
@@ -1194,7 +1233,7 @@ export default function AddVocabModal({
         setMeanings(
           initialVocab.meanings.map((m, idx) => {
             const isPatternOrCollocationExample = (text) => {
-              if (!text) return false;
+              if (!text || isStandaloneCollocationOrPhrasal) return false;
               const clean = text.trim().toLowerCase();
               return (initialVocab.forms || []).some(
                 (f) => (f.pattern || f.collocation || f.type === 'phrasal_verb') && (f.example || '').trim().toLowerCase() === clean
@@ -1202,14 +1241,18 @@ export default function AddVocabModal({
             };
 
             const isPatternOrCollocationNote = (text) => {
-              if (!text) return false;
+              if (!text || isStandaloneCollocationOrPhrasal) return false;
               const clean = text.trim().toLowerCase();
               return (initialVocab.forms || []).some(
                 (f) => (f.pattern || f.collocation || f.type === 'phrasal_verb') && (f.note || '').trim().toLowerCase() === clean
               );
             };
 
-            const rawEx = typeof m === 'string' ? '' : (m.example || '').trim();
+            const fallbackPrimaryEx =
+              idx === 0 && isStandaloneCollocationOrPhrasal
+                ? (initialVocab.example || initialVocab.forms?.[0]?.example || '').trim()
+                : '';
+            const rawEx = (typeof m === 'string' ? fallbackPrimaryEx : (m.example || fallbackPrimaryEx || '')).trim();
             const rawNt = typeof m === 'string' ? '' : (m.note || (typeof m.notes === 'string' ? m.notes : '') || '').trim();
             const cleanEx = isPatternOrCollocationExample(rawEx) ? '' : rawEx;
             const cleanNt = isPatternOrCollocationNote(rawNt) ? '' : rawNt;
@@ -1218,25 +1261,31 @@ export default function AddVocabModal({
               return {
                 id: Date.now() + idx,
                 text: m,
-                example: '',
+                example: cleanEx,
                 note: '',
+                exampleList: [cleanEx],
+                noteList: [''],
                 synonyms: idx === 0 ? fallbackSyn : '',
                 closeMeanings: idx === 0 ? fallbackClose : '',
                 showSynonyms: idx === 0 && !!fallbackSyn,
                 showCloseMeanings: idx === 0 && !!fallbackClose,
               };
             }
+            const filteredExList =
+              Array.isArray(m.exampleList) && m.exampleList.length > 0
+                ? cleanTextList(m.exampleList).filter((t) => !isPatternOrCollocationExample(t))
+                : [];
+            const filteredNtList =
+              Array.isArray(m.noteList) && m.noteList.length > 0
+                ? cleanTextList(m.noteList).filter((t) => !isPatternOrCollocationNote(t))
+                : [];
             return {
               id: m.id || Date.now() + idx,
               text: m.text || m.meaning || '',
-              example: cleanEx,
-              note: cleanNt,
-              exampleList: Array.isArray(m.exampleList) && m.exampleList.length > 0
-                ? cleanTextList(m.exampleList).filter((t) => !isPatternOrCollocationExample(t))
-                : [cleanEx],
-              noteList: Array.isArray(m.noteList) && m.noteList.length > 0
-                ? cleanTextList(m.noteList).filter((t) => !isPatternOrCollocationNote(t))
-                : [cleanNt],
+              example: cleanEx || filteredExList[0] || '',
+              note: cleanNt || filteredNtList[0] || '',
+              exampleList: filteredExList.length > 0 ? filteredExList : [cleanEx],
+              noteList: filteredNtList.length > 0 ? filteredNtList : [cleanNt],
               synonyms: m.synonyms || (idx === 0 ? fallbackSyn : ''),
               closeMeanings: m.closeMeanings || m.nearSynonyms || (idx === 0 ? fallbackClose : ''),
               showSynonyms: !!(m.synonyms || (idx === 0 && fallbackSyn)),
@@ -1250,16 +1299,26 @@ export default function AddVocabModal({
           : [initialVocab.meaning.trim()];
         setMeanings(
           parts.length > 0
-            ? parts.map((p, idx) => ({
-                id: Date.now() + idx,
-                text: p,
-                example: '',
-                note: '',
-                synonyms: idx === 0 ? fallbackSyn : '',
-                closeMeanings: idx === 0 ? fallbackClose : '',
-                showSynonyms: idx === 0 && !!fallbackSyn,
-                showCloseMeanings: idx === 0 && !!fallbackClose,
-              }))
+            ? parts.map((p, idx) => {
+                const primaryEx =
+                  idx === 0
+                    ? (initialVocab.example || (isStandaloneCollocationOrPhrasal ? initialVocab.forms?.[0]?.example : '') || '').trim()
+                    : '';
+                const primaryNt =
+                  idx === 0 ? (initialVocab.note || initialVocab.notes || '').trim() : '';
+                return {
+                  id: Date.now() + idx,
+                  text: p,
+                  example: primaryEx,
+                  note: primaryNt,
+                  exampleList: [primaryEx],
+                  noteList: [primaryNt],
+                  synonyms: idx === 0 ? fallbackSyn : '',
+                  closeMeanings: idx === 0 ? fallbackClose : '',
+                  showSynonyms: idx === 0 && !!fallbackSyn,
+                  showCloseMeanings: idx === 0 && !!fallbackClose,
+                };
+              })
             : [
                 {
                   id: Date.now(),
@@ -1300,7 +1359,6 @@ export default function AddVocabModal({
           },
         ]);
       }
-      const currentPos = initialVocab.pos || initialVocab.forms?.[0]?.pos || 'v';
       setPos(currentPos);
       setCountability(initialVocab.countability || initialVocab.forms?.[0]?.countability || '[C]');
       if (currentPos === 'idiom' || currentPos === 'phrasal_verb' || currentPos === 'collocation') {
@@ -1524,6 +1582,16 @@ export default function AddVocabModal({
         setRestoredDraftAt(null);
         setLastDraftSavedAt(null);
       }
+    } else if (normalizedPrefillWord) {
+      // Mở form thêm mới có điền sẵn từ bôi đen từ bài đọc (vẫn giữ defaultReadingList, tự nhận diện từ loại theo ngữ cảnh + NLP, tự tra phiên âm & kiểm tra trùng)
+      resetCreateForm();
+      setWord(normalizedPrefillWord);
+      const instantPos = resolveWordPos(normalizedPrefillWord, prefillContext);
+      if (instantPos) {
+        setPos(instantPos);
+      }
+      setRestoredDraftAt(null);
+      setLastDraftSavedAt(null);
     } else if (savedDraft && savedDraft.mode === 'create') {
       // Khôi phục bản nháp thêm mới chưa lưu (sau F5, mất mạng hoặc đóng nhầm)
       resetCreateForm();
@@ -1542,7 +1610,7 @@ export default function AddVocabModal({
       isHydratedRef.current = true;
     }, 0);
     return () => clearTimeout(hydrateTimer);
-  }, [isOpen, initialVocab, defaultCategory, defaultReadingList, applyDraftData, resetCreateForm, hydrationTrigger]);
+  }, [isOpen, initialVocab, prefillWord, prefillContext, defaultCategory, defaultReadingList, applyDraftData, resetCreateForm, hydrationTrigger]);
 
   // Luôn giữ bản chụp mới nhất của form để flush tức thì khi F5 / đóng tab / đóng modal
   const isPrefillOnlyNew = Boolean(initialVocab && !initialVocab.id);
@@ -1910,6 +1978,7 @@ export default function AddVocabModal({
 
   // Handle POS switch in Section 1
   const handleSelectPos = (newPos) => {
+    userTouchedPosRef.current = true;
     setPos(newPos);
     if (newPos === 'n' && !countability) {
       setCountability('[C]');
@@ -1920,6 +1989,12 @@ export default function AddVocabModal({
       lastFetchedWordRef.current = '';
     }
   };
+
+  // Gợi ý dạng nguyên mẫu / số ít (vd: ideas -> idea, played -> play) khi thêm từ mới; mặc định vẫn giữ nguyên từ đang nhập nếu không chọn
+  const baseFormSuggestion = useMemo(() => {
+    if (initialVocab?.id) return '';
+    return suggestBaseForm(word, pos);
+  }, [initialVocab?.id, word, pos]);
 
   // Gợi ý Word Family thông minh dựa trên phân tích gốc từ tiếng Anh (vd: accountant <-> accounting)
   const familySuggestions = useMemo(
@@ -2889,42 +2964,72 @@ export default function AddVocabModal({
                           : 'vd: lease, fluctuate, accountant'}
                       </span>
                     </label>
-                    <div className="relative">
-                      <input
-                        type="text"
-                        value={word}
-                        onChange={(e) => setWord(e.target.value)}
-                        onBlur={() => {
-                          if (!hasPhonetic) return;
-                          const trimmed = word.trim();
-                          // Sửa từ có sẵn mà chưa đổi chữ: giữ phiên âm đã lưu
-                          if (
-                            initialVocab?.phonetic &&
-                            trimmed.toLowerCase() === (initialVocab.word || '').trim().toLowerCase()
-                          ) {
-                            return;
+                    <div
+                      className={`flex items-center gap-1.5 w-full h-12 pl-3.5 pr-2.5 bg-white rounded-xl border shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-all ${
+                        exactDuplicateMatch || embeddedCollocationDuplicateMatch
+                          ? 'border-amber-400 focus-within:border-amber-500 focus-within:ring-2 focus-within:ring-amber-500/20'
+                          : 'border-slate-300/90 hover:border-slate-400 focus-within:border-crimson-primary focus-within:ring-2 focus-within:ring-crimson-primary/20'
+                      }`}
+                    >
+                      <div className="relative flex-1 min-w-0 h-full flex items-center">
+                        <input
+                          type="text"
+                          value={word}
+                          maxLength={150} // [INPUT] trùng giới hạn server
+                          onChange={(e) => setWord(e.target.value)}
+                          onBlur={() => {
+                            if (!hasPhonetic) return;
+                            const trimmed = word.trim();
+                            // Sửa từ có sẵn mà chưa đổi chữ: giữ phiên âm đã lưu
+                            if (
+                              initialVocab?.phonetic &&
+                              trimmed.toLowerCase() === (initialVocab.word || '').trim().toLowerCase()
+                            ) {
+                              return;
+                            }
+                            if (trimmed && (!phonetic || trimmed.toLowerCase() !== lastFetchedWordRef.current.toLowerCase())) {
+                              fetchDictionaryData(trimmed);
+                            }
+                          }}
+                          placeholder={
+                            pos === 'idiom'
+                              ? 'Nhập thành ngữ hoặc cụm từ...'
+                              : pos === 'phrasal_verb'
+                              ? 'Nhập cụm động từ (vd: pick up, look after)...'
+                              : pos === 'collocation'
+                              ? 'Nhập cụm collocation (vd: make a decision)...'
+                              : 'Nhập từ vựng tiếng Anh...'
                           }
-                          if (trimmed && (!phonetic || trimmed.toLowerCase() !== lastFetchedWordRef.current.toLowerCase())) {
-                            fetchDictionaryData(trimmed);
-                          }
-                        }}
-                        placeholder={
-                          pos === 'idiom'
-                            ? 'Nhập thành ngữ hoặc cụm từ...'
-                            : pos === 'phrasal_verb'
-                            ? 'Nhập cụm động từ (vd: pick up, look after)...'
-                            : pos === 'collocation'
-                            ? 'Nhập cụm collocation (vd: make a decision)...'
-                            : 'Nhập từ vựng tiếng Anh...'
-                        }
-                        className={`w-full h-12 pl-3.5 pr-9 bg-white rounded-xl font-headline text-base sm:text-lg font-extrabold tracking-tight text-slate-950 placeholder:font-body placeholder:text-sm placeholder:text-slate-400 placeholder:font-normal border shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-all outline-none ${
-                          exactDuplicateMatch || embeddedCollocationDuplicateMatch
-                            ? 'border-amber-400 focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20'
-                            : 'border-slate-300/90 hover:border-slate-400 focus:border-crimson-primary focus:ring-2 focus:ring-crimson-primary/20'
-                        }`}
-                        required
-                        autoFocus={!isTouchDevice()}
-                      />
+                          className="w-full h-full bg-transparent font-headline text-base sm:text-lg font-extrabold tracking-tight text-slate-950 placeholder:font-body placeholder:text-sm placeholder:text-slate-400 placeholder:font-normal outline-none"
+                          required
+                          autoFocus={!isTouchDevice()}
+                        />
+                        {baseFormSuggestion && (
+                          <div className="pointer-events-none absolute inset-0 flex items-center overflow-hidden">
+                            <span
+                              aria-hidden="true"
+                              className="invisible whitespace-pre font-headline text-base sm:text-lg font-extrabold tracking-tight"
+                            >
+                              {word}
+                            </span>
+                            <button
+                              type="button"
+                              onMouseDown={(e) => {
+                                e.preventDefault();
+                                setWord(baseFormSuggestion);
+                                setPhonetic('');
+                                setAudioUrl('');
+                                lastFetchedWordRef.current = '';
+                              }}
+                              title={`Đổi sang "${baseFormSuggestion}"`}
+                              className="pointer-events-auto relative z-10 ml-2 inline-flex items-center gap-1 font-headline text-base sm:text-lg font-semibold tracking-tight text-slate-400 hover:text-slate-600 transition-colors cursor-pointer whitespace-nowrap select-none"
+                            >
+                              <span>→</span>
+                              <span>{baseFormSuggestion}</span>
+                            </button>
+                          </div>
+                        )}
+                      </div>
                       {word && (
                         <button
                           type="button"
@@ -2934,7 +3039,7 @@ export default function AddVocabModal({
                             setAudioUrl('');
                             lastFetchedWordRef.current = '';
                           }}
-                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-1 cursor-pointer"
+                          className="shrink-0 text-slate-400 hover:text-slate-600 p-1 cursor-pointer flex items-center justify-center"
                           title="Xóa từ đang nhập"
                         >
                           <span className="material-symbols-outlined text-[17px]">cancel</span>
@@ -2963,6 +3068,7 @@ export default function AddVocabModal({
                         <input
                           type="text"
                           value={phonetic}
+                          maxLength={150} // [INPUT] trùng giới hạn server
                           onChange={(e) => setPhonetic(e.target.value)}
                           placeholder={isFetchingDict ? 'Đang lấy phiên âm...' : 'vd: /liːs/'}
                           className={`w-full h-12 pl-3.5 pr-28 bg-white rounded-xl text-sm font-mono font-semibold text-slate-800 placeholder:text-slate-400 placeholder:font-sans placeholder:text-xs placeholder:font-normal border shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-all outline-none ${
@@ -4140,6 +4246,7 @@ export default function AddVocabModal({
                       <input
                         type="url"
                         value={imageUrl}
+                        maxLength={2000} // [INPUT] trùng giới hạn server
                         onChange={(e) => {
                           setImageUrl(e.target.value);
                           setImagePreviewError(false);
@@ -4689,6 +4796,7 @@ export default function AddVocabModal({
                       <input
                         type="text"
                         value={synonyms}
+                        maxLength={1000} // [INPUT] trùng giới hạn server
                         onChange={(e) => setSynonyms(e.target.value)}
                         placeholder="vd: assume, depart, adopt..."
                         className="flex-1 h-10 px-3 bg-white rounded-xl text-xs font-medium text-slate-800 border border-slate-200 focus:border-crimson-primary focus:ring-2 focus:ring-crimson-primary/15 transition-all outline-none"

@@ -60,7 +60,9 @@ const broadcastAuthEvent = (payload) => {
 export const saveAuthSession = (authResponse) => {
   if (!authResponse) return;
   if (authResponse.accessToken) safeStorage.set('access_token', authResponse.accessToken);
-  if (authResponse.refreshToken) safeStorage.set('refresh_token', authResponse.refreshToken);
+  // [INPUT] Refresh token giờ nằm trong cookie HttpOnly do server đặt (zdocument/input.md mục 7.2);
+  // xóa bản cũ còn lưu trong localStorage từ phiên trước
+  safeStorage.remove('refresh_token');
   if (authResponse.user) safeStorage.set('current_user', JSON.stringify(authResponse.user));
   broadcastAuthEvent({ type: 'SESSION_REFRESHED', accessToken: authResponse.accessToken || null });
 };
@@ -70,8 +72,19 @@ export const clearAuthSession = () => {
   safeStorage.remove('refresh_token');
   safeStorage.remove('current_user');
   safeStorage.remove(REFRESH_LOCK_KEY);
+  // [READING] Câu trả lời đang làm dở của bài đọc chỉ sống trong phiên đăng nhập (zdocument/reading.md mục 3.5)
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      Object.keys(sessionStorage)
+        .filter((k) => k.startsWith('reading_answers_') || k.startsWith('reading_question_draft_'))
+        .forEach((k) => sessionStorage.removeItem(k));
+    }
+  } catch {
+    /* bỏ qua */
+  }
 };
 
+/** Chỉ còn dùng cho phiên cũ đăng nhập trước khi chuyển sang cookie; phiên mới luôn trả null */
 export const getRefreshToken = () => safeStorage.get('refresh_token');
 
 // Chờ tối đa ~1.5s nếu một tab khác đang chạy refresh để dùng luôn token mới mà không gửi trùng refresh token cũ
@@ -141,10 +154,9 @@ let refreshPromise = null;
 
 const refreshSession = (failedAccessToken) => {
   if (!refreshPromise) {
+    // Refresh token nằm trong cookie HttpOnly nên JS không đọc được; chỉ phiên cũ mới còn token ở localStorage
     const initialRefreshToken = getRefreshToken();
     refreshPromise = (async () => {
-      if (!initialRefreshToken) throw new Error('Không có refresh token');
-
       // Nếu một tab khác đang giữ khóa refresh, chờ ngắn để nhận token mới
       const lockUntil = Number(safeStorage.get(REFRESH_LOCK_KEY) || 0);
       if (lockUntil > Date.now()) {
@@ -164,10 +176,12 @@ const refreshSession = (failedAccessToken) => {
 
       safeStorage.set(REFRESH_LOCK_KEY, String(Date.now() + 5000));
       try {
+        const legacyToken = latestRefreshBefore || initialRefreshToken;
         const response = await fetch(`${API_BASE_URL}/auth/refresh`, {
           method: 'POST',
+          credentials: 'include', // gửi kèm cookie refresh token
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ refreshToken: latestRefreshBefore || initialRefreshToken }),
+          body: JSON.stringify(legacyToken ? { refreshToken: legacyToken } : {}),
         });
 
         if (!response.ok) {
@@ -199,13 +213,19 @@ const expireSession = () => {
 
 export const request = async (endpoint, options = {}, isRetry = false) => {
   const token = safeStorage.get('access_token');
+  const isFormData = typeof FormData !== 'undefined' && options.body instanceof FormData;
   const headers = {
-    'Content-Type': 'application/json',
+    ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
     ...options.headers,
   };
+  if (isFormData) {
+    delete headers['Content-Type'];
+    delete headers['content-type'];
+  }
 
   const response = await fetch(`${API_BASE_URL}${endpoint}`, {
+    credentials: 'include', // [INPUT] nhận / gửi cookie refresh token (đăng nhập, đăng xuất)
     ...options,
     headers,
   });
@@ -243,7 +263,13 @@ export const request = async (endpoint, options = {}, isRetry = false) => {
 
 export default {
   get: (endpoint, options) => request(endpoint, { ...options, method: 'GET' }),
-  post: (endpoint, body, options) => request(endpoint, { ...options, method: 'POST', body: JSON.stringify(body) }),
-  put: (endpoint, body, options) => request(endpoint, { ...options, method: 'PUT', body: JSON.stringify(body) }),
+  post: (endpoint, body, options) => {
+    const isFormData = typeof FormData !== 'undefined' && body instanceof FormData;
+    return request(endpoint, { ...options, method: 'POST', body: isFormData ? body : JSON.stringify(body) });
+  },
+  put: (endpoint, body, options) => {
+    const isFormData = typeof FormData !== 'undefined' && body instanceof FormData;
+    return request(endpoint, { ...options, method: 'PUT', body: isFormData ? body : JSON.stringify(body) });
+  },
   delete: (endpoint, options) => request(endpoint, { ...options, method: 'DELETE' }),
 };

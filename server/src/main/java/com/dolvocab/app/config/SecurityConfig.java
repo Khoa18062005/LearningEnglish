@@ -87,7 +87,7 @@ public class SecurityConfig {
                                 "/api/v1/auth/google",
                                 "/api/v1/auth/google/config"
                         ).permitAll()
-                        .requestMatchers("/api/v1/auth/me", "/api/v1/auth/profile").authenticated()
+                        .requestMatchers("/api/v1/auth/me", "/api/v1/auth/profile", "/api/v1/auth/avatar").authenticated()
                         .requestMatchers("/api/v1/**").authenticated()
                         .anyRequest().authenticated()
                 );

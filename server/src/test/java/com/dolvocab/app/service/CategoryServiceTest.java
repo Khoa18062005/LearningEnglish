@@ -43,6 +43,9 @@ class CategoryServiceTest {
     @Mock
     private MongoTemplate mongoTemplate;
 
+    @Mock
+    private com.dolvocab.app.service.UserQuota userQuota; // [INPUT] giới hạn dữ liệu mỗi tài khoản
+
     @InjectMocks
     private CategoryServiceImpl categoryService;
 

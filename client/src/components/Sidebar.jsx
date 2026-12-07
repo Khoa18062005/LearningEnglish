@@ -16,6 +16,7 @@ export default function Sidebar({
   vocabList = [],
   onOpenAddModal,
   onOpenAddReadingListModal,
+  onOpenRedeemShareCode, // [READING]
   onOpenAddFolderModal,
   onEditFolder,
   onDeleteFolder,
@@ -836,8 +837,8 @@ export default function Sidebar({
         isSidebarCollapsed ? '-translate-x-full' : 'translate-x-0'
       }`}
     >
-      <div ref={sidebarNavScrollRef} className="flex flex-col flex-1 overflow-y-auto">
-        {/* Brand Header */}
+      <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
+        {/* Brand Header (Cố định trên cùng, không cuộn theo danh sách nav) */}
         <div
           className={`h-16 px-4 flex items-center justify-between border-b shrink-0 ${
             isCosmicMode ? 'border-slate-800/90' : 'border-slate-line/60'
@@ -891,8 +892,11 @@ export default function Sidebar({
           )}
         </div>
 
-        {/* Navigation Sections */}
-        <div className="px-3 py-3.5 flex flex-col">
+        {/* Navigation Sections (Chỉ vùng menu bên dưới cuộn dọc) */}
+        <div
+          ref={sidebarNavScrollRef}
+          className="px-3 py-3.5 flex flex-col flex-1 min-h-0 overflow-y-auto custom-scrollbar"
+        >
           <nav className="flex flex-col gap-1">
             <button
               type="button"
@@ -1113,6 +1117,35 @@ export default function Sidebar({
                             Thêm danh sách từ vựng
                           </span>
                         </button>
+
+                        {/* [READING] Nhập mã bài đọc được chia sẻ */}
+                        {onOpenRedeemShareCode && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setIsAddMenuOpen(false);
+                              onOpenRedeemShareCode();
+                            }}
+                            className={`relative w-full px-2.5 py-2 rounded-xl flex items-center gap-2.5 text-left text-xs font-medium transition-colors cursor-pointer group ${
+                              isCosmicMode
+                                ? 'text-slate-200 hover:bg-slate-800 hover:text-white'
+                                : 'text-slate-700 hover:bg-slate-100 hover:text-slate-950'
+                            }`}
+                          >
+                            <div
+                              className={`w-6 h-6 rounded-lg border flex items-center justify-center group-hover:scale-105 transition-transform shrink-0 shadow-2xs ${
+                                isCosmicMode
+                                  ? 'bg-slate-800 border-slate-700 text-slate-200'
+                                  : 'bg-slate-100 border-slate-200 text-slate-700'
+                              }`}
+                            >
+                              <span className="material-symbols-outlined text-[15px]">key</span>
+                            </div>
+                            <span className={`leading-tight font-semibold ${isCosmicMode ? 'text-slate-100' : 'text-slate-800'}`}>
+                              Nhập mã bài đọc
+                            </span>
+                          </button>
+                        )}
                       </div>
                     )}
                   </div>
@@ -1886,6 +1919,51 @@ export default function Sidebar({
                   </div>
                 )}
               </div>
+
+              {/* Reading Lists: Tổng hợp toàn bộ bài đọc & câu hỏi từ mọi danh sách từ vựng */}
+              {(() => {
+                const totalPassagesCount = (readingLists || []).reduce((sum, list) => {
+                  if (Array.isArray(list?.passages) && list.passages.length > 0) {
+                    return sum + list.passages.length;
+                  }
+                  if (list?.passage && String(list.passage).replace(/<[^>]+>/g, '').trim().length > 0) {
+                    return sum + 1;
+                  }
+                  return sum;
+                }, 0);
+                const isReadingListsActive = currentView === 'reading-lists';
+                return (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCurrentView('reading-lists');
+                      setSelectedReadingListId(null);
+                      setSelectedCategory(null);
+                    }}
+                    className={`flex items-center justify-between px-3 py-2 rounded-lg transition-all text-left text-sm cursor-pointer ${
+                      isReadingListsActive
+                        ? 'bg-crimson-primary text-white font-semibold shadow-[0_2px_8px_rgba(227,30,36,0.22)]'
+                        : navItemIdle
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className="material-symbols-outlined text-[18px] shrink-0">newspaper</span>
+                      <span className="truncate">Reading Lists</span>
+                    </div>
+                    {totalPassagesCount > 0 && (
+                      <span
+                        className={`text-[10px] font-medium px-1.5 py-0.5 rounded-full tabular-nums shrink-0 ${
+                          isReadingListsActive
+                            ? 'bg-white/20 text-white font-semibold'
+                            : countPillIdle
+                        }`}
+                      >
+                        {totalPassagesCount}
+                      </span>
+                    )}
+                  </button>
+                );
+              })()}
             </nav>
         </div>
       </div>

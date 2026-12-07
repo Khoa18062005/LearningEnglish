@@ -56,7 +56,7 @@ export default function VocabDetailModal({
       role="dialog"
       aria-modal="true"
       data-stacked-detail={stacked ? 'true' : undefined}
-      className={`fixed inset-0 ${stacked ? 'z-[70]' : 'z-50'} flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-200 max-sm:p-2`}
+      className={`fixed inset-0 ${stacked ? 'z-[70]' : 'z-[58]'} flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-200 max-sm:p-2`}
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}

@@ -25,4 +25,7 @@ public interface CategoryRepository extends MongoRepository<Category, String> {
     default boolean existsByNameIgnoreCaseAndUserId(String name, String userId) {
         return existsByNameLowerAndUserId(name != null ? name.trim().toLowerCase() : null, userId);
     }
+
+    /** [INPUT] Đếm để giới hạn số bản ghi mỗi tài khoản (UserQuota) */
+    long countByUserId(String userId);
 }

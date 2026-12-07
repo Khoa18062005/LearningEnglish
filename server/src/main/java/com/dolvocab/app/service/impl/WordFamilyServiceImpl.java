@@ -34,6 +34,7 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class WordFamilyServiceImpl implements WordFamilyService {
 
+    private final com.dolvocab.app.service.UserQuota userQuota; // [INPUT]
     private final WordFamilyRepository wordFamilyRepository;
     private final SecurityUtils securityUtils;
     private final MongoTemplate mongoTemplate;
@@ -100,6 +101,7 @@ public class WordFamilyServiceImpl implements WordFamilyService {
     @Transactional
     public WordFamilyResponse createWordFamily(String rootWord, String description) {
         User currentUser = securityUtils.getCurrentUser();
+        userQuota.checkWordFamilies(currentUser.getId());
         WordFamily wf = getOrCreateWordFamily(rootWord, description, currentUser);
         return mapToResponse(wf, currentUser.getId());
     }

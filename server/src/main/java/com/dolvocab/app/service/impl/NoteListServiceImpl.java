@@ -38,12 +38,14 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class NoteListServiceImpl implements NoteListService {
 
+    private final com.dolvocab.app.service.UserQuota userQuota; // [INPUT]
     private final NoteListRepository noteListRepository;
     private final NoteFolderRepository noteFolderRepository;
     private final VocabularyRepository vocabularyRepository;
     private final SecurityUtils securityUtils;
     private final MongoTemplate mongoTemplate;
     private final NoteListDeletionHelper noteListDeletionHelper;
+    private final com.dolvocab.app.service.ReadingShareCodeCleaner readingShareCodeCleaner;
 
     private int countWords(String text) {
         if (text == null || text.isBlank()) return 0;
@@ -64,6 +66,11 @@ public class NoteListServiceImpl implements NoteListService {
                         .sortOrder(rp.getSortOrder())
                         .createdAt(rp.getCreatedAt())
                         .updatedAt(rp.getUpdatedAt())
+                        .questionStartNumber(rp.getQuestionStartNumber() != null ? rp.getQuestionStartNumber() : 1)
+                        .paragraphLabels(Boolean.TRUE.equals(rp.getParagraphLabels()))
+                        .examCategory(rp.getExamCategory())
+                        .topics(rp.getTopics() != null ? new ArrayList<>(rp.getTopics()) : new ArrayList<>())
+                        .questionGroups(rp.getQuestionGroups() != null ? rp.getQuestionGroups() : new ArrayList<>())
                         .build());
             }
         } else if (fallbackLegacyPassage != null && !fallbackLegacyPassage.trim().isEmpty()) {
@@ -73,9 +80,43 @@ public class NoteListServiceImpl implements NoteListService {
                     .content(fallbackLegacyPassage)
                     .wordCount(countWords(fallbackLegacyPassage))
                     .sortOrder(0)
+                    .questionStartNumber(1)
+                    .topics(new ArrayList<>())
+                    .questionGroups(new ArrayList<>())
                     .build());
         }
         return list;
+    }
+
+    private static final java.util.Set<String> UPPERCASE_EXAM_CODES = java.util.Set.of(
+            "IELTS", "TOEIC", "PTE", "TOEFL", "SAT", "ACT", "GRE", "GMAT", "VSTEP", "KET", "PET", "FCE", "CAE", "CPE"
+    );
+
+    private static String normalizeExamCategory(String raw) {
+        if (raw == null) return null;
+        String cleaned = raw.trim().replaceAll("\\s+", " ");
+        if (cleaned.isEmpty()) return null;
+        if (cleaned.length() > 40) cleaned = cleaned.substring(0, 40).trim();
+        String upper = cleaned.toUpperCase(java.util.Locale.ROOT);
+        return UPPERCASE_EXAM_CODES.contains(upper) ? upper : cleaned;
+    }
+
+    private static List<String> normalizeTopics(List<String> rawTopics) {
+        List<String> result = new ArrayList<>();
+        if (rawTopics == null) return result;
+        Set<String> seenLower = new HashSet<>();
+        for (String item : rawTopics) {
+            if (item == null) continue;
+            String cleaned = item.trim().replaceAll("\\s+", " ");
+            if (cleaned.isEmpty()) continue;
+            if (cleaned.length() > 50) cleaned = cleaned.substring(0, 50).trim();
+            String key = cleaned.toLowerCase(java.util.Locale.ROOT);
+            if (seenLower.add(key)) {
+                result.add(cleaned);
+                if (result.size() >= 5) break;
+            }
+        }
+        return result;
     }
 
     private NoteListResponse toResponse(NoteList list, long count, NoteFolder folder) {
@@ -165,6 +206,7 @@ public class NoteListServiceImpl implements NoteListService {
     @Transactional
     public NoteListResponse createNoteList(NoteListCreateRequest request) {
         User currentUser = securityUtils.getCurrentUser();
+        userQuota.checkNoteLists(currentUser.getId());
         String code = request.getCode();
         if (code == null || code.trim().isEmpty()) {
             code = generateNextAvailableCode(currentUser.getId());
@@ -207,7 +249,7 @@ public class NoteListServiceImpl implements NoteListService {
                 if (hasTitle || hasContent) {
                     String pTitle = hasTitle ? pr.getTitle().trim() : ("Bài đọc " + (order + 1));
                     String pContent = pr.getContent() != null ? HtmlSanitizer.sanitizeTipTapHtml(pr.getContent()) : "";
-                    int wc = (pr.getWordCount() != null && pr.getWordCount() > 0) ? pr.getWordCount() : countWords(pContent);
+                    int wc = countWords(pContent); // [INPUT] luôn tính lại từ nội dung đã lọc, không tin số client gửi
                     String pid = (pr.getId() != null && ObjectId.isValid(pr.getId())) ? pr.getId() : new ObjectId().toHexString();
 
                     ReadingPassage rp = ReadingPassage.builder()
@@ -215,7 +257,9 @@ public class NoteListServiceImpl implements NoteListService {
                             .title(pTitle)
                             .content(pContent)
                             .wordCount(wc)
-                            .sortOrder(pr.getSortOrder() != null ? pr.getSortOrder() : order)
+                            .sortOrder(order) // [INPUT] thứ tự theo vị trí trong danh sách gửi lên
+                            .examCategory(normalizeExamCategory(pr.getExamCategory()))
+                            .topics(normalizeTopics(pr.getTopics()))
                             .build();
                     list.getPassages().add(rp);
                     order++;
@@ -271,6 +315,8 @@ public class NoteListServiceImpl implements NoteListService {
                 if (old.getId() != null) existingById.put(old.getId(), old);
             }
             list.getPassages().clear();
+            // [READING] Theo dõi bài đọc còn giữ để thu hồi mã chia sẻ của bài bị xóa (mục 14.8)
+            Set<String> keptPassageIds = new HashSet<>();
             int order = 0;
             for (ReadingPassageRequest pr : request.getPassages()) {
                 boolean hasTitle = pr.getTitle() != null && !pr.getTitle().trim().isEmpty();
@@ -278,25 +324,49 @@ public class NoteListServiceImpl implements NoteListService {
                 if (hasTitle || hasContent) {
                     String pTitle = hasTitle ? pr.getTitle().trim() : ("Bài đọc " + (order + 1));
                     String pContent = pr.getContent() != null ? HtmlSanitizer.sanitizeTipTapHtml(pr.getContent()) : "";
-                    int wc = (pr.getWordCount() != null && pr.getWordCount() > 0) ? pr.getWordCount() : countWords(pContent);
+                    int wc = countWords(pContent); // [INPUT] luôn tính lại từ nội dung đã lọc, không tin số client gửi
                     // Chỉ giữ ID nếu bài đọc đó thực sự thuộc danh sách này; ngược lại sinh ID mới
                     ReadingPassage previous = pr.getId() != null ? existingById.get(pr.getId()) : null;
                     String pid = previous != null ? previous.getId() : new ObjectId().toHexString();
+
+                    String resolvedExamCategory = pr.getExamCategory() != null
+                            ? normalizeExamCategory(pr.getExamCategory())
+                            : (previous != null ? previous.getExamCategory() : null);
+                    List<String> resolvedTopics = pr.getTopics() != null
+                            ? normalizeTopics(pr.getTopics())
+                            : (previous != null && previous.getTopics() != null
+                                ? new ArrayList<>(previous.getTopics())
+                                : new ArrayList<>());
 
                     ReadingPassage rp = ReadingPassage.builder()
                             .id(pid)
                             .title(pTitle)
                             .content(pContent)
                             .wordCount(wc)
-                            .sortOrder(pr.getSortOrder() != null ? pr.getSortOrder() : order)
+                            .sortOrder(order) // [INPUT] thứ tự theo vị trí trong danh sách gửi lên
+                            .examCategory(resolvedExamCategory)
+                            .topics(resolvedTopics)
                             .build();
                     if (previous != null && previous.getCreatedAt() != null) {
                         rp.setCreatedAt(previous.getCreatedAt());
+                    }
+                    // [READING] Câu hỏi chỉ thay đổi qua API câu hỏi: giữ nguyên bộ câu hỏi của bài đọc cũ,
+                    // nếu không mọi lần lưu bài đọc (sửa nội dung, highlight, đổi thứ tự tab) sẽ xóa sạch câu hỏi.
+                    // zdocument/reading.md mục 5.3
+                    if (previous != null) {
+                        rp.setQuestionStartNumber(previous.getQuestionStartNumber() != null ? previous.getQuestionStartNumber() : 1);
+                        rp.setQuestionGroups(previous.getQuestionGroups() != null ? previous.getQuestionGroups() : new ArrayList<>());
+                        rp.setParagraphLabels(previous.getParagraphLabels());
+                        keptPassageIds.add(previous.getId());
                     }
                     list.getPassages().add(rp);
                     order++;
                 }
             }
+            // [READING] Bài đọc không còn trong danh sách -> thu hồi mã chia sẻ của nó (zdocument/reading.md mục 14.8)
+            Set<String> removedPassageIds = new HashSet<>(existingById.keySet());
+            removedPassageIds.removeAll(keptPassageIds);
+            readingShareCodeCleaner.revokeForPassages(currentUser.getId(), list.getId(), removedPassageIds);
         }
 
         NoteList saved;

@@ -39,6 +39,7 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class VocabularyServiceImpl implements VocabularyService {
 
+    private final com.dolvocab.app.service.UserQuota userQuota; // [INPUT]
     private final VocabularyRepository vocabularyRepository;
     private final CategoryRepository categoryRepository;
     private final NoteListRepository noteListRepository;
@@ -156,6 +157,7 @@ public class VocabularyServiceImpl implements VocabularyService {
     @Transactional
     public VocabDetailResponse createVocabulary(VocabCreateRequest request) {
         User currentUser = securityUtils.getCurrentUser();
+        userQuota.checkVocabularies(currentUser.getId());
         String cleanWord = request.getWord().trim();
 
         String requestPos = request.getPos();

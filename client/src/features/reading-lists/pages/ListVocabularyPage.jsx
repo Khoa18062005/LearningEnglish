@@ -9,6 +9,7 @@ export default function ListVocabularyPage({
   vocabList = [],
   onSelectList,
   onOpenAddReadingListModal,
+  onOpenRedeemShareCode, // [READING] nhập mã bài đọc được chia sẻ
   onOpenAddFolderModal,
   onEditReadingList,
   onDeleteReadingList,
@@ -1377,6 +1378,19 @@ export default function ListVocabularyPage({
                           post_add
                         </span>
                         <span className="truncate">Thêm danh sách</span>
+                      </button>
+                    )}
+                    {/* [READING] Nhập mã bài đọc (zdocument/reading.md mục 14.10) */}
+                    {onOpenRedeemShareCode && (
+                      <button
+                        type="button"
+                        onClick={onOpenRedeemShareCode}
+                        className="group/btn h-10 px-4 max-sm:px-3 max-sm:justify-center rounded-xl bg-slate-950/85 hover:bg-slate-950 text-white font-semibold text-xs border border-white/15 shadow-sm hover:shadow-md hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.98] transition-all duration-200 inline-flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-[#c41b26]"
+                      >
+                        <span className="material-symbols-outlined text-[17px] leading-none text-amber-300 transition-transform duration-200 group-hover/btn:scale-110">
+                          key
+                        </span>
+                        <span className="truncate">Nhập mã bài đọc</span>
                       </button>
                     )}
                   </>

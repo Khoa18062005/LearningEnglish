@@ -34,6 +34,7 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class NoteFolderServiceImpl implements NoteFolderService {
 
+    private final com.dolvocab.app.service.UserQuota userQuota; // [INPUT]
     private final NoteFolderRepository noteFolderRepository;
     private final NoteListRepository noteListRepository;
     private final VocabularyRepository vocabularyRepository;
@@ -121,6 +122,7 @@ public class NoteFolderServiceImpl implements NoteFolderService {
     @Transactional
     public NoteFolderResponse createFolder(NoteFolderRequest request) {
         User currentUser = securityUtils.getCurrentUser();
+        userQuota.checkFolders(currentUser.getId());
         String name = request.getName().trim();
         String rawCode = request.getCode() != null ? request.getCode().trim().replaceAll("[^a-zA-Z0-9]", "").toUpperCase() : "";
         String code = !rawCode.isEmpty()

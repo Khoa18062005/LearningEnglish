@@ -7,17 +7,20 @@
     "dev": "vite",
     "build": "vite build",
     "lint": "eslint .",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "node --test \"src/**/__tests__/*.test.js\""
   },
   "dependencies": {
     "@tiptap/extension-color": "^3.33.0",
     "@tiptap/extension-highlight": "^3.33.0",
     "@tiptap/extension-placeholder": "^3.33.0",
+    "@tiptap/extension-table": "^3.33.0",
     "@tiptap/extension-text-align": "^3.33.0",
     "@tiptap/extension-text-style": "^3.33.0",
     "@tiptap/pm": "^3.33.0",
     "@tiptap/react": "^3.33.0",
     "@tiptap/starter-kit": "^3.33.0",
+    "compromise": "^14.21.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },

@@ -27,4 +27,7 @@ public interface WordFamilyRepository extends MongoRepository<WordFamily, String
     default boolean existsByRootWordIgnoreCaseAndUserId(String rootWord, String userId) {
         return existsByRootWordLowerAndUserId(rootWord != null ? rootWord.trim().toLowerCase() : null, userId);
     }
+
+    /** [INPUT] Đếm để giới hạn số bản ghi mỗi tài khoản (UserQuota) */
+    long countByUserId(String userId);
 }

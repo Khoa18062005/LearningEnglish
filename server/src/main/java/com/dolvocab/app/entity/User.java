@@ -30,6 +30,9 @@ public class User {
 
     private String fullName;
 
+    /** Đường dẫn ảnh đại diện lưu trên Cloudinary CDN (HTTPS) */
+    private String avatarUrl;
+
     private LocalDate dateOfBirth;
 
     @Builder.Default
