@@ -1583,12 +1583,26 @@ export default function AddVocabModal({
         setLastDraftSavedAt(null);
       }
     } else if (normalizedPrefillWord) {
-      // Mở form thêm mới có điền sẵn từ bôi đen từ bài đọc (vẫn giữ defaultReadingList, tự nhận diện từ loại theo ngữ cảnh + NLP, tự tra phiên âm & kiểm tra trùng)
+      // Mở form thêm mới có điền sẵn từ bôi đen từ bài đọc (vẫn giữ defaultReadingList, tự nhận diện từ loại theo ngữ cảnh + NLP, tự điền câu ngữ cảnh vào Ví dụ, tự tra phiên âm & kiểm tra trùng)
       resetCreateForm();
       setWord(normalizedPrefillWord);
       const instantPos = resolveWordPos(normalizedPrefillWord, prefillContext);
       if (instantPos) {
         setPos(instantPos);
+      }
+      const prefillSentence =
+        typeof prefillContext?.sentence === 'string'
+          ? prefillContext.sentence.replace(/\s+/g, ' ').trim()
+          : '';
+      if (
+        prefillSentence &&
+        prefillSentence.toLowerCase() !== normalizedPrefillWord.toLowerCase()
+      ) {
+        setMeanings((prev) =>
+          prev.map((m, idx) =>
+            idx === 0 ? { ...m, example: prefillSentence, exampleList: [prefillSentence] } : m
+          )
+        );
       }
       setRestoredDraftAt(null);
       setLastDraftSavedAt(null);

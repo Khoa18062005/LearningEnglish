@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { getVocabNoteListIds, vocabInList } from '../utils/vocabLists';
 import { getTopicIcon } from '../utils/topicIcons';
 import MoveFolderConfirmModal from '../features/reading-lists/components/MoveFolderConfirmModal';
+import brandLogo from '../assets/Avatar.png';
 
 export default function Sidebar({
   currentView,
@@ -856,13 +857,13 @@ export default function Sidebar({
             }}
             title="Về trang chủ"
           >
-            <div
-              className={`w-9 h-9 rounded-xl bg-crimson-primary flex items-center justify-center text-white shadow-sm ${
+            <img
+              src={brandLogo}
+              alt="LexiconVocab"
+              className={`w-9 h-9 rounded-xl object-cover shrink-0 shadow-sm ${
                 isCosmicMode ? 'shadow-crimson-primary/30' : 'shadow-red-200'
               }`}
-            >
-              <span className="material-symbols-outlined text-[20px]">menu_book</span>
-            </div>
+            />
             <span
               className={`font-headline font-bold text-base leading-none tracking-tight ${
                 isCosmicMode ? 'text-white' : 'text-text-high-contrast'
@@ -898,23 +899,6 @@ export default function Sidebar({
           className="px-3 py-3.5 flex flex-col flex-1 min-h-0 overflow-y-auto custom-scrollbar"
         >
           <nav className="flex flex-col gap-1">
-            <button
-              type="button"
-              onClick={() => {
-                setCurrentView('profile');
-                setSelectedReadingListId(null);
-                setSelectedCategory(null);
-              }}
-              className={`flex items-center gap-2.5 px-3 py-2 rounded-lg transition-all text-left text-sm cursor-pointer ${
-                currentView === 'profile'
-                  ? 'bg-crimson-primary text-white font-semibold shadow-[0_2px_8px_rgba(227,30,36,0.22)]'
-                  : navItemIdle
-              }`}
-            >
-              <span className="material-symbols-outlined text-[18px]">account_circle</span>
-              <span>Profile</span>
-            </button>
-
             <button
               type="button"
               onClick={() => {
@@ -1817,7 +1801,11 @@ export default function Sidebar({
 
                 {/* Sub-items: Danh sách các chủ đề con */}
                 {isTopicVocabularyOpen && (
-                  <div className={`ml-4 pl-2.5 my-1 border-l-2 ${treeBorderCls} flex flex-col gap-0.5 max-h-[220px] overflow-y-auto pr-2 custom-scrollbar`}>
+                  <div
+                    className={`ml-4 pl-2.5 my-1 border-l-2 ${treeBorderCls} flex flex-col gap-0.5 pr-2 ${
+                      categories.length > 5 ? 'max-h-[168px] overflow-y-auto custom-scrollbar' : ''
+                    }`}
+                  >
                     {categories.length === 0 ? (
                       <button
                         type="button"
@@ -1838,7 +1826,7 @@ export default function Sidebar({
                           <div
                             key={cat.id || cat.name}
                             ref={isSelected ? activeCategoryRef : null}
-                            className={`group relative flex items-center justify-between px-2 py-1.5 rounded-lg transition-all text-left text-xs ${
+                            className={`group relative flex items-center justify-between h-8 shrink-0 px-2 rounded-lg transition-all text-left text-xs ${
                               isSelected
                                 ? 'bg-crimson-primary text-white font-semibold shadow-[0_2px_8px_rgba(227,30,36,0.22)]'
                                 : subItemIdle
@@ -1964,6 +1952,23 @@ export default function Sidebar({
                   </button>
                 );
               })()}
+
+              <button
+                type="button"
+                onClick={() => {
+                  setCurrentView('profile');
+                  setSelectedReadingListId(null);
+                  setSelectedCategory(null);
+                }}
+                className={`flex items-center gap-2.5 px-3 py-2 rounded-lg transition-all text-left text-sm cursor-pointer ${
+                  currentView === 'profile'
+                    ? 'bg-crimson-primary text-white font-semibold shadow-[0_2px_8px_rgba(227,30,36,0.22)]'
+                    : navItemIdle
+                }`}
+              >
+                <span className="material-symbols-outlined text-[18px]">account_circle</span>
+                <span>Profile</span>
+              </button>
             </nav>
         </div>
       </div>

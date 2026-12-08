@@ -159,6 +159,7 @@ function ReadOnlyQuestionsPreview({ questionGroups = [], questionStartNumber = 1
 export default function RedeemShareCodeModal({
   existingLists = [],
   noteFolders = [],
+  defaultTargetListId = null,
   onClose,
   onRedeemed,
   onCreateFolder,
@@ -270,13 +271,31 @@ export default function RedeemShareCodeModal({
       setNewTitle(res?.title || '');
       setRedeemExamCategory(res?.examCategory || '');
       setRedeemTopics(Array.isArray(res?.topics) ? res.topics : []);
-      // Chọn mặc định: nếu thư mục riêng lẻ có sẵn danh sách thì ưu tiên chọn danh sách có sẵn, không thì tạo mới
-      const hasStandaloneLists = existingLists.some(
-        (l) => l?.id && !l.folderId && (l.passages?.length || 0) < MAX_PASSAGES_PER_LIST
-      );
-      setSelectedFolderCode(STANDALONE_FOLDER_CODE);
-      setListMode(hasStandaloneLists ? 'existing' : 'new');
-      setTargetListId('');
+      // Chọn mặc định: nếu mở từ một danh sách cụ thể (và chưa đầy 50 bài) thì chọn sẵn thư mục + danh sách đó
+      const preferredList = defaultTargetListId
+        ? existingLists.find(
+            (l) =>
+              l?.id &&
+              String(l.id) === String(defaultTargetListId) &&
+              (l.passages?.length || 0) < MAX_PASSAGES_PER_LIST
+          )
+        : null;
+
+      if (preferredList) {
+        setSelectedFolderCode(
+          preferredList.folderId ? String(preferredList.folderId) : STANDALONE_FOLDER_CODE
+        );
+        setListMode('existing');
+        setTargetListId(String(preferredList.id));
+      } else {
+        // Ngược lại: nếu thư mục riêng lẻ có sẵn danh sách thì ưu tiên chọn danh sách có sẵn, không thì tạo mới
+        const hasStandaloneLists = existingLists.some(
+          (l) => l?.id && !l.folderId && (l.passages?.length || 0) < MAX_PASSAGES_PER_LIST
+        );
+        setSelectedFolderCode(STANDALONE_FOLDER_CODE);
+        setListMode(hasStandaloneLists ? 'existing' : 'new');
+        setTargetListId('');
+      }
       setStep('preview');
     } catch (err) {
       setError(errorMessage(err, 'Mã không hợp lệ hoặc đã bị thu hồi.'));

@@ -3,7 +3,9 @@ import ErrorPopup from '../../../components/ErrorPopup';
 import { authApi } from '../../../api/authApi';
 import { saveAuthSession } from '../../../api/axiosClient';
 import AuthBanner from '../components/AuthBanner';
+import AuthFormCosmicBackdrop2D from '../components/AuthFormCosmicBackdrop2D';
 import GoogleSignInButton from '../components/GoogleSignInButton';
+import brandLogo from '../../../assets/Avatar.png';
 
 export default function LoginPage({
   onNavigateRegister,
@@ -95,15 +97,19 @@ export default function LoginPage({
   return (
     <div /* [MOBILE] max-lg:h-dvh: chiều cao theo màn hình thật, không bị thanh địa chỉ che */ className="h-screen max-lg:h-dvh w-full overflow-hidden bg-white lg:bg-[linear-gradient(to_right,#ffffff_50%,#B91C1C_50%)] flex flex-col lg:flex-row selection:bg-surface-crimson-soft selection:text-crimson-dark">
       {/* Left Form Column */}
-      <div className="w-full lg:w-1/2 h-full overflow-y-auto overscroll-contain flex flex-col items-center justify-center py-8 px-6 sm:px-10 lg:px-12 bg-white">
-        <div className="max-w-[420px] w-full my-auto">
+      <div className="relative w-full lg:w-1/2 h-full overflow-hidden bg-white">
+        <AuthFormCosmicBackdrop2D />
+        <div className="relative z-10 w-full h-full overflow-y-auto overscroll-contain flex flex-col items-center justify-center py-8 px-6 sm:px-10 lg:px-12">
+          <div className="max-w-[420px] w-full my-auto">
             {/* Centered Brand & Header Section */}
             <div className="text-center mb-7">
-              {/* Logo Cuốn Sách vô giữa */}
-              <div className="flex justify-center mb-3">
-                <div className="w-12 h-12 rounded-2xl bg-crimson-primary text-white flex items-center justify-center font-black shadow-[0_6px_18px_rgba(227,30,36,0.25)] transition-transform hover:scale-105">
-                  <span className="material-symbols-outlined text-[26px]">menu_book</span>
-                </div>
+              {/* Logo LexiconVocab */}
+              <div className="flex justify-center mb-3.5">
+                <img
+                  src={brandLogo}
+                  alt="LexiconVocab"
+                  className="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl object-cover shadow-[0_8px_22px_rgba(227,30,36,0.25)] transition-transform hover:scale-105"
+                />
               </div>
 
               {/* Chữ Lexicon Vocab LMS màu đỏ */}
@@ -253,6 +259,7 @@ export default function LoginPage({
             </div>
           </div>
         </div>
+      </div>
 
         {/* Right Hero Card Column: Cố định 100% chiều cao và chiều ngang nửa phải, không khoảng trắng dư thừa */}
         <div className="hidden lg:flex lg:w-1/2 h-full overflow-hidden shrink-0">

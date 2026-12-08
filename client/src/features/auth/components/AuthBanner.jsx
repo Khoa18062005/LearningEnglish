@@ -1,5 +1,6 @@
 import { useId } from 'react';
 import astronautImg from '@/assets/Chibi_PhiHanhGia_LoginRegister.png';
+import brandLogo from '@/assets/Avatar.png';
 
 const INK = '#261512';
 
@@ -393,8 +394,12 @@ export default function AuthBanner({
       <div className="relative z-10 max-w-2xl mx-auto text-center pt-2 px-2">
         {showLogo && (
           <div className="flex justify-center mb-4">
-            <div className="w-16 h-16 sm:w-[70px] sm:h-[70px] rounded-full bg-white text-crimson-primary flex items-center justify-center shadow-[0_10px_25px_rgba(0,0,0,0.2)] transition-transform hover:scale-105">
-              <span className="material-symbols-outlined text-[32px] sm:text-[34px]">menu_book</span>
+            <div className="w-16 h-16 sm:w-[70px] sm:h-[70px] rounded-2xl bg-white p-1 flex items-center justify-center overflow-hidden shadow-[0_10px_25px_rgba(0,0,0,0.2)] transition-transform hover:scale-105">
+              <img
+                src={brandLogo}
+                alt="LexiconVocab"
+                className="w-full h-full rounded-xl object-cover"
+              />
             </div>
           </div>
         )}

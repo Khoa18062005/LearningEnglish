@@ -4,6 +4,7 @@ import { authApi } from '../../../api/authApi';
 import { saveAuthSession } from '../../../api/axiosClient';
 import AuthBanner from '../components/AuthBanner';
 import OtpBlackHoleVerifier from '../components/OtpBlackHoleVerifier';
+import brandLogo from '../../../assets/Avatar.png';
 
 export default function VerifyOtpPage({
   registrationData,
@@ -263,10 +264,12 @@ export default function VerifyOtpPage({
 
             {/* Header Section */}
             <div className="text-center mb-6">
-              <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-surface-crimson-soft text-crimson-primary mb-3 shadow-xs border border-border-crimson-tint">
-                <span className="material-symbols-outlined text-[30px]">
-                  mark_email_read
-                </span>
+              <div className="flex justify-center mb-3.5">
+                <img
+                  src={brandLogo}
+                  alt="LexiconVocab"
+                  className="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl object-cover shadow-[0_8px_22px_rgba(227,30,36,0.25)] transition-transform hover:scale-105"
+                />
               </div>
               <h1 className="text-2xl sm:text-3xl font-extrabold text-text-high-contrast tracking-tight font-sans">
                 Xác thực mã OTP

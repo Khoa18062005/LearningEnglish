@@ -3,6 +3,7 @@ import ErrorPopup from '../../../components/ErrorPopup';
 import { authApi } from '../../../api/authApi';
 import { locationApi } from '../../../api/locationApi';
 import AuthBanner from '../components/AuthBanner';
+import AuthFormCosmicBackdrop2D from '../components/AuthFormCosmicBackdrop2D';
 import GoogleSignInButton from '../components/GoogleSignInButton';
 import { saveAuthSession } from '../../../api/axiosClient';
 import DatePicker from '../../../components/DatePicker';
@@ -317,11 +318,13 @@ export default function RegisterPage({
   return (
     <div /* [MOBILE] max-lg:h-dvh: chiều cao theo màn hình thật, không bị thanh địa chỉ che */ className="h-screen max-lg:h-dvh w-full overflow-hidden bg-white lg:bg-[linear-gradient(to_right,#ffffff_50%,#B91C1C_50%)] flex flex-col lg:flex-row selection:bg-surface-crimson-soft selection:text-crimson-dark">
       {/* Left Form Column: Cuộn độc lập, ngăn chặn overscroll ra ngoài window */}
-      <div className="w-full lg:w-1/2 h-full overflow-y-auto overscroll-contain flex flex-col items-center justify-start py-8 sm:py-10 px-6 sm:px-10 lg:px-12 bg-white custom-scrollbar">
-        <div
-          ref={formContainerRef}
-          className="max-w-[460px] w-full my-auto py-2"
-        >
+      <div className="relative w-full lg:w-1/2 h-full overflow-hidden bg-white">
+        <AuthFormCosmicBackdrop2D />
+        <div className="relative z-10 w-full h-full overflow-y-auto overscroll-contain flex flex-col items-center justify-start py-8 sm:py-10 px-6 sm:px-10 lg:px-12 custom-scrollbar">
+          <div
+            ref={formContainerRef}
+            className="max-w-[460px] w-full my-auto py-2"
+          >
             {/* Centered Header Section */}
             <div className="text-center mb-6">
               {/* Tiêu đề Đăng ký tài khoản */}
@@ -666,6 +669,7 @@ export default function RegisterPage({
             </div>
           </div>
         </div>
+      </div>
 
         {/* Right Hero Card Column: Cố định 100% chiều cao nửa phải, không khoảng trắng dư thừa */}
         <div className="hidden lg:flex lg:w-1/2 h-full overflow-hidden shrink-0">

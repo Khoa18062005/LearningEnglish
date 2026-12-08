@@ -133,6 +133,7 @@ export default function ReadingListView({
   existingLists = [],
   noteFolders = [],
   onOpenAddModal,
+  onOpenRedeemShareCode, // [READING] mở modal nhập mã bài đọc được chia sẻ
   onPronounce,
   onEditVocab,
   onDeleteVocab,
@@ -158,6 +159,53 @@ export default function ReadingListView({
   const [localSortBy, setLocalSortBy] = React.useState('newest');
   const activeSortBy = setSortBy ? sortBy : localSortBy;
   const handleSortChange = setSortBy || setLocalSortBy;
+
+  // Menu dropdown khi bấm nút (+) bên cạnh nút Toàn màn hình: Tạo bài đọc mới / Nhập mã bài đọc
+  const [isAddPassageMenuOpen, setIsAddPassageMenuOpen] = React.useState(false);
+  const [addPassageMenuPos, setAddPassageMenuPos] = React.useState({ top: 0, left: 0 });
+  const addPassageBtnRef = React.useRef(null);
+  const addPassageMenuRef = React.useRef(null);
+
+  const updateAddPassageMenuPosition = React.useCallback(() => {
+    const btn = addPassageBtnRef.current;
+    if (!btn) return;
+    const rect = btn.getBoundingClientRect();
+    const menuWidth = 208;
+    const left = Math.max(8, Math.min(rect.right - menuWidth, window.innerWidth - menuWidth - 8));
+    setAddPassageMenuPos({
+      top: rect.bottom + 6,
+      left,
+    });
+  }, []);
+
+  React.useEffect(() => {
+    if (!isAddPassageMenuOpen) return;
+    updateAddPassageMenuPosition();
+    const handlePointerDown = (e) => {
+      if (
+        addPassageBtnRef.current?.contains(e.target) ||
+        addPassageMenuRef.current?.contains(e.target)
+      ) {
+        return;
+      }
+      setIsAddPassageMenuOpen(false);
+    };
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') setIsAddPassageMenuOpen(false);
+    };
+    const handleReposition = () => updateAddPassageMenuPosition();
+
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('resize', handleReposition);
+    window.addEventListener('scroll', handleReposition, true);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('resize', handleReposition);
+      window.removeEventListener('scroll', handleReposition, true);
+    };
+  }, [isAddPassageMenuOpen, updateAddPassageMenuPosition]);
 
   const parentFolder = React.useMemo(() => {
     if (readingList?.folderId) {
@@ -887,35 +935,15 @@ export default function ReadingListView({
   };
 
   const handleSwitchPassageMode = (nextMode) => {
-    if (nextMode === editingPassageMode) return;
+    if (nextMode === editingPassageMode || isUploadingPassageImage) return;
     const hasCurrentText = !isEmptyPassageContent(editingPassageContent);
     const hasCurrentImages = editingPassageImages.length > 0;
     const hasExistingDataInCurrentMode =
       (editingPassageMode === 'text' && hasCurrentText) ||
       (editingPassageMode === 'image' && hasCurrentImages);
 
-    if (!hasExistingDataInCurrentMode) {
-      setEditingPassageMode(nextMode);
-      return;
-    }
-
-    const msg =
-      editingPassageMode === 'text'
-        ? 'Bài đọc hiện đang có nội dung văn bản. Nếu chuyển sang dạng Hình ảnh và lưu, nội dung văn bản cũ sẽ bị thay thế. Bạn có muốn chuyển không?'
-        : `Bài đọc hiện đang có ${editingPassageImages.length} hình ảnh. Nếu chuyển sang dạng Văn bản và lưu, các hình ảnh cũ sẽ bị thay thế. Bạn có muốn chuyển không?`;
-
-    if (showNotification) {
-      showNotification({
-        title: 'Chuyển đổi định dạng bài đọc?',
-        message: msg,
-        type: 'warning',
-        confirmText: 'Vẫn chuyển',
-        cancelText: 'Giữ nguyên',
-        onConfirm: () => setEditingPassageMode(nextMode),
-      });
-    } else if (window.confirm(msg)) {
-      setEditingPassageMode(nextMode);
-    }
+    if (hasExistingDataInCurrentMode) return;
+    setEditingPassageMode(nextMode);
   };
 
   const handleToggleEditPassage = () => {
@@ -2317,14 +2345,75 @@ export default function ReadingListView({
                     </button>
 
                     <button
+                      ref={addPassageBtnRef}
                       type="button"
-                      onClick={handleAddNewPassageInline}
+                      onClick={() => {
+                        if (onOpenRedeemShareCode) {
+                          if (!isAddPassageMenuOpen) updateAddPassageMenuPosition();
+                          setIsAddPassageMenuOpen((prev) => !prev);
+                        } else {
+                          handleAddNewPassageInline();
+                        }
+                      }}
                       disabled={isSavingPassage}
-                      className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-500 hover:text-crimson-primary hover:bg-slate-100 transition-colors cursor-pointer border border-slate-200/80 hover:border-crimson-primary/40"
-                      title="Thêm bài đọc mới"
+                      aria-haspopup={onOpenRedeemShareCode ? 'menu' : undefined}
+                      aria-expanded={onOpenRedeemShareCode ? isAddPassageMenuOpen : undefined}
+                      className={`w-7 h-7 rounded-lg flex items-center justify-center transition-colors cursor-pointer border ${
+                        isAddPassageMenuOpen
+                          ? 'text-crimson-primary bg-slate-100 border-crimson-primary/40'
+                          : 'text-slate-500 hover:text-crimson-primary hover:bg-slate-100 border-slate-200/80 hover:border-crimson-primary/40'
+                      }`}
+                      title={onOpenRedeemShareCode ? 'Thêm bài đọc hoặc nhập mã' : 'Thêm bài đọc mới'}
+                      aria-label={onOpenRedeemShareCode ? 'Thêm bài đọc hoặc nhập mã' : 'Thêm bài đọc mới'}
                     >
                       <span className="material-symbols-outlined text-[18px]">add</span>
                     </button>
+
+                    {isAddPassageMenuOpen &&
+                      onOpenRedeemShareCode &&
+                      createPortal(
+                        <div
+                          ref={addPassageMenuRef}
+                          role="menu"
+                          style={{
+                            position: 'fixed',
+                            top: `${addPassageMenuPos.top}px`,
+                            left: `${addPassageMenuPos.left}px`,
+                          }}
+                          className="z-[65] w-52 p-1.5 rounded-2xl bg-white border border-slate-200/90 shadow-xl flex flex-col gap-1 animate-in fade-in zoom-in-95 duration-150"
+                        >
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setIsAddPassageMenuOpen(false);
+                              handleAddNewPassageInline();
+                            }}
+                            className="w-full px-2.5 py-2 rounded-xl flex items-center gap-2.5 text-left text-xs font-semibold text-slate-800 hover:bg-slate-100 hover:text-slate-950 transition-colors cursor-pointer group"
+                          >
+                            <span className="w-6 h-6 rounded-lg bg-slate-100 border border-slate-200 text-slate-700 group-hover:text-crimson-primary group-hover:border-crimson-primary/30 flex items-center justify-center shrink-0 transition-colors">
+                              <span className="material-symbols-outlined text-[15px]">note_add</span>
+                            </span>
+                            <span className="leading-tight">Tạo bài đọc mới</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setIsAddPassageMenuOpen(false);
+                              onOpenRedeemShareCode(readingList?.id);
+                            }}
+                            className="w-full px-2.5 py-2 rounded-xl flex items-center gap-2.5 text-left text-xs font-semibold text-slate-800 hover:bg-slate-100 hover:text-slate-950 transition-colors cursor-pointer group"
+                          >
+                            <span className="w-6 h-6 rounded-lg bg-slate-100 border border-slate-200 text-slate-700 group-hover:text-crimson-primary group-hover:border-crimson-primary/30 flex items-center justify-center shrink-0 transition-colors">
+                              <span className="material-symbols-outlined text-[15px]">key</span>
+                            </span>
+                            <span className="leading-tight">Nhập mã bài đọc</span>
+                          </button>
+                        </div>,
+                        document.body
+                      )}
 
                     <button
                       type="button"
@@ -2483,6 +2572,11 @@ export default function ReadingListView({
                   const isCurrentImagePassage = isImageOnlyPassage(current?.content || '');
                   const isCurrentPassageEmpty = isEmptyPassageContent(current?.content || '');
 
+                  const hasEditingPassageContent =
+                    editingPassageMode === 'image'
+                      ? editingPassageImages.length > 0 || isUploadingPassageImage
+                      : !isEmptyPassageContent(editingPassageContent);
+
                   const passageHeader = (
                     <div className="px-5 sm:px-6 py-3.5 sm:py-4 max-sm:px-3.5 max-sm:py-3 border-b border-slate-200/80 bg-white shrink-0">
                       {/* Sub-header trong bài đọc */}
@@ -2515,43 +2609,45 @@ export default function ReadingListView({
                                 className="font-bold text-xs sm:text-sm text-crimson-primary bg-white border border-slate-200 rounded-lg px-2.5 py-1 focus:border-slate-300 focus:outline-none flex-1 min-w-[160px] max-w-md shadow-2xs"
                               />
 
-                              {/* Nút chuyển đổi dạng Văn bản / Hình ảnh nằm bên phải ô tiêu đề bài đọc */}
-                              <div
-                                className="inline-flex items-center p-0.5 rounded-xl bg-slate-100 border border-slate-200/80 shrink-0"
-                                role="tablist"
-                                aria-label="Chế độ nhập bài đọc"
-                              >
-                                <button
-                                  type="button"
-                                  role="tab"
-                                  aria-selected={editingPassageMode === 'text'}
-                                  onClick={() => handleSwitchPassageMode('text')}
-                                  className={`h-7 px-2.5 rounded-lg text-[11.5px] font-bold inline-flex items-center gap-1 transition-all cursor-pointer ${
-                                    editingPassageMode === 'text'
-                                      ? 'bg-white text-crimson-primary shadow-2xs'
-                                      : 'text-slate-500 hover:text-slate-800'
-                                  }`}
-                                  title="Soạn bài đọc dạng văn bản"
+                              {/* Nút chuyển đổi dạng Văn bản / Hình ảnh — chỉ hiện khi bài đọc chưa có nội dung */}
+                              {!hasEditingPassageContent && (
+                                <div
+                                  className="inline-flex items-center p-0.5 rounded-xl bg-slate-100 border border-slate-200/80 shrink-0"
+                                  role="tablist"
+                                  aria-label="Chế độ nhập bài đọc"
                                 >
-                                  <span className="material-symbols-outlined text-[15px]">article</span>
-                                  <span>Văn bản</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  role="tab"
-                                  aria-selected={editingPassageMode === 'image'}
-                                  onClick={() => handleSwitchPassageMode('image')}
-                                  className={`h-7 px-2.5 rounded-lg text-[11.5px] font-bold inline-flex items-center gap-1 transition-all cursor-pointer ${
-                                    editingPassageMode === 'image'
-                                      ? 'bg-white text-crimson-primary shadow-2xs'
-                                      : 'text-slate-500 hover:text-slate-800'
-                                  }`}
-                                  title="Tải lên hoặc dán ảnh chụp đề bài (TOEIC vé, hóa đơn, báo...)"
-                                >
-                                  <span className="material-symbols-outlined text-[15px]">image</span>
-                                  <span>Hình ảnh</span>
-                                </button>
-                              </div>
+                                  <button
+                                    type="button"
+                                    role="tab"
+                                    aria-selected={editingPassageMode === 'text'}
+                                    onClick={() => handleSwitchPassageMode('text')}
+                                    className={`h-7 px-2.5 rounded-lg text-[11.5px] font-bold inline-flex items-center gap-1 transition-all cursor-pointer ${
+                                      editingPassageMode === 'text'
+                                        ? 'bg-white text-crimson-primary shadow-2xs'
+                                        : 'text-slate-500 hover:text-slate-800'
+                                    }`}
+                                    title="Soạn bài đọc dạng văn bản"
+                                  >
+                                    <span className="material-symbols-outlined text-[15px]">article</span>
+                                    <span>Văn bản</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    role="tab"
+                                    aria-selected={editingPassageMode === 'image'}
+                                    onClick={() => handleSwitchPassageMode('image')}
+                                    className={`h-7 px-2.5 rounded-lg text-[11.5px] font-bold inline-flex items-center gap-1 transition-all cursor-pointer ${
+                                      editingPassageMode === 'image'
+                                        ? 'bg-white text-crimson-primary shadow-2xs'
+                                        : 'text-slate-500 hover:text-slate-800'
+                                    }`}
+                                    title="Tải lên hoặc dán ảnh chụp đề bài (TOEIC vé, hóa đơn, báo...)"
+                                  >
+                                    <span className="material-symbols-outlined text-[15px]">image</span>
+                                    <span>Hình ảnh</span>
+                                  </button>
+                                </div>
+                              )}
                             </>
                           ) : (
                             <h3 className="font-headline font-bold text-sm sm:text-base text-crimson-primary truncate">
@@ -3321,15 +3417,28 @@ export default function ReadingListView({
                 </div>
               </div>
 
-              <button
-                type="button"
-                onClick={handleAddNewPassageInline}
-                className="group inline-flex items-center gap-1.5 px-3.5 py-2 max-sm:px-3 max-sm:py-1.5 rounded-xl max-sm:rounded-lg bg-white hover:bg-crimson-primary border border-slate-200/90 hover:border-crimson-primary text-slate-800 hover:text-white text-xs font-bold transition-all cursor-pointer shadow-2xs shrink-0"
-              >
-                <span className="material-symbols-outlined text-[16px] text-crimson-primary group-hover:text-white transition-colors">add_circle</span>
-                <span className="max-sm:hidden">Thêm nội dung bài đọc</span>
-                <span className="hidden max-sm:inline">Thêm bài đọc</span>
-              </button>
+              <div className="flex items-center gap-2 shrink-0 flex-wrap justify-end">
+                {onOpenRedeemShareCode && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenRedeemShareCode(readingList?.id)}
+                    className="group inline-flex items-center gap-1.5 px-3 py-2 max-sm:px-2.5 max-sm:py-1.5 rounded-xl max-sm:rounded-lg bg-white hover:bg-slate-900 border border-slate-200/90 hover:border-slate-900 text-slate-700 hover:text-white text-xs font-bold transition-all cursor-pointer shadow-2xs shrink-0"
+                  >
+                    <span className="material-symbols-outlined text-[16px] text-slate-500 group-hover:text-white transition-colors">key</span>
+                    <span>Nhập mã bài đọc</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={handleAddNewPassageInline}
+                  className="group inline-flex items-center gap-1.5 px-3.5 py-2 max-sm:px-3 max-sm:py-1.5 rounded-xl max-sm:rounded-lg bg-white hover:bg-crimson-primary border border-slate-200/90 hover:border-crimson-primary text-slate-800 hover:text-white text-xs font-bold transition-all cursor-pointer shadow-2xs shrink-0"
+                >
+                  <span className="material-symbols-outlined text-[16px] text-crimson-primary group-hover:text-white transition-colors">add_circle</span>
+                  <span className="max-sm:hidden">Thêm nội dung bài đọc</span>
+                  <span className="hidden max-sm:inline">Thêm bài đọc</span>
+                </button>
+              </div>
             </section>
           )
         )}

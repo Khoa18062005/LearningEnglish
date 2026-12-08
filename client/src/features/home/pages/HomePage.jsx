@@ -1,3 +1,6 @@
+import brandLogo from '../../../assets/Avatar.png';
+import HomeCosmicLayer2D from '../components/HomeCosmicLayer2D';
+
 const ALPHABET_LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
 
 export default function HomePage({
@@ -9,9 +12,9 @@ export default function HomePage({
 }) {
   return (
     <div className="min-h-screen bg-white text-[#1E293B] font-sans selection:bg-surface-crimson-soft selection:text-crimson-dark relative flex flex-col justify-between">
-      {/* Top Right User Profile (Chỉ hiển thị khi đã đăng nhập) */}
+      {/* Top Left User Profile (Chỉ hiển thị khi đã đăng nhập) */}
       {currentUser && (
-        <div className="absolute top-5 right-5 sm:top-8 sm:right-10 z-30 flex items-center gap-2.5 bg-white/90 backdrop-blur-md px-3 py-1.5 rounded-full border border-slate-200/90 shadow-xs">
+        <div className="absolute top-5 left-5 sm:top-8 sm:left-10 z-30 flex items-center gap-2.5 bg-white/90 backdrop-blur-md px-3 py-1.5 rounded-full border border-slate-200/90 shadow-xs">
           <div className="w-7 h-7 rounded-full bg-crimson-primary text-white flex items-center justify-center font-bold text-xs shadow-xs">
             {currentUser.fullName ? currentUser.fullName.charAt(0).toUpperCase() : 'U'}
           </div>
@@ -33,6 +36,9 @@ export default function HomePage({
       <section className="relative overflow-hidden flex-1 flex flex-col justify-between items-center pt-16 sm:pt-20 pb-0 bg-gradient-to-b from-[#F8FAFC] via-white to-white">
         {/* Subtle Decorative Background Lines */}
         <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[1200px] h-[600px] bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-red-50/50 via-transparent to-transparent pointer-events-none" />
+
+        {/* 2D Cosmic Astronaut & Planets Animation Layer */}
+        <HomeCosmicLayer2D />
 
         {/* GIANT DOL-STYLE ROTATING CLOCK WHEEL (ĐỒNG HỒ KHỔNG LỒ) */}
         <div
@@ -214,7 +220,17 @@ export default function HomePage({
             <div className="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-slate-150">
               {/* Nút 1: Đăng nhập (Bo tròn góc trên bên trái, hover nền đỏ) */}
               <div
-                onClick={currentUser ? onNavigateVocab : onNavigateLogin}
+                onClick={(e) => {
+                  if (currentUser) {
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    onNavigateVocab?.({
+                      x: rect.left + rect.width / 2,
+                      y: rect.top + rect.height / 2,
+                    });
+                  } else {
+                    onNavigateLogin?.();
+                  }
+                }}
                 className="p-8 sm:p-12 flex flex-col items-center text-center cursor-pointer bg-white hover:bg-[#E31E24] transition-all duration-300 ease-out group rounded-tl-[32px] sm:rounded-tl-[44px]"
               >
                 <div className="px-7 sm:px-9 py-3 sm:py-3.5 rounded-full border border-slate-200/90 bg-white shadow-xs inline-flex items-center justify-center mb-3.5 group-hover:scale-105 group-hover:border-white group-hover:shadow-md transition-all duration-300">
@@ -254,9 +270,11 @@ export default function HomePage({
       <footer className="bg-slate-900 text-slate-400 py-10 border-t border-slate-800 text-xs">
         <div className="max-w-[1240px] mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-center justify-between gap-4">
           <div className="flex items-center gap-3">
-            <div className="w-8 h-8 rounded-full bg-crimson-primary text-white flex items-center justify-center font-bold text-xs">
-              LV
-            </div>
+            <img
+              src={brandLogo}
+              alt="LexiconVocab"
+              className="w-10 h-10 rounded-xl object-cover shrink-0 shadow-sm"
+            />
             <div>
               <p className="text-white font-bold text-sm">Lexicon Vocab - Ghi từ vựng thông minh</p>
               <p className="text-slate-500 text-[11px] mt-0.5">Hệ thống Kho từ vựng & Phương pháp tư duy Lexicon</p>

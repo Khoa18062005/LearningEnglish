@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
+import brandLogo from '../assets/Avatar.png';
 
 export default function Header({
   searchTerm,
@@ -89,9 +90,11 @@ export default function Header({
             onClick={onToggleSidebar}
             title="Mở thanh điều hướng"
           >
-            <div className="w-7 h-7 rounded-lg bg-crimson-primary flex items-center justify-center text-white shadow-2xs">
-              <span className="material-symbols-outlined text-[16px]">menu_book</span>
-            </div>
+            <img
+              src={brandLogo}
+              alt="LexiconVocab"
+              className="w-7 h-7 rounded-lg object-cover shrink-0 shadow-2xs"
+            />
             <span
               className={`font-headline font-bold text-sm tracking-tight ${
                 isCosmicMode ? 'text-white' : 'text-text-high-contrast'

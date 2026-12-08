@@ -39,6 +39,7 @@ import NotificationModal from './components/NotificationModal';
 import DeleteOptionsModal from './components/DeleteOptionsModal';
 import Toast from './components/Toast';
 import HomePage from './features/home/pages/HomePage';
+import EnterWorkspaceOverlay2D from './features/home/components/EnterWorkspaceOverlay2D';
 import LoginPage from './features/auth/pages/LoginPage';
 import ForgotPasswordPage from './features/auth/pages/ForgotPasswordPage';
 import RegisterPage from './features/auth/pages/RegisterPage';
@@ -229,45 +230,93 @@ export default function App() {
     return { view: 'home', listId: null, category: null };
   };
 
-  const VOCAB_FILTER_PREFS_STORAGE_KEY = 'lexiconvocab_vocab_filter_prefs_v1';
+  const VOCAB_FILTER_PREFS_STORAGE_KEY = 'lexiconvocab_vocab_filter_prefs_v2';
   const VALID_POS_FILTERS = new Set(['all', 'n', 'v', 'adj', 'adv', 'phrasal_verb', 'idiom', 'collocation']);
   const VALID_VOCAB_SORTS = new Set(['newest', 'oldest', 'az', 'za', 'starred', 'bookmarked']);
+  const DEFAULT_VOCAB_FILTER_PREFS = { selectedPos: 'all', sortBy: 'newest' };
 
-  const loadVocabFilterPrefs = () => {
+  const loadVocabFilterPrefsByScope = () => {
     try {
       const raw = localStorage.getItem(VOCAB_FILTER_PREFS_STORAGE_KEY);
-      if (!raw) return { selectedPos: 'all', sortBy: 'newest' };
+      if (!raw) return {};
       const parsed = JSON.parse(raw);
-      return {
-        selectedPos: VALID_POS_FILTERS.has(parsed?.selectedPos) ? parsed.selectedPos : 'all',
-        sortBy: VALID_VOCAB_SORTS.has(parsed?.sortBy) ? parsed.sortBy : 'newest',
-      };
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+      const sanitized = {};
+      for (const [scopeKey, entry] of Object.entries(parsed)) {
+        if (!entry || typeof entry !== 'object') continue;
+        const pos = VALID_POS_FILTERS.has(entry.selectedPos) ? entry.selectedPos : 'all';
+        const sort = VALID_VOCAB_SORTS.has(entry.sortBy) ? entry.sortBy : 'newest';
+        sanitized[scopeKey] = { selectedPos: pos, sortBy: sort };
+      }
+      return sanitized;
     } catch {
-      return { selectedPos: 'all', sortBy: 'newest' };
+      return {};
     }
   };
 
   const initialNav = parseNavState();
-  const initialVocabPrefs = loadVocabFilterPrefs();
   const [currentView, setCurrentView] = useState(initialNav.view);
   const [selectedReadingListId, setSelectedReadingListId] = useState(initialNav.listId);
   const [selectedCategory, setSelectedCategory] = useState(initialNav.category);
   const [selectedFolderId, setSelectedFolderId] = useState(initialNav.folderId || null);
-  const [selectedPos, setSelectedPos] = useState(initialVocabPrefs.selectedPos);
+  const [vocabFilterPrefsByScope, setVocabFilterPrefsByScope] = useState(loadVocabFilterPrefsByScope);
   const [searchTerm, setSearchTerm] = useState('');
-  const [sortBy, setSortBy] = useState(initialVocabPrefs.sortBy);
 
-  // Lưu bộ lọc từ loại & tiêu chí sắp xếp từ vựng để F5 không bị reset
+  // Mỗi màn hình (All Vocabulary, từng List Vocabulary, từng Topic Vocabulary) giữ bộ lọc & sắp xếp độc lập
+  const activeFilterScope =
+    currentView === 'reading-list' && selectedReadingListId
+      ? `list:${selectedReadingListId}`
+      : currentView === 'category' && selectedCategory
+      ? `category:${selectedCategory}`
+      : 'master';
+
+  const activeScopeFilterPrefs = vocabFilterPrefsByScope[activeFilterScope] || DEFAULT_VOCAB_FILTER_PREFS;
+  const selectedPos = activeScopeFilterPrefs.selectedPos;
+  const sortBy = activeScopeFilterPrefs.sortBy;
+
+  const setSelectedPos = useCallback(
+    (nextPos) => {
+      setVocabFilterPrefsByScope((prev) => {
+        const current = prev[activeFilterScope] || DEFAULT_VOCAB_FILTER_PREFS;
+        const resolved = typeof nextPos === 'function' ? nextPos(current.selectedPos) : nextPos;
+        const safePos = VALID_POS_FILTERS.has(resolved) ? resolved : 'all';
+        if (current.selectedPos === safePos && prev[activeFilterScope]) return prev;
+        return {
+          ...prev,
+          [activeFilterScope]: { ...current, selectedPos: safePos },
+        };
+      });
+    },
+    [activeFilterScope]
+  );
+
+  const setSortBy = useCallback(
+    (nextSort) => {
+      setVocabFilterPrefsByScope((prev) => {
+        const current = prev[activeFilterScope] || DEFAULT_VOCAB_FILTER_PREFS;
+        const resolved = typeof nextSort === 'function' ? nextSort(current.sortBy) : nextSort;
+        const safeSort = VALID_VOCAB_SORTS.has(resolved) ? resolved : 'newest';
+        if (current.sortBy === safeSort && prev[activeFilterScope]) return prev;
+        return {
+          ...prev,
+          [activeFilterScope]: { ...current, sortBy: safeSort },
+        };
+      });
+    },
+    [activeFilterScope]
+  );
+
+  // Lưu bộ lọc từ loại & tiêu chí sắp xếp theo từng màn hình để F5 không bị reset và không ảnh hưởng chéo
   useEffect(() => {
     try {
       localStorage.setItem(
         VOCAB_FILTER_PREFS_STORAGE_KEY,
-        JSON.stringify({ selectedPos, sortBy })
+        JSON.stringify(vocabFilterPrefsByScope)
       );
     } catch {
       // ignore storage errors
     }
-  }, [selectedPos, sortBy]);
+  }, [vocabFilterPrefsByScope]);
 
   // Ref cho vùng cuộn chính (<main>) để đưa về đầu trang khi chuyển view
   const mainScrollRef = React.useRef(null);
@@ -794,7 +843,14 @@ export default function App() {
 
   // ==================== [READING] Câu hỏi đọc hiểu & nhận bài bằng mã ====================
   const [isRedeemModalOpen, setIsRedeemModalOpen] = useState(false);
+  const [redeemDefaultListId, setRedeemDefaultListId] = useState(null);
   const [focusPassageId, setFocusPassageId] = useState(initialNav.passageId || null);
+  const [workspaceTransition, setWorkspaceTransition] = useState(null);
+
+  const handleOpenRedeemShareCode = (defaultListId = null) => {
+    setRedeemDefaultListId(typeof defaultListId === 'string' && defaultListId ? defaultListId : null);
+    setIsRedeemModalOpen(true);
+  };
 
   /** Cập nhật bộ câu hỏi của một bài đọc trong state, không tải lại danh sách */
   const handlePassageQuestionsSaved = (listId, passageId, questionSet) => {
@@ -836,6 +892,7 @@ export default function App() {
         : [...prev, enriched]
     );
     setIsRedeemModalOpen(false);
+    setRedeemDefaultListId(null);
     setFocusPassageId(res.passageId || null);
     setSelectedReadingListId(list.id);
     setSelectedCategory(null);
@@ -1125,6 +1182,18 @@ export default function App() {
     }
   };
 
+  const handleEnterWorkspaceFromHome = (origin = null) => {
+    setWorkspaceTransition((prev) => prev || { origin });
+  };
+
+  const handleWorkspaceTransitionSwitch = () => {
+    navigateTo('master');
+  };
+
+  const handleWorkspaceTransitionComplete = () => {
+    setWorkspaceTransition(null);
+  };
+
   // Mở trang tổng quan của một thư mục
   const handleOpenFolder = (folderId) => {
     if (folderId == null || folderId === '') return;
@@ -1313,7 +1382,7 @@ export default function App() {
   // Email chuyển qua lại giữa trang Đăng nhập và Quên mật khẩu
   const [authEmailPrefill, setAuthEmailPrefill] = useState('');
   const [loginLaunch, setLoginLaunch] = useState(null);
-  const loginLaunchMetaRef = React.useRef({ targetView: 'profile', toastTitle: '', toastMessage: '' });
+  const loginLaunchMetaRef = React.useRef({ targetView: 'master', toastTitle: '', toastMessage: '' });
 
   const captureAuthAstronautRect = () => {
     try {
@@ -1341,7 +1410,7 @@ export default function App() {
         : `Chào mừng ${user?.fullName || 'bạn'} quay lại hệ thống!`);
 
     loginLaunchMetaRef.current = {
-      targetView: 'profile',
+      targetView: 'master',
       toastTitle: isRegister ? 'Đăng ký thành công' : 'Đăng nhập thành công',
       toastMessage: finalMsg,
     };
@@ -1376,7 +1445,7 @@ export default function App() {
   };
 
   const handleLoginLaunchSwitch = useCallback(() => {
-    const target = loginLaunchMetaRef.current?.targetView || 'profile';
+    const target = loginLaunchMetaRef.current?.targetView || 'master';
     if (target === 'verify-otp') {
       setCurrentView('verify-otp');
     } else {
@@ -1388,7 +1457,7 @@ export default function App() {
     setLoginLaunch(null);
     const { toastTitle, toastMessage } = loginLaunchMetaRef.current || {};
     if (toastMessage) {
-      loginLaunchMetaRef.current = { targetView: 'profile', toastTitle: '', toastMessage: '' };
+      loginLaunchMetaRef.current = { targetView: 'master', toastTitle: '', toastMessage: '' };
       showToast({
         title: toastTitle || 'Đăng nhập thành công',
         message: toastMessage,
@@ -2884,7 +2953,7 @@ export default function App() {
           currentUser={currentUser}
           onNavigateLogin={() => navigateTo('login')}
           onNavigateRegister={() => navigateTo('register')}
-          onNavigateVocab={() => navigateTo('profile')}
+          onNavigateVocab={handleEnterWorkspaceFromHome}
           onLogout={handleLogout}
           onNavigateProfile={() => {
             setCurrentView('profile');
@@ -3293,6 +3362,7 @@ export default function App() {
                 existingLists={readingLists}
                 noteFolders={noteFolders}
                 onOpenAddModal={handleOpenAddModal}
+                onOpenRedeemShareCode={handleOpenRedeemShareCode} // [READING]
                 onEditVocab={handleEditVocab}
                 onPronounce={handlePronounce}
                 onDeleteVocab={handleDeleteVocab}
@@ -3720,7 +3790,11 @@ export default function App() {
         <RedeemShareCodeModal
           existingLists={readingLists}
           noteFolders={noteFolders}
-          onClose={() => setIsRedeemModalOpen(false)}
+          defaultTargetListId={redeemDefaultListId}
+          onClose={() => {
+            setIsRedeemModalOpen(false);
+            setRedeemDefaultListId(null);
+          }}
           onRedeemed={handleShareCodeRedeemed}
           onCreateFolder={handleSaveNoteFolder}
         />
@@ -3813,6 +3887,13 @@ export default function App() {
           startRect={loginLaunch.startRect}
           onSwitchView={handleLoginLaunchSwitch}
           onComplete={handleLoginLaunchComplete}
+        />
+      )}
+      {workspaceTransition && (
+        <EnterWorkspaceOverlay2D
+          origin={workspaceTransition.origin}
+          onSwitchView={handleWorkspaceTransitionSwitch}
+          onComplete={handleWorkspaceTransitionComplete}
         />
       )}
     </>

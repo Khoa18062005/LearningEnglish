@@ -581,6 +581,174 @@ body {
   animation: planetMoonOrbit 14s linear infinite;
 }
 
+/* Home Page 2D Cosmic Astronaut & Shooting Star Animations */
+@keyframes homeAstronautDrift {
+  0%, 100% {
+    transform: translate3d(0px, 0px, 0) rotate(-2.2deg);
+  }
+  25% {
+    transform: translate3d(5px, -11px, 0) rotate(1.4deg);
+  }
+  50% {
+    transform: translate3d(-2px, -16px, 0) rotate(2.6deg);
+  }
+  75% {
+    transform: translate3d(-6px, -7px, 0) rotate(-0.8deg);
+  }
+}
+
+@keyframes homeCometGlide {
+  0%, 76% {
+    opacity: 0;
+    transform: translate3d(-40px, -24px, 0) rotate(22deg) scaleX(0.6);
+  }
+  81% {
+    opacity: 0.9;
+  }
+  92% {
+    opacity: 0;
+    transform: translate3d(170px, 72px, 0) rotate(22deg) scaleX(1.05);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(170px, 72px, 0) rotate(22deg) scaleX(1.05);
+  }
+}
+
+@keyframes homeOrbitSpinSlow {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.home-astronaut-drift {
+  animation: homeAstronautDrift 6.8s ease-in-out infinite;
+  will-change: transform;
+}
+
+.home-comet-glide {
+  animation: homeCometGlide 11s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+  will-change: transform, opacity;
+}
+
+.home-orbit-spin-slow {
+  animation: homeOrbitSpinSlow 34s linear infinite;
+  will-change: transform;
+}
+
+/* Simple 2D Enter-Workspace Transition (~880ms) */
+@keyframes ewBackdropSequence {
+  0% {
+    opacity: 0;
+  }
+  18% {
+    opacity: 1;
+  }
+  72% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes ewCurtainReveal {
+  0% {
+    clip-path: circle(0% at var(--ew-origin-x, 50%) var(--ew-origin-y, 55%));
+  }
+  38% {
+    clip-path: circle(150% at var(--ew-origin-x, 50%) var(--ew-origin-y, 55%));
+  }
+  100% {
+    clip-path: circle(150% at var(--ew-origin-x, 50%) var(--ew-origin-y, 55%));
+  }
+}
+
+@keyframes ewOrbitRing {
+  0% {
+    opacity: 0;
+    transform: scale(0.72) rotate(-25deg);
+  }
+  35% {
+    opacity: 1;
+    transform: scale(1) rotate(18deg);
+  }
+  72% {
+    opacity: 1;
+    transform: scale(1.06) rotate(58deg);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.22) rotate(95deg);
+  }
+}
+
+@keyframes ewAstronautHop {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 26px, 0) scale(0.84) rotate(-6deg);
+  }
+  34% {
+    opacity: 1;
+    transform: translate3d(0, 0px, 0) scale(1) rotate(2deg);
+  }
+  64% {
+    opacity: 1;
+    transform: translate3d(0, -6px, 0) scale(1.03) rotate(-1deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, -48px, 0) scale(0.92) rotate(5deg);
+  }
+}
+
+@keyframes ewLabelPop {
+  0%, 14% {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0);
+  }
+  38% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+  72% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, -8px, 0);
+  }
+}
+
+.ew-backdrop-sequence {
+  animation: ewBackdropSequence 1350ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: opacity;
+}
+
+.ew-curtain-reveal {
+  animation: ewCurtainReveal 1350ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: clip-path;
+}
+
+.ew-orbit-ring {
+  animation: ewOrbitRing 1350ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.ew-astronaut-hop {
+  animation: ewAstronautHop 1350ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.ew-label-pop {
+  animation: ewLabelPop 1350ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform, opacity;
+}
+
 /* 2D Vector OTP Black Hole Animations */
 @keyframes bhSpinSlow {
   from {
@@ -1009,6 +1177,14 @@ body {
   .animate-planet-ring-wobble,
   .animate-planet-ring-wobble-alt,
   .animate-planet-moon-orbit,
+  .home-astronaut-drift,
+  .home-comet-glide,
+  .home-orbit-spin-slow,
+  .ew-backdrop-sequence,
+  .ew-curtain-reveal,
+  .ew-orbit-ring,
+  .ew-astronaut-hop,
+  .ew-label-pop,
   .bh-spin-slow,
   .bh-spin-fast,
   .bh-spin-reverse,

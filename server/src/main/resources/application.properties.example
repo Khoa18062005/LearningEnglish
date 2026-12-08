@@ -37,6 +37,8 @@ app.jwt.secret=${APP_JWT_SECRET}
 # Access token ngắn hạn (15 phút); client tự làm mới bằng refresh token (30 ngày)
 app.jwt.expiration-ms=900000
 app.jwt.refresh-expiration-days=30
+# Đặt APP_AUTH_REFRESH_COOKIE_SECURE=true trên production HTTPS (để false khi dev HTTP)
+app.auth.refresh-cookie-secure=${APP_AUTH_REFRESH_COOKIE_SECURE:false}
 
 # Logging (Production nên dùng INFO)
 logging.level.com.dolvocab.app=INFO

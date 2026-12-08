@@ -19,6 +19,88 @@ const HIGHLIGHT_SWATCHES = [
   { label: 'Tím (Collocation)', value: '#e9d5ff' },
 ];
 
+const SENTENCE_ABBREVIATIONS = new Set([
+  'mr', 'mrs', 'ms', 'dr', 'prof', 'sr', 'jr', 'st', 'vs', 'etc',
+  'eg', 'ie', 'no', 'fig', 'inc', 'ltd', 'co', 'corp', 'jan', 'feb',
+  'mar', 'apr', 'jun', 'jul', 'aug', 'sep', 'sept', 'oct', 'nov', 'dec',
+  'am', 'pm', 'us', 'uk',
+]);
+
+function isNonSentencePeriod(text, dotIdx) {
+  const prevChar = dotIdx > 0 ? text[dotIdx - 1] : '';
+  const nextChar = dotIdx + 1 < text.length ? text[dotIdx + 1] : '';
+  // Số thập phân (vd: 3.5, $92.55)
+  if (/\d/.test(prevChar) && /\d/.test(nextChar)) return true;
+  // Viết tắt dạng e.g., i.e., a.m., p.m., U.S., U.K.
+  const beforeSlice = text.slice(0, dotIdx);
+  if (/(?:^|[\s([{"'“‘])[A-Za-z]\.[A-Za-z]$/i.test(beforeSlice)) return true;
+  const wordMatch = beforeSlice.match(/([A-Za-z]+)$/);
+  if (!wordMatch) return false;
+  const word = wordMatch[1];
+  // Ký tự viết tắt 1 chữ hoa (vd: J. K. Rowling)
+  if (word.length === 1 && /^[A-Z]$/.test(word)) return true;
+  return SENTENCE_ABBREVIATIONS.has(word.toLowerCase());
+}
+
+/**
+ * Trích xuất trọn vẹn câu chứa từ/cụm từ đang bôi đen trong đoạn văn hiện tại,
+ * tránh cắt nhầm ở các từ viết tắt phổ biến (Ms., Mr., Dr., e.g., số thập phân...).
+ */
+function extractSentenceContext(rawBefore, selectedText, rawAfter) {
+  let startIdx = 0;
+  for (let i = rawBefore.length - 1; i >= 0; i--) {
+    const ch = rawBefore[i];
+    if (ch === '\n' || ch === '\r') {
+      startIdx = i + 1;
+      break;
+    }
+    if ((ch === '.' || ch === '!' || ch === '?') && i + 1 < rawBefore.length && /[\s"”'’)\]]/.test(rawBefore[i + 1])) {
+      if (ch === '.' && isNonSentencePeriod(rawBefore, i)) continue;
+      // Bỏ qua dấu ngoặc kép/ngoặc đơn đóng liền sau dấu kết câu
+      let boundary = i + 1;
+      while (boundary < rawBefore.length && /["”'’)\]]/.test(rawBefore[boundary])) {
+        boundary++;
+      }
+      if (boundary < rawBefore.length && /\s/.test(rawBefore[boundary])) {
+        startIdx = boundary + 1;
+        break;
+      }
+    }
+  }
+
+  const fullText = `${rawBefore}${selectedText}${rawAfter}`;
+  const afterBaseOffset = rawBefore.length + selectedText.length;
+
+  let endIdx = rawAfter.length;
+  for (let i = 0; i < rawAfter.length; i++) {
+    const ch = rawAfter[i];
+    if (ch === '\n' || ch === '\r') {
+      endIdx = i;
+      break;
+    }
+    if (ch === '.' || ch === '!' || ch === '?') {
+      if (ch === '.' && isNonSentencePeriod(fullText, afterBaseOffset + i)) continue;
+      let boundary = i + 1;
+      while (boundary < rawAfter.length && /["”'’)\]]/.test(rawAfter[boundary])) {
+        boundary++;
+      }
+      if (boundary >= rawAfter.length || /\s/.test(rawAfter[boundary])) {
+        endIdx = boundary;
+        break;
+      }
+    }
+  }
+
+  const sentenceBefore = rawBefore.slice(startIdx);
+  const sentenceAfter = rawAfter.slice(0, endIdx);
+  const sentence = `${sentenceBefore}${selectedText}${sentenceAfter}`.replace(/\s+/g, ' ').trim();
+  return {
+    sentence,
+    before: sentenceBefore.trim(),
+    after: sentenceAfter.trim(),
+  };
+}
+
 /**
  * Tự động cắt tỉa khoảng trắng thừa ở đầu và cuối selection
  * để tránh việc highlight bị dính khoảng trắng giữa các từ.
@@ -1008,22 +1090,13 @@ export default function ReadingPassageReader({
       if (containerRect) {
         const selectedText = editor.state.doc.textBetween(validFrom, validTo, ' ');
         const vocabCandidate = cleanSelectedVocabText(selectedText);
-        // Trích xuất ngữ cảnh 2 chiều (trước, sau và nguyên câu chứa từ bôi đen) để phân tích từ loại chính xác
+        // Trích xuất ngữ cảnh 2 chiều (trước, sau và nguyên câu đầy đủ chứa từ bôi đen) để phân tích từ loại và điền sẵn Ví dụ
         const $from = editor.state.doc.resolve(validFrom);
         const blockStart = $from.start();
         const blockEnd = $from.end();
-        const rawBefore = editor.state.doc.textBetween(Math.max(blockStart, validFrom - 120), validFrom, ' ');
-        const rawAfter = editor.state.doc.textBetween(validTo, Math.min(blockEnd, validTo + 120), ' ');
-        const beforeParts = rawBefore.split(/[.!?]\s+/);
-        const sentenceBefore = beforeParts[beforeParts.length - 1] || '';
-        const afterMatch = rawAfter.match(/^[^.!?]*[.!?]?/);
-        const sentenceAfter = afterMatch ? afterMatch[0] : rawAfter;
-        const sentence = `${sentenceBefore}${selectedText}${sentenceAfter}`.replace(/\s+/g, ' ').trim();
-        const selectionContext = {
-          sentence,
-          before: sentenceBefore.trim(),
-          after: sentenceAfter.trim(),
-        };
+        const rawBefore = editor.state.doc.textBetween(blockStart, validFrom, ' ');
+        const rawAfter = editor.state.doc.textBetween(validTo, blockEnd, ' ');
+        const selectionContext = extractSentenceContext(rawBefore, selectedText, rawAfter);
         const showAddVocabBtn = Boolean(onAddVocabFromSelection && vocabCandidate);
         const estimatedWidth = showAddVocabBtn ? 345 : 240;
         // [MOBILE] Trên cảm ứng đặt bong bóng DƯỚI vùng chọn để không trùng menu Sao chép của hệ điều hành
