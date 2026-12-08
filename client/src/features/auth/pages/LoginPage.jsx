@@ -138,6 +138,9 @@ export default function LoginPage({
                   Email <span className="text-crimson-primary">*</span>
                 </label>
                 <div className="relative">
+                  <span className="material-symbols-outlined absolute left-3.5 top-1/2 -translate-y-1/2 text-text-muted text-[18px] pointer-events-none">
+                    mail
+                  </span>
                   <input
                     type="email"
                     value={email}
@@ -147,7 +150,7 @@ export default function LoginPage({
                       if (errorMessage) setErrorMessage('');
                     }}
                     placeholder="username@example.com"
-                    className={`w-full h-11 px-3.5 rounded-xl border text-sm text-text-high-contrast placeholder:text-text-disabled focus:outline-none focus:ring-2 focus:ring-crimson-primary/20 transition-all ${
+                    className={`w-full h-11 pl-10 pr-3.5 rounded-xl border text-sm text-text-high-contrast placeholder:text-text-disabled focus:outline-none focus:ring-2 focus:ring-crimson-primary/20 transition-all ${
                       errorMessage && (!email.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
                         ? 'border-crimson-primary bg-surface-crimson-subtle/30'
                         : 'border-slate-200 bg-white focus:border-crimson-primary'
