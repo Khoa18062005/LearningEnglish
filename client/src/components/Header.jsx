@@ -16,6 +16,8 @@ export default function Header({
   onToggleSidebar,
   currentFolderName = null,
   onNavigateListVocabulary,
+  onNavigateReadingLists,
+  isStandaloneReadingVault = false,
   onNavigateFolder = null,
   currentListTitle = null,
   isFlashcardMode = false,
@@ -132,6 +134,19 @@ export default function Header({
               <span className="truncate">
                 Bài kiểm tra Quiz{quizTitle ? ` · ${quizTitle}` : ''}
               </span>
+            </span>
+          ) : currentView === 'reading-list' && isStandaloneReadingVault ? (
+            <span className="flex items-center gap-1.5 min-w-0 font-semibold">
+              <button
+                type="button"
+                onClick={onNavigateReadingLists}
+                className="shrink-0 text-text-muted hover:text-crimson-primary hover:underline underline-offset-4 decoration-2 transition-colors cursor-pointer max-sm:hidden"
+                title="Về trang Reading Lists (Kho bài đọc)"
+              >
+                Reading Lists
+              </button>
+              <span className="text-text-disabled shrink-0 max-sm:hidden">/</span>
+              <span className="text-crimson-primary truncate">Bài đọc riêng lẻ</span>
             </span>
           ) : currentView === 'folder' || currentView === 'reading-list' ? (
             <span className="flex items-center gap-1.5 min-w-0 font-semibold">

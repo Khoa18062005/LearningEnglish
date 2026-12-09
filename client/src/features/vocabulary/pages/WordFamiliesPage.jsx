@@ -76,6 +76,7 @@ export default function WordFamiliesPage({
   onGroupWordFamily,
   onUpdateWordFamily,
   onDeleteWordFamily,
+  onStartFlashcard,
 }) {
   const [searchTerm, setSearchTerm] = useState('');
   const [sortBy, setSortBy] = useState(readSavedSort);
@@ -629,6 +630,7 @@ export default function WordFamiliesPage({
               onEditVocab={onEditVocab}
               onSaveFamily={handleSaveFamilyChanges}
               onDeleteFamily={handleDeleteFamily}
+              onStartFlashcard={onStartFlashcard}
             />
           ))
         )}
@@ -640,12 +642,24 @@ export default function WordFamiliesPage({
 /**
  * Individual Word Family Card Component
  */
-function WordFamilyCard({ family, onSelectVocab, onEditVocab, onSaveFamily, onDeleteFamily }) {
+function WordFamilyCard({
+  family,
+  onSelectVocab,
+  onEditVocab,
+  onSaveFamily,
+  onDeleteFamily,
+  onStartFlashcard,
+}) {
   const [isEditing, setIsEditing] = useState(false);
   const [currentRootWord, setCurrentRootWord] = useState(family.rootWord);
   const [items, setItems] = useState(family.items);
   const [draggedIndex, setDraggedIndex] = useState(null);
   const [failedImageUrls, setFailedImageUrls] = useState({});
+
+  const flashcardWords = useMemo(
+    () => items.filter((item) => item && !item.isPlaceholder),
+    [items]
+  );
 
   useEffect(() => {
     if (!isEditing) {
@@ -745,9 +759,6 @@ function WordFamilyCard({ family, onSelectVocab, onEditVocab, onSaveFamily, onDe
             >
               {currentRootWord}
             </span>
-            <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 tabular-nums shrink-0">
-              {items.length} từ
-            </span>
           </div>
         </div>
 
@@ -776,6 +787,21 @@ function WordFamilyCard({ family, onSelectVocab, onEditVocab, onSaveFamily, onDe
             </>
           ) : (
             <>
+              {onStartFlashcard && flashcardWords.length > 0 && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onStartFlashcard(flashcardWords, `Word Family — ${currentRootWord}`);
+                  }}
+                  title={`Luyện Flashcard gia đình từ "${currentRootWord}" (${flashcardWords.length} thẻ)`}
+                  aria-label={`Luyện Flashcard gia đình từ ${currentRootWord}`}
+                  className="w-8 h-8 rounded-lg text-slate-400 hover:text-slate-900 hover:bg-slate-100 flex items-center justify-center transition-colors cursor-pointer shrink-0"
+                >
+                  <span className="material-symbols-outlined text-[17px]">style</span>
+                </button>
+              )}
+
               <button
                 type="button"
                 onClick={handleStartEdit}

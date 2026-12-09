@@ -19,6 +19,7 @@ import PassageTaxonomyFields from './PassageTaxonomyFields';
 import {
   collectUserExamCategories,
   collectUserTopics,
+  isStandaloneReadingVault,
   normalizeExamCategory,
   normalizeTopics,
 } from '../utils/passageTaxonomy';
@@ -163,6 +164,7 @@ export default function RedeemShareCodeModal({
   onClose,
   onRedeemed,
   onCreateFolder,
+  onEnsureStandaloneVault,
 }) {
   const [step, setStep] = React.useState('code'); // code -> preview
   const [input, setInput] = React.useState('');
@@ -170,6 +172,9 @@ export default function RedeemShareCodeModal({
   const [preview, setPreview] = React.useState(null);
   const [code, setCode] = React.useState(null);
   const [avatarFailed, setAvatarFailed] = React.useState(false);
+
+  // Chế độ lưu: 'standalone' (Kho bài đọc riêng lẻ — cấu hình lại sau) | 'vocab-list' (Gắn vào danh sách từ vựng)
+  const [saveTargetMode, setSaveTargetMode] = React.useState('vocab-list');
 
   // Trình tự lưu: 1. Chọn thư mục (hoặc Danh sách riêng lẻ / tạo thư mục mới) -> 2. Chọn hoặc tạo danh sách từ vựng
   const [selectedFolderCode, setSelectedFolderCode] = React.useState(STANDALONE_FOLDER_CODE);
@@ -181,6 +186,7 @@ export default function RedeemShareCodeModal({
   const [listMode, setListMode] = React.useState('existing'); // 'existing' | 'new'
   const [targetListId, setTargetListId] = React.useState('');
   const [newTitle, setNewTitle] = React.useState('');
+  const newTitleInputRef = React.useRef(null);
 
   // Phạm trù & Chủ đề khi kéo bài đọc về
   const [redeemExamCategory, setRedeemExamCategory] = React.useState('');
@@ -276,21 +282,28 @@ export default function RedeemShareCodeModal({
         ? existingLists.find(
             (l) =>
               l?.id &&
+              !isStandaloneReadingVault(l) &&
               String(l.id) === String(defaultTargetListId) &&
               (l.passages?.length || 0) < MAX_PASSAGES_PER_LIST
           )
         : null;
 
       if (preferredList) {
+        setSaveTargetMode('vocab-list');
         setSelectedFolderCode(
           preferredList.folderId ? String(preferredList.folderId) : STANDALONE_FOLDER_CODE
         );
         setListMode('existing');
         setTargetListId(String(preferredList.id));
       } else {
-        // Ngược lại: nếu thư mục riêng lẻ có sẵn danh sách thì ưu tiên chọn danh sách có sẵn, không thì tạo mới
+        // Nếu mở chung (không gắn sẵn danh sách đích) và có hỗ trợ kho bài đọc riêng lẻ -> mặc định lưu riêng lẻ cho gọn, người dùng vẫn chuyển sang gắn danh sách từ vựng 1 click
+        setSaveTargetMode(onEnsureStandaloneVault ? 'standalone' : 'vocab-list');
         const hasStandaloneLists = existingLists.some(
-          (l) => l?.id && !l.folderId && (l.passages?.length || 0) < MAX_PASSAGES_PER_LIST
+          (l) =>
+            l?.id &&
+            !isStandaloneReadingVault(l) &&
+            !l.folderId &&
+            (l.passages?.length || 0) < MAX_PASSAGES_PER_LIST
         );
         setSelectedFolderCode(STANDALONE_FOLDER_CODE);
         setListMode(hasStandaloneLists ? 'existing' : 'new');
@@ -330,19 +343,40 @@ export default function RedeemShareCodeModal({
     }
   };
 
-  const canRedeem = listMode === 'existing' ? Boolean(targetListId) : Boolean(newTitle.trim());
+  const canRedeem =
+    saveTargetMode === 'standalone'
+      ? Boolean(onEnsureStandaloneVault)
+      : listMode === 'existing'
+      ? Boolean(targetListId)
+      : Boolean(newTitle.trim());
 
   const handleRedeem = async () => {
     if (busy || !canRedeem) return;
     setBusy(true);
     setError('');
     try {
+      const resolvedExamCategory = normalizeExamCategory(redeemExamCategory);
+      const resolvedTopics = normalizeTopics(redeemTopics);
+
+      if (saveTargetMode === 'standalone' && onEnsureStandaloneVault) {
+        const vaultListId = await onEnsureStandaloneVault();
+        if (!vaultListId) {
+          throw new Error('Không thể khởi tạo kho Bài đọc riêng lẻ.');
+        }
+        const res = await readingShareApi.redeemSharedPassage({
+          code,
+          targetListId: vaultListId,
+          examCategory: resolvedExamCategory,
+          topics: resolvedTopics,
+        });
+        onRedeemed?.(res);
+        return;
+      }
+
       const resolvedFolderId =
         selectedFolderCode && selectedFolderCode !== STANDALONE_FOLDER_CODE
           ? selectedFolderCode
           : null;
-      const resolvedExamCategory = normalizeExamCategory(redeemExamCategory);
-      const resolvedTopics = normalizeTopics(redeemTopics);
       const payload =
         listMode === 'existing'
           ? { code, targetListId, examCategory: resolvedExamCategory, topics: resolvedTopics }
@@ -577,8 +611,53 @@ export default function RedeemShareCodeModal({
                 </div>
               </div>
 
-              {/* 3. Bảng chọn lưu vào theo trình tự: Bước 1 (Thư mục) -> Bước 2 (Danh sách từ vựng) */}
+              {/* 3. Chọn nơi lưu: Lưu thành bài đọc riêng lẻ HOẶC gắn vào Danh sách từ vựng */}
               <div className="rounded-2xl border border-slate-200 bg-slate-50/60 p-4 space-y-4">
+                {onEnsureStandaloneVault && (
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-200/80">
+                    <div
+                      role="tablist"
+                      aria-label="Nơi lưu bài đọc"
+                      className="inline-flex p-1 rounded-xl bg-slate-200/70 border border-slate-200 self-start"
+                    >
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={saveTargetMode === 'standalone'}
+                        onClick={() => setSaveTargetMode('standalone')}
+                        className={`h-8 px-3 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 transition-all cursor-pointer ${
+                          saveTargetMode === 'standalone'
+                            ? 'bg-white text-slate-900 shadow-2xs'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        <span className="material-symbols-outlined text-[15px]">auto_stories</span>
+                        <span>Lưu bài đọc riêng lẻ</span>
+                      </button>
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={saveTargetMode === 'vocab-list'}
+                        onClick={() => setSaveTargetMode('vocab-list')}
+                        className={`h-8 px-3 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 transition-all cursor-pointer ${
+                          saveTargetMode === 'vocab-list'
+                            ? 'bg-white text-slate-900 shadow-2xs'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        <span className="material-symbols-outlined text-[15px]">list_alt</span>
+                        <span>Gắn vào danh sách từ vựng</span>
+                      </button>
+                    </div>
+                    {saveTargetMode === 'standalone' && (
+                      <span className="text-[11.5px] text-slate-500">
+                        Lưu vào kho <strong>Bài đọc riêng lẻ</strong> — bạn có thể gắn vào danh sách từ vựng bất cứ lúc nào.
+                      </span>
+                    )}
+                  </div>
+                )}
+
+                {saveTargetMode === 'vocab-list' && (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   {/* BƯỚC 1: Chọn thư mục (hoặc Danh sách riêng lẻ / tạo thư mục mới) */}
                   <div className="space-y-2">
@@ -692,17 +771,38 @@ export default function RedeemShareCodeModal({
                         icon="list_alt"
                       />
                     ) : (
-                      <input
-                        type="text"
-                        value={newTitle}
-                        onChange={(e) => setNewTitle(e.target.value)}
-                        placeholder="Nhập tên danh sách từ vựng mới..."
-                        maxLength={200}
-                        className="w-full h-11 px-3 rounded-xl border border-slate-200 bg-white text-sm text-slate-900 focus:outline-none focus:border-crimson-primary"
-                      />
+                      <div className="relative">
+                        <input
+                          ref={newTitleInputRef}
+                          type="text"
+                          value={newTitle}
+                          onChange={(e) => setNewTitle(e.target.value)}
+                          placeholder="Nhập tên danh sách từ vựng mới..."
+                          maxLength={200}
+                          autoComplete="off"
+                          className={`w-full h-11 pl-3 ${
+                            newTitle ? 'pr-9' : 'pr-3'
+                          } rounded-xl border border-slate-200 bg-white text-sm text-slate-900 focus:outline-none focus:border-crimson-primary`}
+                        />
+                        {newTitle && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setNewTitle('');
+                              newTitleInputRef.current?.focus();
+                            }}
+                            className="absolute right-2 top-1/2 -translate-y-1/2 w-6 h-6 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100 flex items-center justify-center transition-colors cursor-pointer"
+                            aria-label="Xóa tên danh sách từ vựng"
+                            title="Xóa nhanh"
+                          >
+                            <span className="material-symbols-outlined text-[16px]">close</span>
+                          </button>
+                        )}
+                      </div>
                     )}
                   </div>
                 </div>
+                )}
 
                 {/* Phạm trù & Chủ đề (hiển thị trực tiếp gọn gàng, không cần nút bật/tắt rườm rà) */}
                 <div className="pt-2.5 border-t border-slate-200/80">

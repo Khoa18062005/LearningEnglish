@@ -1,5 +1,11 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { getVocabNoteListIds } from './utils/vocabLists';
+import {
+  isStandaloneReadingVault,
+  STANDALONE_READING_VAULT_CODE,
+  STANDALONE_READING_VAULT_TITLE,
+} from './features/reading-lists/utils/passageTaxonomy';
+import { toQuestionSetPayload } from './features/reading-lists/components/questions/questionModel';
 import { extractCollocationContent } from './utils/collocationMergePrefs';
 import Sidebar from './components/Sidebar';
 import Header from './components/Header';
@@ -2098,6 +2104,571 @@ export default function App() {
     return localNewList;
   };
 
+  // [READING] Tạo bài đọc mới từ trang Reading Lists:
+  // - Nếu người dùng chọn targetListId -> gắn thẳng vào danh sách từ vựng đó.
+  // - Nếu không chọn -> lưu vào kho bài đọc riêng lẻ READING_VAULT để sau này cấu hình lại sau.
+  const handleCreateStandalonePassage = async ({
+    title,
+    content,
+    wordCount = 0,
+    examCategory = '',
+    topics = [],
+    questionSet = null,
+    targetListId = null,
+  }) => {
+    const STANDALONE_LIST_CODE = STANDALONE_READING_VAULT_CODE;
+    const STANDALONE_LIST_TITLE = STANDALONE_READING_VAULT_TITLE;
+    const cleanTitle = (title || '').trim() || 'Bài đọc mới';
+    const passageInput = {
+      title: cleanTitle,
+      content: content || '',
+      wordCount,
+      examCategory: examCategory || '',
+      topics: Array.isArray(topics) ? topics : [],
+    };
+
+    const explicitTargetList = targetListId
+      ? readingLists.find((l) => String(l.id) === String(targetListId))
+      : null;
+
+    const existingStandaloneList = explicitTargetList
+      ? null
+      : readingLists.find(
+          (l) =>
+            isStandaloneReadingVault(l) &&
+            (Array.isArray(l.passages) ? l.passages.length : 0) < 50
+        );
+
+    const listToAppend = explicitTargetList || existingStandaloneList;
+    const destinationLabel = explicitTargetList
+      ? `danh sách "${explicitTargetList.title}"`
+      : 'kho Bài đọc riêng lẻ';
+
+    const savedQuestionCount =
+      questionSet && Array.isArray(questionSet.groups)
+        ? questionSet.groups.reduce((sum, g) => sum + (g.questions?.length || 0), 0)
+        : 0;
+
+    if (isBackendConnected) {
+      let savedList;
+      let createdPassage;
+
+      if (listToAppend) {
+        const prevPassages = Array.isArray(listToAppend.passages)
+          ? listToAppend.passages.map((p) => ({
+              id: p.id,
+              title: p.title,
+              content: p.content || '',
+              wordCount: p.wordCount || 0,
+              examCategory: p.examCategory || '',
+              topics: Array.isArray(p.topics) ? p.topics : [],
+            }))
+          : [];
+
+        savedList = await noteListApi.update(listToAppend.id, {
+          code: listToAppend.code || (explicitTargetList ? undefined : STANDALONE_LIST_CODE),
+          title: listToAppend.title || STANDALONE_LIST_TITLE,
+          folderId: listToAppend.folderId || null,
+          sourceReference: listToAppend.sourceReference || '',
+          note: listToAppend.note || '',
+          passages: [...prevPassages, passageInput],
+        });
+        createdPassage =
+          Array.isArray(savedList.passages) && savedList.passages.length > 0
+            ? savedList.passages[savedList.passages.length - 1]
+            : null;
+      } else {
+        const hasStandaloneCodeTaken = readingLists.some(
+          (l) => (l.code || '').trim().toUpperCase() === STANDALONE_LIST_CODE
+        );
+        savedList = await noteListApi.create({
+          ...(hasStandaloneCodeTaken ? {} : { code: STANDALONE_LIST_CODE }),
+          title: STANDALONE_LIST_TITLE,
+          folderId: null,
+          passages: [passageInput],
+        });
+        createdPassage = Array.isArray(savedList.passages) ? savedList.passages[0] : null;
+      }
+
+      const folder = savedList.folderId
+        ? noteFolders.find((f) => String(f.id) === String(savedList.folderId))
+        : null;
+      let finalList = {
+        ...savedList,
+        folderId: savedList.folderId || null,
+        folderCode: savedList.folderCode ?? (folder ? folder.code : null),
+        folderName: savedList.folderName ?? (folder ? folder.name : null),
+      };
+
+      if (
+        questionSet &&
+        Array.isArray(questionSet.groups) &&
+        questionSet.groups.length > 0 &&
+        createdPassage?.id
+      ) {
+        const savedSet = await noteListApi.saveQuestions(
+          finalList.id,
+          createdPassage.id,
+          questionSet
+        );
+        finalList = {
+          ...finalList,
+          passages: finalList.passages.map((p) =>
+            String(p.id) === String(createdPassage.id)
+              ? {
+                  ...p,
+                  questionStartNumber: savedSet?.questionStartNumber ?? questionSet.questionStartNumber,
+                  questionGroups: savedSet?.groups || questionSet.groups || [],
+                  paragraphLabels: Boolean(savedSet?.paragraphLabels ?? questionSet.paragraphLabels),
+                }
+              : p
+          ),
+        };
+      }
+
+      setReadingLists((prev) =>
+        listToAppend
+          ? prev.map((r) => (String(r.id) === String(finalList.id) ? finalList : r))
+          : [finalList, ...prev]
+      );
+      showToast(
+        savedQuestionCount > 0
+          ? `Đã thêm "${cleanTitle}" (${savedQuestionCount} câu hỏi) vào ${destinationLabel}!`
+          : `Đã thêm "${cleanTitle}" vào ${destinationLabel}!`
+      );
+      return finalList;
+    }
+
+    // Local fallback
+    const localPassage = {
+      id: `local-passage-${++eventSeqRef.current}`,
+      ...passageInput,
+      questionStartNumber: questionSet?.questionStartNumber || 1,
+      questionGroups: questionSet?.groups || [],
+      paragraphLabels: Boolean(questionSet?.paragraphLabels),
+    };
+
+    if (listToAppend) {
+      const updatedLocal = {
+        ...listToAppend,
+        passages: [...(listToAppend.passages || []), localPassage],
+      };
+      setReadingLists((prev) =>
+        prev.map((r) => (String(r.id) === String(updatedLocal.id) ? updatedLocal : r))
+      );
+      showToast(`Đã thêm "${cleanTitle}" vào ${destinationLabel}!`);
+      return updatedLocal;
+    }
+
+    const localNewList = {
+      id: `local-list-${++eventSeqRef.current}`,
+      code: STANDALONE_LIST_CODE,
+      title: STANDALONE_LIST_TITLE,
+      shortTitle: STANDALONE_LIST_TITLE,
+      fullTitle: STANDALONE_LIST_TITLE,
+      folderId: null,
+      folderCode: null,
+      folderName: null,
+      count: 0,
+      passages: [localPassage],
+      createdAt: new Date().toISOString(),
+    };
+    setReadingLists((prev) => [localNewList, ...prev]);
+    showToast(`Đã thêm "${cleanTitle}" vào ${destinationLabel}!`);
+    return localNewList;
+  };
+
+  // [READING] Đảm bảo kho ẩn Bài đọc riêng lẻ (READING_VAULT) tồn tại và trả về ID của nó (dùng khi nhận mã bài đọc lưu riêng lẻ)
+  const handleEnsureStandaloneVault = async () => {
+    const existingVault = readingLists.find(
+      (l) =>
+        isStandaloneReadingVault(l) &&
+        (Array.isArray(l.passages) ? l.passages.length : 0) < 50
+    );
+    if (existingVault?.id) return existingVault.id;
+
+    if (isBackendConnected) {
+      const hasCodeTaken = readingLists.some(
+        (l) => (l.code || '').trim().toUpperCase() === STANDALONE_READING_VAULT_CODE
+      );
+      const created = await noteListApi.create({
+        ...(hasCodeTaken ? {} : { code: STANDALONE_READING_VAULT_CODE }),
+        title: STANDALONE_READING_VAULT_TITLE,
+        folderId: null,
+        passages: [],
+      });
+      const enriched = {
+        ...created,
+        folderId: null,
+        folderCode: null,
+        folderName: null,
+      };
+      setReadingLists((prev) => [enriched, ...prev]);
+      return enriched.id;
+    }
+
+    const localVault = {
+      id: `local-list-${++eventSeqRef.current}`,
+      code: STANDALONE_READING_VAULT_CODE,
+      title: STANDALONE_READING_VAULT_TITLE,
+      shortTitle: STANDALONE_READING_VAULT_TITLE,
+      fullTitle: STANDALONE_READING_VAULT_TITLE,
+      folderId: null,
+      folderCode: null,
+      folderName: null,
+      count: 0,
+      passages: [],
+      createdAt: new Date().toISOString(),
+    };
+    setReadingLists((prev) => [localVault, ...prev]);
+    return localVault.id;
+  };
+
+  // [READING] Gắn (di chuyển) một bài đọc sang danh sách từ vựng có sẵn HOẶC tạo danh sách mới ngay tại chỗ (kèm bộ câu hỏi)
+  const handleMovePassageToList = async (sourceListId, passage, targetListId, newListConfig = null) => {
+    const sourceList = readingLists.find((l) => String(l.id) === String(sourceListId));
+    const targetList = targetListId
+      ? readingLists.find((l) => String(l.id) === String(targetListId))
+      : null;
+    if (!sourceList || !passage || (!targetList && !newListConfig?.title?.trim())) return;
+
+    const mapPassagePayload = (p, includeId = true) => ({
+      ...(includeId && p.id ? { id: p.id } : {}),
+      title: p.title || 'Bài đọc',
+      content: p.content || '',
+      wordCount: p.wordCount || 0,
+      examCategory: p.examCategory || '',
+      topics: Array.isArray(p.topics) ? p.topics : [],
+    });
+
+    const targetPrevPassages =
+      targetList && Array.isArray(targetList.passages)
+        ? targetList.passages.map((p) => mapPassagePayload(p, true))
+        : [];
+
+    const remainingSourcePassages = (sourceList.passages || []).filter(
+      (p) => String(p.id) !== String(passage.id)
+    );
+
+    const hasQuestions = Array.isArray(passage.questionGroups) && passage.questionGroups.length > 0;
+    const questionPayload = hasQuestions
+      ? toQuestionSetPayload({
+          questionStartNumber: passage.questionStartNumber || 1,
+          paragraphLabels: Boolean(passage.paragraphLabels),
+          groups: passage.questionGroups,
+        })
+      : null;
+
+    if (isBackendConnected) {
+      // 1. Nối bài đọc vào danh sách đích có sẵn HOẶC tạo mới danh sách kèm bài đọc đó
+      let updatedTargetRaw;
+      let newPassage;
+      if (targetList) {
+        updatedTargetRaw = await noteListApi.update(targetList.id, {
+          code: targetList.code,
+          title: targetList.title,
+          folderId: targetList.folderId || null,
+          sourceReference: targetList.sourceReference || '',
+          note: targetList.note || '',
+          passages: [...targetPrevPassages, mapPassagePayload(passage, false)],
+        });
+        newPassage =
+          Array.isArray(updatedTargetRaw.passages) && updatedTargetRaw.passages.length > 0
+            ? updatedTargetRaw.passages[updatedTargetRaw.passages.length - 1]
+            : null;
+      } else {
+        updatedTargetRaw = await noteListApi.create({
+          title: newListConfig.title.trim(),
+          folderId: newListConfig.folderId || null,
+          passages: [mapPassagePayload(passage, false)],
+        });
+        newPassage = Array.isArray(updatedTargetRaw.passages) ? updatedTargetRaw.passages[0] : null;
+      }
+
+      const targetFolder = updatedTargetRaw.folderId
+        ? noteFolders.find((f) => String(f.id) === String(updatedTargetRaw.folderId))
+        : null;
+      let finalTarget = {
+        ...updatedTargetRaw,
+        folderId: updatedTargetRaw.folderId || null,
+        folderCode: updatedTargetRaw.folderCode ?? (targetFolder ? targetFolder.code : null),
+        folderName: updatedTargetRaw.folderName ?? (targetFolder ? targetFolder.name : null),
+      };
+
+      // 2. Sao lưu bộ câu hỏi sang bài đọc mới ở danh sách đích (nếu có)
+      if (questionPayload && newPassage?.id) {
+        const savedSet = await noteListApi.saveQuestions(
+          finalTarget.id,
+          newPassage.id,
+          questionPayload
+        );
+        finalTarget = {
+          ...finalTarget,
+          passages: finalTarget.passages.map((p) =>
+            String(p.id) === String(newPassage.id)
+              ? {
+                  ...p,
+                  questionStartNumber: savedSet?.questionStartNumber ?? questionPayload.questionStartNumber,
+                  questionGroups: savedSet?.groups || questionPayload.groups || [],
+                  paragraphLabels: Boolean(savedSet?.paragraphLabels ?? questionPayload.paragraphLabels),
+                }
+              : p
+          ),
+        };
+      }
+
+      // 3. Gỡ bài đọc ra khỏi danh sách nguồn
+      const updatedSource = await noteListApi.update(sourceList.id, {
+        code: sourceList.code,
+        title: sourceList.title,
+        folderId: sourceList.folderId || null,
+        sourceReference: sourceList.sourceReference || '',
+        note: sourceList.note || '',
+        passages: remainingSourcePassages.map((p) => mapPassagePayload(p, true)),
+      });
+
+      const sourceFolder = updatedSource.folderId
+        ? noteFolders.find((f) => String(f.id) === String(updatedSource.folderId))
+        : null;
+      const finalSource = {
+        ...updatedSource,
+        folderId: updatedSource.folderId || null,
+        folderCode: updatedSource.folderCode ?? (sourceFolder ? sourceFolder.code : null),
+        folderName: updatedSource.folderName ?? (sourceFolder ? sourceFolder.name : null),
+      };
+
+      setReadingLists((prev) => {
+        const mapped = prev.map((r) => {
+          if (targetList && String(r.id) === String(finalTarget.id)) return finalTarget;
+          if (String(r.id) === String(finalSource.id)) return finalSource;
+          return r;
+        });
+        return targetList ? mapped : [finalTarget, ...mapped];
+      });
+
+      setSelectedReadingListId(finalTarget.id);
+      setFocusPassageId(newPassage?.id || null);
+      setCurrentView('reading-list');
+      showToast(`Đã di chuyển bài đọc "${passage.title}" sang danh sách "${finalTarget.title}"!`);
+      return;
+    }
+
+    // Local fallback
+    const movedPassage = { ...passage, id: `local-passage-${++eventSeqRef.current}` };
+    if (targetList) {
+      setReadingLists((prev) =>
+        prev.map((r) => {
+          if (String(r.id) === String(targetList.id)) {
+            return { ...r, passages: [...(r.passages || []), movedPassage] };
+          }
+          if (String(r.id) === String(sourceList.id)) {
+            return { ...r, passages: remainingSourcePassages };
+          }
+          return r;
+        })
+      );
+      setSelectedReadingListId(targetList.id);
+      setFocusPassageId(movedPassage.id);
+      setCurrentView('reading-list');
+      showToast(`Đã di chuyển bài đọc "${passage.title}" sang danh sách "${targetList.title}"!`);
+      return;
+    }
+
+    const folder = newListConfig.folderId
+      ? noteFolders.find((f) => String(f.id) === String(newListConfig.folderId))
+      : null;
+    const createdLocalList = {
+      id: `local-list-${++eventSeqRef.current}`,
+      code: `LIST ${readingLists.length + 1}`,
+      title: newListConfig.title.trim(),
+      shortTitle: newListConfig.title.trim(),
+      fullTitle: newListConfig.title.trim(),
+      folderId: folder ? folder.id : null,
+      folderCode: folder ? folder.code : null,
+      folderName: folder ? folder.name : null,
+      count: 0,
+      passages: [movedPassage],
+      createdAt: new Date().toISOString(),
+    };
+    setReadingLists((prev) => [
+      createdLocalList,
+      ...prev.map((r) =>
+        String(r.id) === String(sourceList.id) ? { ...r, passages: remainingSourcePassages } : r
+      ),
+    ]);
+    setSelectedReadingListId(createdLocalList.id);
+    setFocusPassageId(movedPassage.id);
+    setCurrentView('reading-list');
+    showToast(`Đã tạo danh sách "${createdLocalList.title}" và di chuyển bài đọc "${passage.title}"!`);
+  };
+
+  // [READING] Gỡ bài đọc khỏi một danh sách từ vựng và chuyển về kho Bài đọc riêng lẻ (kèm bộ câu hỏi)
+  const handleDetachPassageToStandalone = async (sourceListId, passage) => {
+    const sourceList = readingLists.find((l) => String(l.id) === String(sourceListId));
+    if (!sourceList || !passage) return;
+
+    const STANDALONE_LIST_CODE = STANDALONE_READING_VAULT_CODE;
+    const STANDALONE_LIST_TITLE = STANDALONE_READING_VAULT_TITLE;
+
+    const mapPassagePayload = (p, includeId = true) => ({
+      ...(includeId && p.id ? { id: p.id } : {}),
+      title: p.title || 'Bài đọc',
+      content: p.content || '',
+      wordCount: p.wordCount || 0,
+      examCategory: p.examCategory || '',
+      topics: Array.isArray(p.topics) ? p.topics : [],
+    });
+
+    const existingVault = readingLists.find(
+      (l) =>
+        isStandaloneReadingVault(l) &&
+        String(l.id) !== String(sourceList.id) &&
+        (Array.isArray(l.passages) ? l.passages.length : 0) < 50
+    );
+
+    const remainingSourcePassages = (sourceList.passages || []).filter(
+      (p) => String(p.id) !== String(passage.id)
+    );
+
+    const hasQuestions = Array.isArray(passage.questionGroups) && passage.questionGroups.length > 0;
+    const questionPayload = hasQuestions
+      ? toQuestionSetPayload({
+          questionStartNumber: passage.questionStartNumber || 1,
+          paragraphLabels: Boolean(passage.paragraphLabels),
+          groups: passage.questionGroups,
+        })
+      : null;
+
+    if (isBackendConnected) {
+      // 1. Thêm bài đọc vào kho Bài đọc riêng lẻ (tạo kho nếu chưa có)
+      let savedVaultRaw;
+      let newPassage;
+      if (existingVault) {
+        const vaultPrevPassages = Array.isArray(existingVault.passages)
+          ? existingVault.passages.map((p) => mapPassagePayload(p, true))
+          : [];
+        savedVaultRaw = await noteListApi.update(existingVault.id, {
+          code: existingVault.code || STANDALONE_LIST_CODE,
+          title: existingVault.title || STANDALONE_LIST_TITLE,
+          folderId: null,
+          sourceReference: existingVault.sourceReference || '',
+          note: existingVault.note || '',
+          passages: [...vaultPrevPassages, mapPassagePayload(passage, false)],
+        });
+        newPassage =
+          Array.isArray(savedVaultRaw.passages) && savedVaultRaw.passages.length > 0
+            ? savedVaultRaw.passages[savedVaultRaw.passages.length - 1]
+            : null;
+      } else {
+        const hasCodeTaken = readingLists.some(
+          (l) => (l.code || '').trim().toUpperCase() === STANDALONE_LIST_CODE
+        );
+        savedVaultRaw = await noteListApi.create({
+          ...(hasCodeTaken ? {} : { code: STANDALONE_LIST_CODE }),
+          title: STANDALONE_LIST_TITLE,
+          folderId: null,
+          passages: [mapPassagePayload(passage, false)],
+        });
+        newPassage = Array.isArray(savedVaultRaw.passages) ? savedVaultRaw.passages[0] : null;
+      }
+
+      let finalVault = {
+        ...savedVaultRaw,
+        folderId: null,
+        folderCode: null,
+        folderName: null,
+      };
+
+      // 2. Sao lưu bộ câu hỏi sang bài đọc mới trong kho riêng lẻ (nếu có)
+      if (questionPayload && newPassage?.id) {
+        const savedSet = await noteListApi.saveQuestions(
+          finalVault.id,
+          newPassage.id,
+          questionPayload
+        );
+        finalVault = {
+          ...finalVault,
+          passages: finalVault.passages.map((p) =>
+            String(p.id) === String(newPassage.id)
+              ? {
+                  ...p,
+                  questionStartNumber: savedSet?.questionStartNumber ?? questionPayload.questionStartNumber,
+                  questionGroups: savedSet?.groups || questionPayload.groups || [],
+                  paragraphLabels: Boolean(savedSet?.paragraphLabels ?? questionPayload.paragraphLabels),
+                }
+              : p
+          ),
+        };
+      }
+
+      // 3. Gỡ bài đọc khỏi danh sách từ vựng hiện tại
+      const updatedSource = await noteListApi.update(sourceList.id, {
+        code: sourceList.code,
+        title: sourceList.title,
+        folderId: sourceList.folderId || null,
+        sourceReference: sourceList.sourceReference || '',
+        note: sourceList.note || '',
+        passages: remainingSourcePassages.map((p) => mapPassagePayload(p, true)),
+      });
+
+      const sourceFolder = updatedSource.folderId
+        ? noteFolders.find((f) => String(f.id) === String(updatedSource.folderId))
+        : null;
+      const finalSource = {
+        ...updatedSource,
+        folderId: updatedSource.folderId || null,
+        folderCode: updatedSource.folderCode ?? (sourceFolder ? sourceFolder.code : null),
+        folderName: updatedSource.folderName ?? (sourceFolder ? sourceFolder.name : null),
+      };
+
+      setReadingLists((prev) => {
+        const updated = prev.map((r) => {
+          if (String(r.id) === String(finalSource.id)) return finalSource;
+          if (existingVault && String(r.id) === String(finalVault.id)) return finalVault;
+          return r;
+        });
+        return existingVault ? updated : [finalVault, ...updated];
+      });
+
+      showToast(`Đã gỡ "${passage.title}" khỏi danh sách và chuyển về Bài đọc riêng lẻ!`);
+      return;
+    }
+
+    // Local fallback
+    const detachedPassage = { ...passage, id: `local-passage-${++eventSeqRef.current}` };
+    setReadingLists((prev) => {
+      if (existingVault) {
+        return prev.map((r) => {
+          if (String(r.id) === String(sourceList.id)) return { ...r, passages: remainingSourcePassages };
+          if (String(r.id) === String(existingVault.id)) {
+            return { ...r, passages: [...(r.passages || []), detachedPassage] };
+          }
+          return r;
+        });
+      }
+      const newVault = {
+        id: `local-list-${++eventSeqRef.current}`,
+        code: STANDALONE_LIST_CODE,
+        title: STANDALONE_LIST_TITLE,
+        shortTitle: STANDALONE_LIST_TITLE,
+        fullTitle: STANDALONE_LIST_TITLE,
+        folderId: null,
+        folderCode: null,
+        folderName: null,
+        count: 0,
+        passages: [detachedPassage],
+        createdAt: new Date().toISOString(),
+      };
+      return [
+        newVault,
+        ...prev.map((r) =>
+          String(r.id) === String(sourceList.id) ? { ...r, passages: remainingSourcePassages } : r
+        ),
+      ];
+    });
+    showToast(`Đã gỡ "${passage.title}" khỏi danh sách và chuyển về Bài đọc riêng lẻ!`);
+  };
+
   // Quản lý Thư Mục (Folder / Danh mục Cấp 2)
   const handleSaveNoteFolder = async (folderPayload) => {
     if (folderPayload.id) {
@@ -2934,6 +3505,12 @@ export default function App() {
     });
   };
 
+  // Danh sách từ vựng thực sự (ẩn kho bài đọc riêng lẻ READING_VAULT khỏi List Vocabulary & các modal chọn danh sách từ)
+  const vocabReadingLists = React.useMemo(
+    () => (readingLists || []).filter((l) => !isStandaloneReadingVault(l)),
+    [readingLists]
+  );
+
   // Active reading list object (hỗ trợ so khớp id dạng số hoặc chuỗi, hoặc code)
   const activeReadingList = readingLists.find(
     (r) => String(r.id) === String(selectedReadingListId) || r.code === selectedReadingListId
@@ -3097,9 +3674,9 @@ export default function App() {
         isCosmicDark ? 'bg-[#091022] text-slate-100' : 'bg-canvas-slate text-text-body'
       }`}
     >
-      {/* Nút Floating Action Button (FAB) thêm từ vựng mới (ẩn khi đang ở chế độ Flashcard hoặc Quiz Vũ trụ) */}
+      {/* Nút Floating Action Button (FAB) thêm từ vựng mới (ẩn khi đang ở chế độ Flashcard, Quiz Vũ trụ hoặc trang quản lý bài đọc Reading Lists) */}
       {/* [MOBILE] Ẩn FAB khi ngăn kéo sidebar đang mở trên màn nhỏ; né thanh Home iPhone (safe-area) */}
-      {!flashcardSession && !isCosmicDark && !(isCompact && !isSidebarCollapsed) && (
+      {!flashcardSession && !isCosmicDark && !(isCompact && !isSidebarCollapsed) && currentView !== 'reading-lists' && (
       <button
         type="button"
         onClick={handleOpenAddModal}
@@ -3208,6 +3785,16 @@ export default function App() {
             setSelectedReadingListId(null);
             setSelectedCategory(null);
           }}
+          onNavigateReadingLists={() => {
+            setCurrentView('reading-lists');
+            setSelectedFolderId(null);
+            setSelectedReadingListId(null);
+            setFocusPassageId(null);
+            setSelectedCategory(null);
+          }}
+          isStandaloneReadingVault={Boolean(
+            currentView === 'reading-list' && isStandaloneReadingVault(activeReadingList)
+          )}
           isFlashcardMode={Boolean(flashcardSession)}
           flashcardTitle={flashcardSession?.title || null}
           onExitFlashcard={handleExitFlashcard}
@@ -3382,6 +3969,14 @@ export default function App() {
                   setFocusPassageId(null);
                   setSelectedCategory(null);
                 }}
+                onBackToReadingLists={() => {
+                  setCurrentView('reading-lists');
+                  setSelectedReadingListId(null);
+                  setFocusPassageId(null);
+                  setSelectedCategory(null);
+                }}
+                onMovePassageToList={handleMovePassageToList}
+                onDetachPassageToStandalone={handleDetachPassageToStandalone}
                 searchTerm={searchTerm}
                 setSearchTerm={setSearchTerm}
                 selectedPos={selectedPos}
@@ -3540,6 +4135,7 @@ export default function App() {
               onGroupWordFamily={handleGroupWordFamily}
               onUpdateWordFamily={handleUpdateWordFamily}
               onDeleteWordFamily={handleDeleteWordFamily}
+              onStartFlashcard={handleStartFlashcard}
             />
           )}
 
@@ -3578,13 +4174,15 @@ export default function App() {
                 setSelectedCategory(null);
               }}
               onDeleteReadingTopic={handleDeleteReadingTopic}
+              onCreateStandalonePassage={handleCreateStandalonePassage}
+              onOpenRedeemShareCode={handleOpenRedeemShareCode}
             />
           )}
 
           {currentView === 'list-vocabulary' && (
             <div className="px-4 sm:px-6 pt-5 pb-8 w-full">
               <ListVocabularyPage
-                readingLists={readingLists}
+                readingLists={vocabReadingLists}
                 noteFolders={noteFolders}
                 vocabList={vocabList}
                 onSelectList={(listId) => {
@@ -3614,7 +4212,7 @@ export default function App() {
                 <ListVocabularyPage
                   key={`folder-${selectedFolderId}`}
                   focusedFolderId={selectedFolderId}
-                  readingLists={readingLists}
+                  readingLists={vocabReadingLists}
                   noteFolders={noteFolders}
                   vocabList={vocabList}
                   onSelectList={(listId) => {
@@ -3675,12 +4273,13 @@ export default function App() {
           setPrefillAddData({ word: '', context: null });
         }}
         onSave={handleSaveVocab}
-        readingLists={readingLists}
+        readingLists={vocabReadingLists}
         categories={categories}
         vocabList={vocabList}
         wordFamilies={wordFamilies}
         defaultCategory={currentView === 'category' ? selectedCategory : null}
         defaultReadingList={currentView === 'reading-list' ? selectedReadingListId : null}
+        defaultPos={currentView === 'phrasal-verbs' ? 'phrasal_verb' : null}
         onOpenAddReadingListModal={handleOpenAddReadingListModal}
         onOpenAddCategoryModal={handleOpenAddCategoryModal}
         onPreviewVocab={setPeekVocab}
@@ -3788,7 +4387,7 @@ export default function App() {
       {/* [READING] Modal nhập mã bài đọc được chia sẻ */}
       {isRedeemModalOpen && (
         <RedeemShareCodeModal
-          existingLists={readingLists}
+          existingLists={vocabReadingLists}
           noteFolders={noteFolders}
           defaultTargetListId={redeemDefaultListId}
           onClose={() => {
@@ -3797,6 +4396,7 @@ export default function App() {
           }}
           onRedeemed={handleShareCodeRedeemed}
           onCreateFolder={handleSaveNoteFolder}
+          onEnsureStandaloneVault={handleEnsureStandaloneVault}
         />
       )}
 
@@ -3810,7 +4410,7 @@ export default function App() {
           setDefaultFolderForNewList(null);
         }}
         onSave={handleSaveReadingList}
-        existingLists={readingLists}
+        existingLists={vocabReadingLists}
         existingFolders={noteFolders}
         defaultFolderId={defaultFolderForNewList}
         onOpenCreateFolder={() => {

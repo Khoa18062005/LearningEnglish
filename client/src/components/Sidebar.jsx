@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { getVocabNoteListIds, vocabInList } from '../utils/vocabLists';
 import { getTopicIcon } from '../utils/topicIcons';
 import MoveFolderConfirmModal from '../features/reading-lists/components/MoveFolderConfirmModal';
+import { isStandaloneReadingVault } from '../features/reading-lists/utils/passageTaxonomy';
 import brandLogo from '../assets/Avatar.png';
 
 export default function Sidebar({
@@ -1537,7 +1538,9 @@ export default function Sidebar({
 
                     {/* 2. Các danh sách riêng lẻ chưa thuộc thư mục (Standalone Lists) */}
                     {(() => {
-                      const standaloneLists = (readingLists || []).filter((l) => !l.folderId);
+                      const standaloneLists = (readingLists || []).filter(
+                        (l) => !l.folderId && !isStandaloneReadingVault(l)
+                      );
                       const isDraggingListFromFolder =
                         dragType === 'reading-list' &&
                         (() => {

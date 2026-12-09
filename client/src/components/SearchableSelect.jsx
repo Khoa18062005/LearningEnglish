@@ -187,10 +187,15 @@ export default function SearchableSelect({
     }
   };
 
-  // Khi ô input được focus
-  const handleInputFocus = () => {
-    if (!disabled && !isOpen) {
-      setIsOpen(true);
+  // Khi ô input được focus: bôi đen sẵn text hiện tại để người dùng chỉ cần gõ là tìm lọc ngay lập tức
+  const handleInputFocus = (e) => {
+    if (!disabled) {
+      if (!isOpen) {
+        setIsOpen(true);
+      }
+      if (e.target && e.target.value) {
+        requestAnimationFrame(() => e.target?.select?.());
+      }
     }
   };
 

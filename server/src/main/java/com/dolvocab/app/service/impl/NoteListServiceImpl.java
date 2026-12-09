@@ -245,25 +245,25 @@ public class NoteListServiceImpl implements NoteListService {
             int order = 0;
             for (ReadingPassageRequest pr : request.getPassages()) {
                 boolean hasTitle = pr.getTitle() != null && !pr.getTitle().trim().isEmpty();
-                boolean hasContent = pr.getContent() != null && !pr.getContent().trim().isEmpty();
-                if (hasTitle || hasContent) {
-                    String pTitle = hasTitle ? pr.getTitle().trim() : ("Bài đọc " + (order + 1));
-                    String pContent = pr.getContent() != null ? HtmlSanitizer.sanitizeTipTapHtml(pr.getContent()) : "";
-                    int wc = countWords(pContent); // [INPUT] luôn tính lại từ nội dung đã lọc, không tin số client gửi
-                    String pid = (pr.getId() != null && ObjectId.isValid(pr.getId())) ? pr.getId() : new ObjectId().toHexString();
-
-                    ReadingPassage rp = ReadingPassage.builder()
-                            .id(pid)
-                            .title(pTitle)
-                            .content(pContent)
-                            .wordCount(wc)
-                            .sortOrder(order) // [INPUT] thứ tự theo vị trí trong danh sách gửi lên
-                            .examCategory(normalizeExamCategory(pr.getExamCategory()))
-                            .topics(normalizeTopics(pr.getTopics()))
-                            .build();
-                    list.getPassages().add(rp);
-                    order++;
+                String pContent = pr.getContent() != null ? HtmlSanitizer.sanitizeTipTapHtml(pr.getContent()) : "";
+                if (!hasMeaningfulPassageContent(pContent)) {
+                    throw new IllegalArgumentException("Nội dung bài đọc không được để trống.");
                 }
+                String pTitle = hasTitle ? pr.getTitle().trim() : ("Bài đọc " + (order + 1));
+                int wc = countWords(pContent); // [INPUT] luôn tính lại từ nội dung đã lọc, không tin số client gửi
+                String pid = (pr.getId() != null && ObjectId.isValid(pr.getId())) ? pr.getId() : new ObjectId().toHexString();
+
+                ReadingPassage rp = ReadingPassage.builder()
+                        .id(pid)
+                        .title(pTitle)
+                        .content(pContent)
+                        .wordCount(wc)
+                        .sortOrder(order) // [INPUT] thứ tự theo vị trí trong danh sách gửi lên
+                        .examCategory(normalizeExamCategory(pr.getExamCategory()))
+                        .topics(normalizeTopics(pr.getTopics()))
+                        .build();
+                list.getPassages().add(rp);
+                order++;
             }
         }
 
@@ -320,48 +320,55 @@ public class NoteListServiceImpl implements NoteListService {
             int order = 0;
             for (ReadingPassageRequest pr : request.getPassages()) {
                 boolean hasTitle = pr.getTitle() != null && !pr.getTitle().trim().isEmpty();
-                boolean hasContent = pr.getContent() != null && !pr.getContent().trim().isEmpty();
-                if (hasTitle || hasContent) {
-                    String pTitle = hasTitle ? pr.getTitle().trim() : ("Bài đọc " + (order + 1));
-                    String pContent = pr.getContent() != null ? HtmlSanitizer.sanitizeTipTapHtml(pr.getContent()) : "";
-                    int wc = countWords(pContent); // [INPUT] luôn tính lại từ nội dung đã lọc, không tin số client gửi
-                    // Chỉ giữ ID nếu bài đọc đó thực sự thuộc danh sách này; ngược lại sinh ID mới
-                    ReadingPassage previous = pr.getId() != null ? existingById.get(pr.getId()) : null;
-                    String pid = previous != null ? previous.getId() : new ObjectId().toHexString();
-
-                    String resolvedExamCategory = pr.getExamCategory() != null
-                            ? normalizeExamCategory(pr.getExamCategory())
-                            : (previous != null ? previous.getExamCategory() : null);
-                    List<String> resolvedTopics = pr.getTopics() != null
-                            ? normalizeTopics(pr.getTopics())
-                            : (previous != null && previous.getTopics() != null
-                                ? new ArrayList<>(previous.getTopics())
-                                : new ArrayList<>());
-
-                    ReadingPassage rp = ReadingPassage.builder()
-                            .id(pid)
-                            .title(pTitle)
-                            .content(pContent)
-                            .wordCount(wc)
-                            .sortOrder(order) // [INPUT] thứ tự theo vị trí trong danh sách gửi lên
-                            .examCategory(resolvedExamCategory)
-                            .topics(resolvedTopics)
-                            .build();
-                    if (previous != null && previous.getCreatedAt() != null) {
-                        rp.setCreatedAt(previous.getCreatedAt());
+                String pContent = pr.getContent() != null ? HtmlSanitizer.sanitizeTipTapHtml(pr.getContent()) : "";
+                ReadingPassage previous = pr.getId() != null ? existingById.get(pr.getId()) : null;
+                boolean previousHasQuestions = previous != null
+                        && previous.getQuestionGroups() != null
+                        && !previous.getQuestionGroups().isEmpty();
+                if (!hasMeaningfulPassageContent(pContent) && !previousHasQuestions) {
+                    // Bài đọc mới hoặc đang sửa bị xóa trắng nội dung -> từ chối lưu để chống spam bài rỗng
+                    if (previous == null) {
+                        throw new IllegalArgumentException("Nội dung bài đọc không được để trống.");
                     }
-                    // [READING] Câu hỏi chỉ thay đổi qua API câu hỏi: giữ nguyên bộ câu hỏi của bài đọc cũ,
-                    // nếu không mọi lần lưu bài đọc (sửa nội dung, highlight, đổi thứ tự tab) sẽ xóa sạch câu hỏi.
-                    // zdocument/reading.md mục 5.3
-                    if (previous != null) {
-                        rp.setQuestionStartNumber(previous.getQuestionStartNumber() != null ? previous.getQuestionStartNumber() : 1);
-                        rp.setQuestionGroups(previous.getQuestionGroups() != null ? previous.getQuestionGroups() : new ArrayList<>());
-                        rp.setParagraphLabels(previous.getParagraphLabels());
-                        keptPassageIds.add(previous.getId());
-                    }
-                    list.getPassages().add(rp);
-                    order++;
+                    // Nếu là bài đọc rỗng legacy đã lỡ tồn tại từ trước và không phải bài mới thêm -> bỏ qua không lưu rác
+                    continue;
                 }
+                String pTitle = hasTitle ? pr.getTitle().trim() : ("Bài đọc " + (order + 1));
+                int wc = countWords(pContent); // [INPUT] luôn tính lại từ nội dung đã lọc, không tin số client gửi
+                String pid = previous != null ? previous.getId() : new ObjectId().toHexString();
+
+                String resolvedExamCategory = pr.getExamCategory() != null
+                        ? normalizeExamCategory(pr.getExamCategory())
+                        : (previous != null ? previous.getExamCategory() : null);
+                List<String> resolvedTopics = pr.getTopics() != null
+                        ? normalizeTopics(pr.getTopics())
+                        : (previous != null && previous.getTopics() != null
+                            ? new ArrayList<>(previous.getTopics())
+                            : new ArrayList<>());
+
+                ReadingPassage rp = ReadingPassage.builder()
+                        .id(pid)
+                        .title(pTitle)
+                        .content(pContent)
+                        .wordCount(wc)
+                        .sortOrder(order) // [INPUT] thứ tự theo vị trí trong danh sách gửi lên
+                        .examCategory(resolvedExamCategory)
+                        .topics(resolvedTopics)
+                        .build();
+                if (previous != null && previous.getCreatedAt() != null) {
+                    rp.setCreatedAt(previous.getCreatedAt());
+                }
+                // [READING] Câu hỏi chỉ thay đổi qua API câu hỏi: giữ nguyên bộ câu hỏi của bài đọc cũ,
+                // nếu không mọi lần lưu bài đọc (sửa nội dung, highlight, đổi thứ tự tab) sẽ xóa sạch câu hỏi.
+                // zdocument/reading.md mục 5.3
+                if (previous != null) {
+                    rp.setQuestionStartNumber(previous.getQuestionStartNumber() != null ? previous.getQuestionStartNumber() : 1);
+                    rp.setQuestionGroups(previous.getQuestionGroups() != null ? previous.getQuestionGroups() : new ArrayList<>());
+                    rp.setParagraphLabels(previous.getParagraphLabels());
+                    keptPassageIds.add(previous.getId());
+                }
+                list.getPassages().add(rp);
+                order++;
             }
             // [READING] Bài đọc không còn trong danh sách -> thu hồi mã chia sẻ của nó (zdocument/reading.md mục 14.8)
             Set<String> removedPassageIds = new HashSet<>(existingById.keySet());
@@ -468,5 +475,20 @@ public class NoteListServiceImpl implements NoteListService {
         }
 
         return null;
+    }
+
+    /** Kiểm tra bài đọc có nội dung thực sự (chữ không rỗng hoặc chứa ít nhất 1 thẻ ảnh) để chống spam bài rỗng */
+    private boolean hasMeaningfulPassageContent(String sanitizedHtml) {
+        if (sanitizedHtml == null || sanitizedHtml.isBlank()) {
+            return false;
+        }
+        if (sanitizedHtml.toLowerCase(Locale.ROOT).contains("<img")) {
+            return true;
+        }
+        String plain = sanitizedHtml
+                .replaceAll("<[^>]+>", " ")
+                .replaceAll("&nbsp;", " ")
+                .trim();
+        return !plain.isEmpty();
     }
 }

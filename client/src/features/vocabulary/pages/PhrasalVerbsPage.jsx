@@ -66,7 +66,6 @@ export default function PhrasalVerbsPage({
     const q = searchTerm.trim().toLowerCase();
 
     const filtered = allGroups.filter((group) => {
-      if (minCountFilter === 'multi' && group.count < 2) return false;
       if (!q) return true;
       if (group.rootVerb.toLowerCase().includes(q)) return true;
       return group.items.some(
@@ -148,38 +147,6 @@ export default function PhrasalVerbsPage({
           </div>
 
           <div className="flex items-center gap-2.5 flex-wrap sm:flex-nowrap shrink-0 max-sm:w-full">
-            {/* Bộ lọc nhanh Tất cả / Từ 2 cụm */}
-            {showMultiFilterToggle && (
-              <div
-                role="group"
-                aria-label="Lọc số lượng cụm"
-                className="flex items-center gap-1 p-1 h-11 bg-slate-100/95 rounded-xl border border-slate-200/80 shadow-2xs shrink-0 max-sm:w-full"
-              >
-                <button
-                  type="button"
-                  onClick={() => setMinCountFilter('all')}
-                  className={`h-full px-2.5 rounded-lg text-xs inline-flex items-center justify-center whitespace-nowrap border transition-all duration-150 cursor-pointer max-sm:flex-1 ${
-                    minCountFilter === 'all'
-                      ? 'bg-teal-600 text-white font-bold border-teal-600 shadow-xs'
-                      : 'border-transparent text-slate-600 font-medium hover:text-slate-950 hover:bg-slate-200/75'
-                  }`}
-                >
-                  Tất cả ({allGroups.length})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setMinCountFilter('multi')}
-                  className={`h-full px-2.5 rounded-lg text-xs inline-flex items-center justify-center whitespace-nowrap border transition-all duration-150 cursor-pointer max-sm:flex-1 ${
-                    minCountFilter === 'multi'
-                      ? 'bg-teal-600 text-white font-bold border-teal-600 shadow-xs'
-                      : 'border-transparent text-slate-600 font-medium hover:text-slate-950 hover:bg-slate-200/75'
-                  }`}
-                >
-                  ≥ 2 cụm ({multiCount})
-                </button>
-              </div>
-            )}
-
             {/* Bộ lọc sắp xếp */}
             <div
               role="group"
@@ -334,10 +301,6 @@ function PhrasalVerbGroupCard({ group, onSelectVocab, onStartFlashcard, onStartQ
                 {group.rootVerb}
               </span>
             )}
-
-            <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 tabular-nums shrink-0">
-              {group.count} cụm
-            </span>
           </div>
         </div>
 
@@ -366,25 +329,11 @@ function PhrasalVerbGroupCard({ group, onSelectVocab, onStartFlashcard, onStartQ
               <span className="material-symbols-outlined text-[17px]">style</span>
             </button>
           )}
-
-          {onStartQuiz && flashcardWords.length > 0 && (
-            <button
-              type="button"
-              onClick={(e) =>
-                onStartQuiz(flashcardWords, `Phrasal Verbs — ${group.rootVerb}`, e)
-              }
-              title={`Làm bài Quiz cụm "${group.rootVerb}" (${flashcardWords.length} từ)`}
-              aria-label={`Làm bài Quiz cụm ${group.rootVerb}`}
-              className="w-8 h-8 rounded-lg text-slate-400 hover:text-crimson-primary hover:bg-surface-crimson-subtle flex items-center justify-center transition-colors cursor-pointer shrink-0"
-            >
-              <span className="material-symbols-outlined text-[17px]">quiz</span>
-            </button>
-          )}
         </div>
       </div>
 
-      {/* Danh sách các cụm Phrasal Verb trong nhóm */}
-      <div className="flex flex-col gap-2 flex-1">
+      {/* Danh sách các cụm Phrasal Verb trong nhóm (cố định chiều cao 3 cụm, từ cụm thứ 4 hiện thanh cuộn) */}
+      <div className="flex flex-col gap-2 h-[214px] overflow-y-auto custom-scrollbar pr-0.5">
         {group.items.map((item) => {
           const rawImageUrl = toDisplayImageUrl(item.imageUrl);
           const itemImageUrl =
@@ -408,7 +357,7 @@ function PhrasalVerbGroupCard({ group, onSelectVocab, onStartFlashcard, onStartQ
                 }
               }}
               title={`Bấm để xem chi tiết "${item.phrase}"`}
-              className="relative overflow-hidden isolate px-3 py-2.5 rounded-xl bg-slate-50/80 hover:bg-teal-50/45 border border-slate-200/75 hover:border-teal-300/80 transition-all flex flex-col gap-1 cursor-pointer group/item"
+              className="relative overflow-hidden isolate px-3 py-2.5 rounded-xl bg-slate-50/80 hover:bg-teal-50/45 border border-slate-200/75 hover:border-teal-300/80 transition-all flex flex-col gap-1 cursor-pointer group/item shrink-0"
             >
               {/* Ảnh minh họa mờ dần ở mép phải từng cụm (đồng bộ WordFamiliesPage) */}
               {itemImageUrl && (

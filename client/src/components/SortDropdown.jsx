@@ -85,14 +85,10 @@ export default function SortDropdown({ sortBy = 'newest', onSortChange, classNam
       <button
         type="button"
         onClick={() => setIsOpen(!isOpen)}
-        /* [MOBILE] Cố định chiều rộng max-sm:w-[120px] để không nhảy kích thước và hiển thị đủ "Gần nhất"; màn <360px tự co theo icon */
-        className={`h-11 px-3.5 max-sm:w-[120px] max-sm:px-2 max-[360px]:w-auto flex items-center max-sm:justify-between gap-1.5 max-sm:gap-1 rounded-xl text-xs font-semibold whitespace-nowrap border transition-all duration-150 cursor-pointer ${
+        /* Cố định chiều rộng cả PC (sm:w-[190px]) lẫn mobile (max-sm:w-[120px]) để không bị co giật khi đổi bộ lọc */
+        className={`h-11 px-3.5 sm:w-[190px] max-sm:w-[120px] max-sm:px-2 max-[360px]:w-auto flex items-center justify-between gap-1.5 max-sm:gap-1 rounded-xl text-xs font-semibold whitespace-nowrap border transition-all duration-150 cursor-pointer ${
           isOpen || isCustomSort
-            ? currentOption.id === 'starred'
-              ? 'bg-amber-50/70 text-amber-900 border-amber-300 shadow-xs ring-2 ring-amber-400/15'
-              : currentOption.id === 'bookmarked'
-              ? 'bg-red-50/70 text-crimson-primary border-red-300 shadow-xs ring-2 ring-crimson-primary/15'
-              : 'bg-white text-crimson-primary border-crimson-primary/40 shadow-xs ring-2 ring-crimson-primary/10'
+            ? 'bg-white text-slate-900 border-slate-300 shadow-xs ring-2 ring-slate-900/5'
             : 'bg-slate-100 text-slate-700 border-slate-200/80 hover:bg-slate-200/70 hover:text-slate-900 shadow-xs'
         }`}
         title={`Đang chọn: ${currentOption.label}`}
@@ -119,7 +115,7 @@ export default function SortDropdown({ sortBy = 'newest', onSortChange, classNam
         </span>
         <span
           className={`material-symbols-outlined text-[16px] shrink-0 transition-transform duration-200 text-slate-400 ${
-            isOpen ? 'rotate-180 text-crimson-primary' : ''
+            isOpen ? 'rotate-180 text-slate-700' : ''
           }`}
         >
           expand_more
@@ -148,14 +144,14 @@ export default function SortDropdown({ sortBy = 'newest', onSortChange, classNam
                     }}
                     className={`w-full px-3 py-2 text-left text-xs font-medium flex items-center justify-between transition-colors cursor-pointer ${
                       isSelected
-                        ? 'bg-red-50 text-crimson-primary font-bold'
+                        ? 'bg-slate-100 text-slate-900 font-bold'
                         : 'text-slate-700 hover:bg-slate-50 hover:text-slate-900'
                     }`}
                   >
                     <div className="flex items-center gap-2">
                       <span
                         className={`material-symbols-outlined text-[17px] ${
-                          isSelected ? 'text-crimson-primary' : 'text-slate-400'
+                          isSelected ? 'text-slate-900' : 'text-slate-400'
                         }`}
                       >
                         {opt.icon}
@@ -163,7 +159,7 @@ export default function SortDropdown({ sortBy = 'newest', onSortChange, classNam
                       <span>{opt.label}</span>
                     </div>
                     {isSelected && (
-                      <span className="material-symbols-outlined text-[16px] text-crimson-primary">
+                      <span className="material-symbols-outlined text-[16px] text-slate-900">
                         check
                       </span>
                     )}
@@ -176,7 +172,7 @@ export default function SortDropdown({ sortBy = 'newest', onSortChange, classNam
           {/* Section 2: Thư mục đặc biệt (Đánh dấu sao / Lưu) */}
           <div className="pt-1">
             <div className="px-3 py-1.5 text-[10px] font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
-              <span className="material-symbols-outlined text-[14px] text-amber-500">folder_special</span>
+              <span className="material-symbols-outlined text-[14px]">folder_special</span>
               <span>Thư mục đánh dấu &amp; lưu</span>
             </div>
             <div className="flex flex-col">
@@ -192,16 +188,14 @@ export default function SortDropdown({ sortBy = 'newest', onSortChange, classNam
                     }}
                     className={`w-full px-3 py-2 text-left text-xs font-medium flex items-center justify-between transition-colors cursor-pointer ${
                       isSelected
-                        ? opt.id === 'starred'
-                          ? 'bg-amber-50 text-amber-900 font-bold'
-                          : 'bg-red-50 text-crimson-primary font-bold'
+                        ? 'bg-slate-100 text-slate-900 font-bold'
                         : 'text-slate-700 hover:bg-slate-50 hover:text-slate-900'
                     }`}
                   >
                     <div className="flex items-center gap-2">
                       <span
                         className={`material-symbols-outlined text-[18px] ${
-                          opt.iconColor || (isSelected ? 'text-crimson-primary' : 'text-slate-400')
+                          opt.iconColor || (isSelected ? 'text-slate-900' : 'text-slate-400')
                         }`}
                       >
                         {opt.icon}
@@ -209,11 +203,7 @@ export default function SortDropdown({ sortBy = 'newest', onSortChange, classNam
                       <span>{opt.label}</span>
                     </div>
                     {isSelected && (
-                      <span
-                        className={`material-symbols-outlined text-[16px] ${
-                          opt.id === 'starred' ? 'text-amber-600' : 'text-crimson-primary'
-                        }`}
-                      >
+                      <span className="material-symbols-outlined text-[16px] text-slate-900">
                         check
                       </span>
                     )}

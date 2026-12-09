@@ -1,6 +1,25 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { submitFormSoon } from '../../../utils/submitShortcut';
 
+// Tự động tạo mã thư mục viết tắt từ tên (vd: "Anh Văn 2" -> "AV2", "Cambridge 18" -> "C18")
+function generateFolderCode(rawName) {
+  if (!rawName || typeof rawName !== 'string') return '';
+  const ascii = rawName
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[đĐ]/g, 'D')
+    .toUpperCase();
+  const segments = ascii.match(/[A-Z]+|[0-9]+/g);
+  if (!segments || segments.length === 0) return '';
+  if (segments.length === 1) {
+    return segments[0].slice(0, 8);
+  }
+  return segments
+    .map((seg) => (/^[0-9]+$/.test(seg) ? seg : seg[0]))
+    .join('')
+    .slice(0, 8);
+}
+
 export default function AddNoteFolderModal({
   isOpen,
   onClose,
@@ -11,10 +30,13 @@ export default function AddNoteFolderModal({
   const [code, setCode] = useState('');
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
+  const [isCodeManuallyEdited, setIsCodeManuallyEdited] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
 
   const formRef = useRef(null);
+  const nameInputRef = useRef(null);
+  const codeInputRef = useRef(null);
   const isEditing = Boolean(initialData);
   const isMac = useMemo(
     () =>
@@ -29,10 +51,12 @@ export default function AddNoteFolderModal({
         setCode(initialData.code || '');
         setName(initialData.name || '');
         setDescription(initialData.description || '');
+        setIsCodeManuallyEdited(Boolean(initialData.code));
       } else {
         setCode('');
         setName('');
         setDescription('');
+        setIsCodeManuallyEdited(false);
       }
       setIsSubmitting(false);
       setErrorMessage('');
@@ -82,6 +106,16 @@ export default function AddNoteFolderModal({
     // Chỉ chấp nhận chữ và số, không khoảng trắng, tối đa 8 ký tự
     const sanitized = e.target.value.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 8);
     setCode(sanitized);
+    setIsCodeManuallyEdited(true);
+    if (errorMessage) setErrorMessage('');
+  };
+
+  const handleNameChange = (e) => {
+    const nextName = e.target.value.slice(0, 80);
+    setName(nextName);
+    if (!isCodeManuallyEdited) {
+      setCode(generateFolderCode(nextName));
+    }
     if (errorMessage) setErrorMessage('');
   };
 
@@ -188,8 +222,77 @@ export default function AddNoteFolderModal({
               </div>
             )}
 
-            {/* Mã thư mục & Tên thư mục */}
+            {/* Tên thư mục & Mã thư mục (Tên bên trái, Mã tự sinh viết tắt bên phải) */}
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-4">
+              {/* Tên thư mục */}
+              <div className="sm:col-span-7 flex flex-col gap-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <label
+                    htmlFor="folder-name-input"
+                    className="text-xs font-bold text-slate-800 flex items-center gap-1"
+                  >
+                    <span>
+                      Tên thư mục <span className="text-crimson-primary">*</span>
+                    </span>
+                  </label>
+                  <span className="text-[11px] font-normal text-slate-400 tabular-nums shrink-0">
+                    {name.length}/80
+                  </span>
+                </div>
+
+                <div className="relative">
+                  <input
+                    ref={nameInputRef}
+                    id="folder-name-input"
+                    type="text"
+                    value={name}
+                    maxLength={80}
+                    autoComplete="off"
+                    onChange={handleNameChange}
+                    placeholder="vd: Anh văn 2, Cambridge 18, ETS TOEIC 2024"
+                    className={`w-full h-10 pl-3.5 bg-white rounded-xl text-sm font-semibold text-slate-900 placeholder:font-normal placeholder:text-slate-400 border transition-all outline-none ${
+                      name ? (isNameDuplicate ? 'pr-14' : 'pr-9') : 'pr-3.5'
+                    } ${
+                      isNameDuplicate
+                        ? 'border-crimson-primary bg-surface-crimson-subtle/50 focus:ring-2 focus:ring-crimson-primary/20'
+                        : 'border-slate-200 focus:border-crimson-primary focus:ring-2 focus:ring-crimson-primary/15'
+                    }`}
+                    autoFocus={!isEditing}
+                  />
+                  {(name || isNameDuplicate) && (
+                    <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-0.5">
+                      {isNameDuplicate && (
+                        <span className="material-symbols-outlined text-crimson-primary text-[18px] pointer-events-none">
+                          error
+                        </span>
+                      )}
+                      {name && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setName('');
+                            if (!isCodeManuallyEdited) setCode('');
+                            if (errorMessage) setErrorMessage('');
+                            nameInputRef.current?.focus();
+                          }}
+                          className="w-6 h-6 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100 flex items-center justify-center transition-colors cursor-pointer"
+                          aria-label="Xóa tên thư mục"
+                          title="Xóa tên thư mục"
+                        >
+                          <span className="material-symbols-outlined text-[16px]">close</span>
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {isNameDuplicate && (
+                  <span className="text-[11px] text-crimson-dark font-medium">
+                    Tên thư mục đã tồn tại.
+                  </span>
+                )}
+              </div>
+
               {/* Mã thư mục */}
               <div className="sm:col-span-5 flex flex-col gap-1.5">
                 <div className="flex items-center justify-between gap-2">
@@ -198,7 +301,6 @@ export default function AddNoteFolderModal({
                     className="text-xs font-bold text-slate-800 flex items-center gap-1"
                   >
                     <span>Mã thư mục</span>
-                    <span className="text-[11px] font-normal text-slate-400">(viết tắt)</span>
                   </label>
                   <span className="text-[11px] font-normal text-slate-400 tabular-nums shrink-0">
                     {code.length}/8
@@ -207,76 +309,53 @@ export default function AddNoteFolderModal({
 
                 <div className="relative">
                   <input
+                    ref={codeInputRef}
                     id="folder-code-input"
                     type="text"
                     value={code}
+                    autoComplete="off"
                     onChange={handleCodeChange}
                     onKeyDown={handleCodeKeyDown}
                     placeholder="vd: AV2"
                     maxLength={8}
-                    className={`w-full h-10 px-3.5 bg-white rounded-xl text-sm font-semibold tracking-wide placeholder:normal-case placeholder:font-normal placeholder:tracking-normal placeholder:text-slate-400 border transition-all outline-none uppercase ${
+                    className={`w-full h-10 pl-3.5 bg-white rounded-xl text-sm font-semibold tracking-wide placeholder:normal-case placeholder:font-normal placeholder:tracking-normal placeholder:text-slate-400 border transition-all outline-none uppercase ${
+                      code ? (isCodeDuplicate ? 'pr-14' : 'pr-9') : 'pr-3.5'
+                    } ${
                       isCodeDuplicate
-                        ? 'text-crimson-dark border-crimson-primary bg-surface-crimson-subtle/50 pr-9 focus:ring-2 focus:ring-crimson-primary/20'
+                        ? 'text-crimson-dark border-crimson-primary bg-surface-crimson-subtle/50 focus:ring-2 focus:ring-crimson-primary/20'
                         : 'text-slate-900 border-slate-200 focus:border-crimson-primary focus:ring-2 focus:ring-crimson-primary/15'
                     }`}
                   />
-                  {isCodeDuplicate && (
-                    <span className="absolute right-2.5 top-1/2 -translate-y-1/2 material-symbols-outlined text-crimson-primary text-[18px] pointer-events-none">
-                      error
-                    </span>
+                  {(code || isCodeDuplicate) && (
+                    <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-0.5">
+                      {isCodeDuplicate && (
+                        <span className="material-symbols-outlined text-crimson-primary text-[18px] pointer-events-none">
+                          error
+                        </span>
+                      )}
+                      {code && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCode('');
+                            setIsCodeManuallyEdited(true);
+                            if (errorMessage) setErrorMessage('');
+                            codeInputRef.current?.focus();
+                          }}
+                          className="w-6 h-6 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100 flex items-center justify-center transition-colors cursor-pointer"
+                          aria-label="Xóa mã thư mục"
+                          title="Xóa mã thư mục"
+                        >
+                          <span className="material-symbols-outlined text-[16px]">close</span>
+                        </button>
+                      )}
+                    </div>
                   )}
                 </div>
 
-                {isCodeDuplicate ? (
+                {isCodeDuplicate && (
                   <span className="text-[11px] text-crimson-dark font-medium">
                     Mã thư mục đã tồn tại.
-                  </span>
-                ) : (
-                  <span className="text-[11px] text-slate-500">
-                    Chỉ chữ và số, không khoảng trắng.
-                  </span>
-                )}
-              </div>
-
-              {/* Tên thư mục */}
-              <div className="sm:col-span-7 flex flex-col gap-1.5">
-                <label
-                  htmlFor="folder-name-input"
-                  className="text-xs font-bold text-slate-800 flex items-center justify-between gap-2"
-                >
-                  <span>
-                    Tên thư mục <span className="text-crimson-primary">*</span>
-                  </span>
-                </label>
-
-                <div className="relative">
-                  <input
-                    id="folder-name-input"
-                    type="text"
-                    value={name}
-                    maxLength={200} // [INPUT] trùng giới hạn server
-                    onChange={(e) => {
-                      setName(e.target.value);
-                      if (errorMessage) setErrorMessage('');
-                    }}
-                    placeholder="vd: Anh văn 2, Cambridge 18, ETS TOEIC 2024"
-                    className={`w-full h-10 px-3.5 bg-white rounded-xl text-sm font-semibold text-slate-900 placeholder:font-normal placeholder:text-slate-400 border transition-all outline-none ${
-                      isNameDuplicate
-                        ? 'border-crimson-primary bg-surface-crimson-subtle/50 pr-9 focus:ring-2 focus:ring-crimson-primary/20'
-                        : 'border-slate-200 focus:border-crimson-primary focus:ring-2 focus:ring-crimson-primary/15'
-                    }`}
-                    autoFocus={!isEditing}
-                  />
-                  {isNameDuplicate && (
-                    <span className="absolute right-2.5 top-1/2 -translate-y-1/2 material-symbols-outlined text-crimson-primary text-[18px] pointer-events-none">
-                      error
-                    </span>
-                  )}
-                </div>
-
-                {isNameDuplicate && (
-                  <span className="text-[11px] text-crimson-dark font-medium">
-                    Tên thư mục đã tồn tại.
                   </span>
                 )}
               </div>

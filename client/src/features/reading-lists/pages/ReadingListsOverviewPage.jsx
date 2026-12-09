@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import DeleteOptionsModal from '../../../components/DeleteOptionsModal';
+import AddStandalonePassageModal from '../components/AddStandalonePassageModal';
 import { groupPassagesByMode } from '../utils/passageTaxonomy';
 
 const GROUP_BY_OPTIONS = [
@@ -42,12 +43,15 @@ export default function ReadingListsOverviewPage({
   onSelectReadingList,
   onNavigateToListVocabulary,
   onDeleteReadingTopic,
+  onCreateStandalonePassage,
+  onOpenRedeemShareCode,
 }) {
   const initialPrefs = useMemo(() => readSavedViewPrefs(), []);
   const [searchTerm, setSearchTerm] = useState('');
   const [groupBy, setGroupBy] = useState(initialPrefs.groupBy); // 'list' | 'folder' | 'exam' | 'topic'
   const [sortBy, setSortBy] = useState(initialPrefs.sortBy);
   const [openMenu, setOpenMenu] = useState(null); // 'group' | 'sort' | null
+  const [isAddPassageOpen, setIsAddPassageOpen] = useState(false);
 
   useEffect(() => {
     try {
@@ -209,7 +213,7 @@ export default function ReadingListsOverviewPage({
                 onClick={() => setOpenMenu((prev) => (prev === 'group' ? null : 'group'))}
                 aria-haspopup="listbox"
                 aria-expanded={openMenu === 'group'}
-                className={`w-full md:w-auto h-11 px-3.5 rounded-xl bg-white border text-xs font-bold inline-flex items-center justify-between gap-2 transition-all cursor-pointer shadow-2xs ${
+                className={`w-full md:w-[200px] h-11 px-3.5 rounded-xl bg-white border text-xs font-bold inline-flex items-center justify-between gap-2 transition-all cursor-pointer shadow-2xs ${
                   openMenu === 'group'
                     ? 'border-crimson-primary ring-2 ring-crimson-primary/15 text-slate-900'
                     : 'border-slate-200/90 hover:border-slate-300 text-slate-800'
@@ -235,7 +239,7 @@ export default function ReadingListsOverviewPage({
                 <div
                   role="listbox"
                   aria-label="Chọn chế độ xem theo"
-                  className="absolute right-0 top-full mt-1.5 w-48 bg-white rounded-xl border border-slate-200 shadow-xl p-1.5 z-50 animate-in fade-in zoom-in-95 duration-150"
+                  className="absolute right-0 top-full mt-1.5 w-full min-w-[192px] bg-white rounded-xl border border-slate-200 shadow-xl p-1.5 z-50 animate-in fade-in zoom-in-95 duration-150"
                 >
                   {GROUP_BY_OPTIONS.map((opt) => {
                     const isActive = groupBy === opt.id;
@@ -282,7 +286,7 @@ export default function ReadingListsOverviewPage({
                 onClick={() => setOpenMenu((prev) => (prev === 'sort' ? null : 'sort'))}
                 aria-haspopup="listbox"
                 aria-expanded={openMenu === 'sort'}
-                className={`w-full md:w-auto h-11 px-3.5 rounded-xl bg-white border text-xs font-bold inline-flex items-center justify-between gap-2 transition-all cursor-pointer shadow-2xs ${
+                className={`w-full md:w-[244px] h-11 px-3.5 rounded-xl bg-white border text-xs font-bold inline-flex items-center justify-between gap-2 transition-all cursor-pointer shadow-2xs ${
                   openMenu === 'sort'
                     ? 'border-slate-900 ring-2 ring-slate-900/10 text-slate-900'
                     : 'border-slate-200/90 hover:border-slate-300 text-slate-800'
@@ -308,7 +312,7 @@ export default function ReadingListsOverviewPage({
                 <div
                   role="listbox"
                   aria-label="Chọn cách sắp xếp"
-                  className="absolute right-0 top-full mt-1.5 w-52 bg-white rounded-xl border border-slate-200 shadow-xl p-1.5 z-50 animate-in fade-in zoom-in-95 duration-150"
+                  className="absolute right-0 top-full mt-1.5 w-full min-w-[208px] bg-white rounded-xl border border-slate-200 shadow-xl p-1.5 z-50 animate-in fade-in zoom-in-95 duration-150"
                 >
                   {SORT_OPTIONS.map((opt) => {
                     const isActive = sortBy === opt.id;
@@ -347,6 +351,23 @@ export default function ReadingListsOverviewPage({
                 </div>
               )}
             </div>
+
+            {/* Nút (+) thêm bài đọc riêng lẻ kèm câu hỏi */}
+            {onCreateStandalonePassage && (
+              <button
+                type="button"
+                onClick={() => {
+                  setOpenMenu(null);
+                  setIsAddPassageOpen(true);
+                }}
+                className="h-11 w-11 sm:w-auto sm:px-3.5 rounded-xl bg-crimson-primary hover:bg-crimson-dark text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 shadow-xs transition-colors cursor-pointer shrink-0"
+                title="Thêm bài đọc riêng lẻ (kèm câu hỏi)"
+                aria-label="Thêm bài đọc riêng lẻ"
+              >
+                <span className="material-symbols-outlined text-[20px]">add</span>
+                <span className="hidden sm:inline">Thêm bài đọc</span>
+              </button>
+            )}
           </div>
         </div>
       </section>
@@ -382,11 +403,25 @@ export default function ReadingListsOverviewPage({
                   Xóa tìm kiếm
                 </button>
               )}
+              {onCreateStandalonePassage && (
+                <button
+                  type="button"
+                  onClick={() => setIsAddPassageOpen(true)}
+                  className="px-4 py-2 rounded-xl bg-crimson-primary hover:bg-crimson-dark text-white text-xs font-bold shadow-xs transition-all cursor-pointer inline-flex items-center gap-1.5"
+                >
+                  <span className="material-symbols-outlined text-[16px]">add</span>
+                  <span>Thêm bài đọc riêng lẻ</span>
+                </button>
+              )}
               {onNavigateToListVocabulary && (
                 <button
                   type="button"
                   onClick={onNavigateToListVocabulary}
-                  className="px-4 py-2 rounded-xl bg-crimson-primary hover:bg-crimson-dark text-white text-xs font-bold shadow-xs transition-all cursor-pointer inline-flex items-center gap-1.5"
+                  className={`px-4 py-2 rounded-xl text-xs font-bold shadow-xs transition-all cursor-pointer inline-flex items-center gap-1.5 ${
+                    onCreateStandalonePassage
+                      ? 'bg-white hover:bg-slate-100 text-slate-700 border border-slate-200'
+                      : 'bg-crimson-primary hover:bg-crimson-dark text-white'
+                  }`}
                 >
                   <span className="material-symbols-outlined text-[16px]">menu_book</span>
                   <span>Đi tới List Vocabulary</span>
@@ -457,6 +492,17 @@ export default function ReadingListsOverviewPage({
           }
         }}
       />
+      {/* Modal thêm bài đọc mới (gắn vào danh sách từ vựng hoặc lưu riêng lẻ) kèm câu hỏi */}
+      {onCreateStandalonePassage && (
+        <AddStandalonePassageModal
+          isOpen={isAddPassageOpen}
+          onClose={() => setIsAddPassageOpen(false)}
+          onSave={onCreateStandalonePassage}
+          existingLists={readingLists}
+          noteFolders={noteFolders}
+          onOpenRedeemShareCode={onOpenRedeemShareCode}
+        />
+      )}
     </div>
   );
 }

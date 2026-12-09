@@ -230,6 +230,7 @@ export default function AddVocabModal({
   wordFamilies = [],
   defaultCategory = null,
   defaultReadingList = null,
+  defaultPos = null,
   onOpenAddReadingListModal,
   onOpenAddCategoryModal,
   onViewExistingVocab,
@@ -1018,7 +1019,7 @@ export default function AddVocabModal({
 
   const resetCreateForm = useCallback(() => {
     lastFetchedWordRef.current = '';
-    userTouchedPosRef.current = false;
+    userTouchedPosRef.current = Boolean(defaultPos);
     setWord('');
     setMeanings([
       {
@@ -1038,7 +1039,7 @@ export default function AddVocabModal({
     setAudioUrl('');
     setImageUrl('');
     setImagePreviewError(false);
-    setPos('v');
+    setPos(defaultPos || 'v');
     setCountability('[C]');
     setAnchorWord('');
     setCollocationKeywords([]);
@@ -1083,7 +1084,7 @@ export default function AddVocabModal({
       },
     ]);
     setSelectedReadingLists(defaultReadingList ? [String(defaultReadingList)] : []);
-  }, [defaultCategory, defaultReadingList]);
+  }, [defaultCategory, defaultReadingList, defaultPos]);
 
   // Populate form if editing, or reset/restore draft if creating new
   useEffect(() => {
@@ -2651,7 +2652,7 @@ export default function AddVocabModal({
 
     const newVocab = {
       id: initialVocab?.id || Date.now(),
-      word: word.trim(),
+      word: word.trim().toLowerCase(),
       meaning: compiledMeaning,
       meanings: validMeanings,
       meaningDetails: meanings

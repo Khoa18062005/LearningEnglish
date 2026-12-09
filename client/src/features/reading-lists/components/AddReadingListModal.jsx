@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { submitFormSoon } from '../../../utils/submitShortcut';
-import TipTapEditor from '../../../components/TipTapEditor';
 
 const removeVietnameseTones = (str) => {
   if (!str) return '';
@@ -53,7 +52,6 @@ export default function AddReadingListModal({
   const [sourceReference, setSourceReference] = useState('');
   const [note, setNote] = useState('');
   const [passages, setPassages] = useState([]);
-  const [showPassages, setShowPassages] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
 
@@ -132,10 +130,8 @@ export default function AddReadingListModal({
               title: p.title || `Bài đọc ${idx + 1}`,
               content: p.content || '',
               wordCount: p.wordCount || 0,
-              isExpanded: idx === 0,
             }))
           );
-          setShowPassages(true);
         } else if (initialData.passage) {
           setPassages([
             {
@@ -143,13 +139,10 @@ export default function AddReadingListModal({
               title: 'Bài đọc 1',
               content: initialData.passage,
               wordCount: 0,
-              isExpanded: true,
             },
           ]);
-          setShowPassages(true);
         } else {
           setPassages([]);
-          setShowPassages(false);
         }
       } else {
         // Gợi ý mã theo thư mục mặc định (VD: "AV5 - 01"), không có thư mục thì "LIST 01"
@@ -163,7 +156,6 @@ export default function AddReadingListModal({
         setSourceReference('');
         setNote('');
         setPassages([]);
-        setShowPassages(false);
       }
       setErrorMessage('');
       setFolderSearch('');
@@ -203,107 +195,6 @@ export default function AddReadingListModal({
         return otherCode === trimmedCode;
       })
   );
-
-  const handleTogglePassageSection = () => {
-    if (!showPassages) {
-      setShowPassages(true);
-      if (passages.length === 0) {
-        setPassages([
-          {
-            id: `temp-${Date.now()}`,
-            title: 'Bài đọc 1',
-            content: '',
-            wordCount: 0,
-            isExpanded: true,
-          },
-        ]);
-      }
-    } else {
-      setShowPassages(false);
-    }
-  };
-
-  const handleAddPassage = () => {
-    setShowPassages(true);
-    setPassages((prev) => [
-      ...prev.map((p) => ({ ...p, isExpanded: false })),
-      {
-        id: `temp-${Date.now()}-${prev.length + 1}`,
-        title: `Bài đọc ${prev.length + 1}`,
-        content: '',
-        wordCount: 0,
-        isExpanded: true,
-      },
-    ]);
-  };
-
-  const handleRemovePassage = (indexToRemove) => {
-    setPassages((prev) => {
-      const updated = prev.filter((_, idx) => idx !== indexToRemove);
-      if (updated.length > 0 && !updated.some((p) => p.isExpanded)) {
-        updated[Math.max(0, indexToRemove - 1)].isExpanded = true;
-      }
-      return updated;
-    });
-  };
-
-  const handleUpdatePassage = (index, field, value) => {
-    setPassages((prev) =>
-      prev.map((p, idx) => (idx === index ? { ...p, [field]: value } : p))
-    );
-  };
-
-  const handleToggleExpandPassage = (index) => {
-    setPassages((prev) =>
-      prev.map((p, idx) => (idx === index ? { ...p, isExpanded: !p.isExpanded } : p))
-    );
-  };
-
-  // Trạng thái kéo thả để sắp xếp bài đọc trong modal
-  const [draggedModalPassageIndex, setDraggedModalPassageIndex] = useState(null);
-  const [dragOverModalPassageIndex, setDragOverModalPassageIndex] = useState(null);
-
-  const handleModalPassageDragStart = (e, index) => {
-    setDraggedModalPassageIndex(index);
-    e.dataTransfer.effectAllowed = 'move';
-    e.dataTransfer.setData('text/plain', String(index));
-  };
-
-  const handleModalPassageDragOver = (e, index) => {
-    e.preventDefault();
-    if (draggedModalPassageIndex === null || draggedModalPassageIndex === index) return;
-    e.dataTransfer.dropEffect = 'move';
-    if (dragOverModalPassageIndex !== index) {
-      setDragOverModalPassageIndex(index);
-    }
-  };
-
-  const handleModalPassageDragLeave = (e, index) => {
-    if (dragOverModalPassageIndex === index) {
-      setDragOverModalPassageIndex(null);
-    }
-  };
-
-  const handleModalPassageDrop = (e, targetIndex) => {
-    e.preventDefault();
-    setDragOverModalPassageIndex(null);
-    if (draggedModalPassageIndex === null || draggedModalPassageIndex === targetIndex) {
-      setDraggedModalPassageIndex(null);
-      return;
-    }
-    setPassages((prev) => {
-      const updated = [...prev];
-      const [moved] = updated.splice(draggedModalPassageIndex, 1);
-      updated.splice(targetIndex, 0, moved);
-      return updated;
-    });
-    setDraggedModalPassageIndex(null);
-  };
-
-  const handleModalPassageDragEnd = () => {
-    setDraggedModalPassageIndex(null);
-    setDragOverModalPassageIndex(null);
-  };
 
   if (!isOpen) return null;
 
@@ -730,146 +621,6 @@ export default function AddReadingListModal({
               placeholder="vd: Tập trung vào từ vựng học thuật Band 7.5+, lưu ý các từ đồng nghĩa hay xuất hiện trong câu hỏi Matching Headings..."
               className="w-full px-3.5 py-2.5 bg-white rounded-xl text-xs text-slate-900 placeholder:text-slate-400 border border-slate-200 focus:border-crimson-primary focus:ring-2 focus:ring-crimson-primary/15 transition-all outline-none resize-none leading-relaxed"
             />
-          </div>
-
-          {/* Reading Passages Section with TipTap (Hỗ trợ nhiều bài đọc) */}
-          <div className="pt-1 flex flex-col gap-3">
-            <div className="flex items-center justify-between">
-              <button
-                type="button"
-                onClick={handleTogglePassageSection}
-                className="inline-flex items-center gap-1.5 text-xs font-semibold text-crimson-primary hover:text-crimson-dark transition-colors self-start cursor-pointer"
-              >
-                <span className="material-symbols-outlined text-[18px]">
-                  {showPassages ? 'expand_less' : 'add_circle'}
-                </span>
-                <span>
-                  {showPassages
-                    ? `Thu gọn danh sách bài đọc (${passages.length} bài)`
-                    : 'Thêm nội dung bài đọc / transcript nghe / trích đoạn'}
-                </span>
-              </button>
-
-              {showPassages && (
-                <button
-                  type="button"
-                  onClick={handleAddPassage}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold text-crimson-primary hover:bg-surface-crimson-subtle border border-crimson-primary/20 transition-all cursor-pointer"
-                >
-                  <span className="material-symbols-outlined text-[15px]">add</span>
-                  <span>Thêm bài đọc tiếp theo</span>
-                </button>
-              )}
-            </div>
-
-            {showPassages && (
-              <div className="flex flex-col gap-3 animate-in fade-in duration-200">
-                {passages.length === 0 ? (
-                  <div className="p-4 rounded-xl border border-dashed border-slate-300 bg-white text-center flex flex-col items-center gap-2">
-                    <span className="material-symbols-outlined text-slate-400 text-[28px]">menu_book</span>
-                    <p className="text-xs text-slate-500">Chưa có bài đọc nào được thêm vào danh mục này.</p>
-                    <button
-                      type="button"
-                      onClick={handleAddPassage}
-                      className="px-3 py-1.5 rounded-lg bg-crimson-primary text-white text-xs font-bold hover:bg-crimson-dark transition-colors inline-flex items-center gap-1"
-                    >
-                      <span className="material-symbols-outlined text-[16px]">add</span>
-                      Thêm bài đọc đầu tiên
-                    </button>
-                  </div>
-                ) : (
-                  passages.map((p, idx) => (
-                    <div
-                      key={p.id || idx}
-                      draggable={passages.length > 1}
-                      onDragStart={(e) => handleModalPassageDragStart(e, idx)}
-                      onDragOver={(e) => handleModalPassageDragOver(e, idx)}
-                      onDragLeave={(e) => handleModalPassageDragLeave(e, idx)}
-                      onDrop={(e) => handleModalPassageDrop(e, idx)}
-                      onDragEnd={handleModalPassageDragEnd}
-                      className={`rounded-xl border transition-colors overflow-hidden ${
-                        draggedModalPassageIndex === idx
-                          ? 'opacity-40 border-dashed border-slate-300'
-                          : dragOverModalPassageIndex === idx
-                          ? 'bg-slate-50 border-slate-300'
-                          : 'border-slate-200 bg-white shadow-2xs'
-                      }`}
-                    >
-                      {/* Card Header bài đọc */}
-                      <div className="px-3.5 py-2.5 bg-slate-50/80 border-b border-slate-100 flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2 flex-1 min-w-0">
-                          <span className="w-5 h-5 rounded-md bg-crimson-primary/10 text-crimson-primary flex items-center justify-center text-[11px] font-bold shrink-0">
-                            {idx + 1}
-                          </span>
-                          <input
-                            type="text"
-                            value={p.title}
-                            maxLength={200} // [INPUT] trùng giới hạn server
-                            onChange={(e) => handleUpdatePassage(idx, 'title', e.target.value)}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter' || e.key === 'Tab') {
-                                e.preventDefault();
-                                const cardEl = e.currentTarget.closest('.rounded-xl');
-                                const editorEl = cardEl?.querySelector('.tiptap-content .ProseMirror');
-                                editorEl?.focus();
-                              }
-                            }}
-                            placeholder={`VD: Passage ${idx + 1}: The History of Coffee`}
-                            className="font-bold text-xs text-slate-800 bg-white/60 hover:bg-white focus:bg-white px-2 py-1 rounded-md border border-slate-200 focus:border-crimson-primary focus:ring-2 focus:ring-crimson-primary/10 transition-all outline-none flex-1 min-w-0"
-                          />
-                          <span className="text-[10.5px] font-semibold text-slate-400 shrink-0">
-                            ({p.wordCount || 0} từ)
-                          </span>
-                        </div>
-
-                        <div className="flex items-center gap-1 shrink-0">
-                          {/* Toggle Expand */}
-                          <button
-                            type="button"
-                            onClick={() => handleToggleExpandPassage(idx)}
-                            className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 transition-colors"
-                            title={p.isExpanded ? 'Thu gọn bài đọc' : 'Mở rộng soạn thảo bài đọc'}
-                          >
-                            <span className="material-symbols-outlined text-[18px]">
-                              {p.isExpanded ? 'expand_less' : 'expand_more'}
-                            </span>
-                          </button>
-
-                          {/* Delete Passage */}
-                          <button
-                            type="button"
-                            onClick={() => handleRemovePassage(idx)}
-                            className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors"
-                            title="Xóa bài đọc này"
-                          >
-                            <span className="material-symbols-outlined text-[16px]">delete</span>
-                          </button>
-                        </div>
-                      </div>
-
-                      {/* Card Body: TipTap Rich Text Editor */}
-                      {p.isExpanded && (
-                        <div className="p-3 bg-white">
-                          <TipTapEditor
-                            content={p.content}
-                            onChange={(html, wc) => {
-                              handleUpdatePassage(idx, 'content', html);
-                              handleUpdatePassage(idx, 'wordCount', wc);
-                            }}
-                            placeholder="Dán hoặc soạn thảo nội dung bài đọc, transcript nghe... Hỗ trợ in đậm, in nghiêng, highlight từ vựng quan trọng."
-                            minHeight="160px"
-                          />
-                        </div>
-                      )}
-                    </div>
-                  ))
-                )}
-
-                <span className="text-[10px] text-text-muted">
-                  Mỗi danh mục từ vựng có thể lưu nhiều bài đọc (ví dụ: Cambridge Reading gồm Passage 1, 2, 3). Các bài đọc này sẽ được hiển thị dạng thẻ/tab để đối chiếu ngữ cảnh lúc học.
-                </span>
-              </div>
-            )}
           </div>
         </form>
 

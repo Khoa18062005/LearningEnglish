@@ -4,6 +4,8 @@ import { getVocabNoteListIds, vocabInList } from '../../../utils/vocabLists';
 import VocabCard from '../../vocabulary/components/VocabCard';
 import SortDropdown, { sortVocabularies } from '../../../components/SortDropdown';
 import PosFilterDropdown from '../../../components/PosFilterDropdown'; // [MOBILE]
+import SearchableSelect from '../../../components/SearchableSelect';
+import DeleteOptionsModal from '../../../components/DeleteOptionsModal';
 import TipTapEditor from '../../../components/TipTapEditor';
 import ReadingPassageReader from '../components/ReadingPassageReader';
 import PassageImageEditor from '../components/PassageImageEditor';
@@ -19,6 +21,7 @@ import {
 import {
   collectUserExamCategories,
   collectUserTopics,
+  isStandaloneReadingVault,
   normalizeExamCategory,
   normalizeTopics,
 } from '../utils/passageTaxonomy';
@@ -155,7 +158,114 @@ export default function ReadingListView({
   onPassageQuestionsSaved, // [READING]
   initialPassageId, // [READING] mở đúng tab bài đọc (ví dụ sau khi nhận bài bằng mã hoặc F5)
   onActivePassageChange, // [READING] đồng bộ bài đọc đang chọn lên URL/sessionStorage
+  onBackToReadingLists, // [READING] quay lại trang Kho bài đọc khi đang xem bài đọc riêng lẻ
+  onMovePassageToList, // [READING] gắn bài đọc riêng lẻ vào một danh sách từ vựng cụ thể
+  onDetachPassageToStandalone, // [READING] gỡ bài đọc khỏi danh sách từ vựng và chuyển về Bài đọc riêng lẻ
 }) {
+  const isStandaloneVaultView = isStandaloneReadingVault(readingList);
+
+  // Modal di chuyển bài đọc sang danh sách từ vựng (chọn có sẵn hoặc tạo danh sách mới ngay tại chỗ)
+  const [assignModalOpen, setAssignModalOpen] = React.useState(false);
+  const [assignFolderKey, setAssignFolderKey] = React.useState('');
+  const [assignListMode, setAssignListMode] = React.useState('existing'); // 'existing' | 'new'
+  const [assignTargetListId, setAssignTargetListId] = React.useState('');
+  const [assignNewListTitle, setAssignNewListTitle] = React.useState('');
+  const assignNewTitleRef = React.useRef(null);
+  const [isAssigningPassage, setIsAssigningPassage] = React.useState(false);
+  const [assignError, setAssignError] = React.useState('');
+
+  // Modal chọn kiểu xóa bài đọc khi đang ở trong một danh sách từ vựng cụ thể
+  const [deletePassageModal, setDeletePassageModal] = React.useState({
+    isOpen: false,
+    key: 0,
+    index: -1,
+    passage: null,
+    isLoading: false,
+  });
+
+  const assignableVocabLists = React.useMemo(
+    () =>
+      (existingLists || []).filter(
+        (l) =>
+          l?.id &&
+          !isStandaloneReadingVault(l) &&
+          String(l.id) !== String(readingList?.id) &&
+          (Array.isArray(l.passages) ? l.passages.length : 0) < 50
+      ),
+    [existingLists, readingList?.id]
+  );
+
+  const assignFolderOptions = React.useMemo(() => {
+    const opts = [
+      { code: '__NO_FOLDER__', name: 'Danh sách riêng lẻ (Không thuộc thư mục)' },
+      ...noteFolders
+        .filter((f) => f?.id)
+        .map((f) => ({
+          code: String(f.id),
+          name: f.code ? `${f.code} · ${f.name}` : f.name,
+        })),
+    ];
+    return opts;
+  }, [noteFolders]);
+
+  const assignFilteredLists = React.useMemo(() => {
+    if (!assignFolderKey) return [];
+    if (assignFolderKey === '__NO_FOLDER__') {
+      return assignableVocabLists.filter((l) => !l.folderId);
+    }
+    return assignableVocabLists.filter((l) => String(l.folderId) === String(assignFolderKey));
+  }, [assignableVocabLists, assignFolderKey]);
+
+  const assignListOptions = React.useMemo(
+    () =>
+      assignFilteredLists.map((l) => ({
+        code: String(l.id),
+        name: l.code ? `${l.code} · ${l.title}` : l.title,
+      })),
+    [assignFilteredLists]
+  );
+
+  const handleOpenAssignModal = () => {
+    const currentPassage = passageList[activePassageIndex] || passageList[0];
+    setAssignError('');
+    setAssignFolderKey('__NO_FOLDER__');
+    setAssignTargetListId('');
+    setAssignNewListTitle(currentPassage?.title || '');
+    const hasNoFolderLists = assignableVocabLists.some((l) => !l.folderId);
+    setAssignListMode(hasNoFolderLists ? 'existing' : 'new');
+    setAssignModalOpen(true);
+  };
+
+  const canConfirmAssign =
+    assignListMode === 'new' ? Boolean(assignNewListTitle.trim()) : Boolean(assignTargetListId);
+
+  const handleConfirmAssignToList = async () => {
+    if (!onMovePassageToList || !canConfirmAssign || isAssigningPassage) return;
+    const currentPassage = passageList[activePassageIndex] || passageList[0];
+    if (!currentPassage) return;
+    setIsAssigningPassage(true);
+    setAssignError('');
+    try {
+      if (assignListMode === 'new') {
+        const resolvedFolderId =
+          assignFolderKey && assignFolderKey !== '__NO_FOLDER__' ? assignFolderKey : null;
+        await onMovePassageToList(readingList.id, currentPassage, null, {
+          title: assignNewListTitle.trim(),
+          folderId: resolvedFolderId,
+        });
+      } else {
+        await onMovePassageToList(readingList.id, currentPassage, assignTargetListId, null);
+      }
+      setAssignModalOpen(false);
+    } catch (err) {
+      setAssignError(
+        err?.response?.data?.message || err?.message || 'Không thể di chuyển bài đọc.'
+      );
+    } finally {
+      setIsAssigningPassage(false);
+    }
+  };
+
   const [localSortBy, setLocalSortBy] = React.useState('newest');
   const activeSortBy = setSortBy ? sortBy : localSortBy;
   const handleSortChange = setSortBy || setLocalSortBy;
@@ -309,37 +419,56 @@ export default function ReadingListView({
     setTimeout(() => setIsCopied(false), 2000);
   };
 
+  const executePermanentDeletePassage = React.useCallback(
+    async (indexToDelete) => {
+      const remainingPassages = passageList.filter((_, idx) => idx !== indexToDelete);
+      const payload = {
+        title: readingList.title,
+        code: readingList.code,
+        sourceReference: readingList.sourceReference,
+        note: readingList.note,
+        folderId: readingList.folderId,
+        passages: remainingPassages.map((p, idx) => ({
+          id: p.id && p.id !== -1 && p.id !== '-1' ? String(p.id) : null,
+          title: p.title,
+          content: p.content,
+          wordCount: p.wordCount,
+          examCategory: p.examCategory || '',
+          topics: Array.isArray(p.topics) ? p.topics : [],
+          sortOrder: idx,
+        })),
+        passage: remainingPassages[0]?.content || null,
+      };
+
+      if (onUpdateReadingList && readingList?.id) {
+        await onUpdateReadingList(readingList.id, payload);
+      }
+      setActivePassageIndex((prev) => Math.max(0, Math.min(prev, remainingPassages.length - 1)));
+      if (remainingPassages.length === 0) {
+        setIsPassageFullscreen(false);
+      }
+    },
+    [passageList, readingList, onUpdateReadingList]
+  );
+
   const handleDeletePassage = React.useCallback(
     async (indexToDelete) => {
       const targetPassage = passageList[indexToDelete];
       if (!targetPassage) return;
 
-      const doDelete = async () => {
-        const remainingPassages = passageList.filter((_, idx) => idx !== indexToDelete);
-        const payload = {
-          title: readingList.title,
-          code: readingList.code,
-          sourceReference: readingList.sourceReference,
-          note: readingList.note,
-          folderId: readingList.folderId,
-          passages: remainingPassages.map((p, idx) => ({
-            id: p.id && p.id !== -1 && p.id !== '-1' ? String(p.id) : null,
-            title: p.title,
-            content: p.content,
-            wordCount: p.wordCount,
-            sortOrder: idx,
-          })),
-          passage: remainingPassages[0]?.content || null,
-        };
+      // Khi đang ở trong một danh sách từ vựng cụ thể: hiện bảng 2 lựa chọn (chỉ gỡ về Bài đọc riêng lẻ / xóa vĩnh viễn)
+      if (!isStandaloneVaultView && onDetachPassageToStandalone) {
+        setDeletePassageModal((prev) => ({
+          isOpen: true,
+          key: prev.key + 1,
+          index: indexToDelete,
+          passage: targetPassage,
+          isLoading: false,
+        }));
+        return;
+      }
 
-        if (onUpdateReadingList && readingList?.id) {
-          await onUpdateReadingList(readingList.id, payload);
-        }
-        setActivePassageIndex((prev) => Math.max(0, Math.min(prev, remainingPassages.length - 1)));
-        if (remainingPassages.length === 0) {
-          setIsPassageFullscreen(false);
-        }
-      };
+      const doDelete = () => executePermanentDeletePassage(indexToDelete);
 
       if (showNotification) {
         const passageTitle = targetPassage.title || `Bài đọc ${indexToDelete + 1}`;
@@ -1006,6 +1135,25 @@ export default function ReadingListView({
 
   const handleSaveInlinePassage = async () => {
     if (isSavingPassage || isUploadingPassageImage) return;
+    const hasMeaningfulContent =
+      editingPassageMode === 'image'
+        ? editingPassageImages.length > 0
+        : !isEmptyPassageContent(editingPassageContent);
+    if (!hasMeaningfulContent) {
+      if (showNotification) {
+        showNotification({
+          title: 'Chưa có nội dung bài đọc',
+          message:
+            editingPassageMode === 'image'
+              ? 'Vui lòng tải lên hoặc dán ít nhất 1 hình ảnh trước khi lưu bài đọc.'
+              : 'Vui lòng nhập nội dung bài đọc trước khi lưu.',
+          type: 'warning',
+          isAlertOnly: true,
+          confirmText: 'Đã hiểu',
+        });
+      }
+      return;
+    }
     setIsSavingPassage(true);
     try {
       const finalContent =
@@ -1957,7 +2105,8 @@ export default function ReadingListView({
   return (
     <div className="flex flex-col w-full pb-16">
       <div /* [MOBILE] max-sm:px-4 max-sm:gap-3: lề ngang 16px & nhịp dọc gọn trên điện thoại */ className="max-sm:px-4 px-6 lg:px-8 pt-5 max-sm:pt-4 pb-1 max-w-[1600px] mx-auto w-full flex flex-col gap-4 max-sm:gap-3">
-        {/* TOP BANNER / READING HEADER CARD (Gradient Đỏ Nhạt Chuẩn EdTech) */}
+        {/* TOP BANNER: Ẩn hoàn toàn khi đang xem Kho bài đọc riêng lẻ */}
+        {!isStandaloneVaultView && (
         <section /* [MOBILE] banner gọn đồng bộ trang Tất cả từ vựng */ className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-[#c41b26] via-[#d3212c] to-[#c61e27] shadow-lg border border-red-500/25 p-6 lg:p-7 max-sm:p-4 transition-all text-white">
           {/* Decorative glowing halos in background */}
           <div className="absolute -left-12 -top-12 w-80 h-80 bg-white/15 rounded-full blur-2xl pointer-events-none" />
@@ -2308,6 +2457,7 @@ export default function ReadingListView({
             </dl>
           </div>
         </section>
+        )}
         {/* READING PASSAGE COLLAPSIBLE SECTION (Hỗ trợ nhiều bài đọc TipTap) */}
         {passageList.length > 0 || isCreatingPassage ? (() => {
           const passageSection = (
@@ -2657,6 +2807,21 @@ export default function ReadingListView({
                         </div>
 
                         <div className="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
+                          {/* [READING] Nút di chuyển bài đọc sang danh sách từ vựng */}
+                          {!isInEditPassageMode &&
+                            isSavedPassageId(current?.id) &&
+                            onMovePassageToList && (
+                              <button
+                                type="button"
+                                onClick={handleOpenAssignModal}
+                                className="w-8 h-8 rounded-xl flex items-center justify-center text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition-colors cursor-pointer border border-slate-200"
+                                title="Di chuyển bài đọc đến danh sách từ vựng"
+                                aria-label="Di chuyển bài đọc đến danh sách từ vựng"
+                              >
+                                <span className="material-symbols-outlined text-[17px]">swap_horiz</span>
+                              </button>
+                            )}
+
                           {/* [READING] Nút chia sẻ bài đọc bằng mã */}
                           {!isInEditPassageMode && isSavedPassageId(current?.id) && (
                             <button
@@ -2688,8 +2853,13 @@ export default function ReadingListView({
                           <button
                             type="button"
                             onClick={handleToggleEditPassage}
-                            disabled={isSavingPassage || isUploadingPassageImage || isEditingQuestions /* [READING] đang soạn câu hỏi thì không sửa bài */}
-                            className={`w-8 h-8 rounded-xl flex items-center justify-center transition-all cursor-pointer ${
+                            disabled={
+                              isSavingPassage ||
+                              isUploadingPassageImage ||
+                              isEditingQuestions ||
+                              (isInEditPassageMode && !hasEditingPassageContent)
+                            }
+                            className={`w-8 h-8 rounded-xl flex items-center justify-center transition-all cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
                               isInEditPassageMode
                                 ? 'bg-crimson-primary text-white border border-crimson-primary shadow-xs ring-2 ring-crimson-primary/20'
                                 : 'text-slate-500 hover:text-slate-800 hover:bg-slate-100 border border-slate-200'
@@ -2698,7 +2868,11 @@ export default function ReadingListView({
                               isSavingPassage
                                 ? 'Đang lưu...'
                                 : isInEditPassageMode
-                                ? (isCreatingPassage ? 'Lưu bài đọc mới' : 'Lưu thay đổi bài đọc')
+                                ? !hasEditingPassageContent
+                                  ? 'Vui lòng nhập nội dung bài đọc trước khi lưu'
+                                  : isCreatingPassage
+                                  ? 'Lưu bài đọc mới'
+                                  : 'Lưu thay đổi bài đọc'
                                 : 'Chỉnh sửa bài đọc này ngay tại đây'
                             }
                           >
@@ -2840,16 +3014,6 @@ export default function ReadingListView({
 
                           <div className="flex items-center justify-between pt-1 flex-wrap gap-2">
                             <div className="flex items-center gap-1.5 text-[11px] text-text-muted select-none">
-                              {/* Phạm trù & Chủ đề bài đọc */}
-                          <PassageTaxonomyFields
-                            examCategory={editingPassageExamCategory}
-                            onChangeExamCategory={setEditingPassageExamCategory}
-                            topics={editingPassageTopics}
-                            onChangeTopics={setEditingPassageTopics}
-                            examOptions={userExamOptions}
-                            topicSuggestions={userTopicSuggestions}
-                          />
-
                           {editingPassageMode === 'image' ? (
                                 <span>
                                   Mẹo: Chụp màn hình rồi nhấn{' '}
@@ -2891,8 +3055,9 @@ export default function ReadingListView({
                               <button
                                 type="button"
                                 onClick={handleSaveInlinePassage}
-                                disabled={isSavingPassage || isUploadingPassageImage}
-                                className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-crimson-primary hover:bg-crimson-dark text-white text-xs font-bold transition-all shadow-xs cursor-pointer disabled:opacity-50"
+                                disabled={isSavingPassage || isUploadingPassageImage || !hasEditingPassageContent}
+                                title={!hasEditingPassageContent ? 'Vui lòng nhập nội dung bài đọc trước khi lưu' : undefined}
+                                className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-crimson-primary hover:bg-crimson-dark text-white text-xs font-bold transition-all shadow-xs cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
                               >
                                 {isSavingPassage || isUploadingPassageImage ? (
                                   <>
@@ -3443,7 +3608,9 @@ export default function ReadingListView({
           )
         )}
 
-        {/* SEARCH & POS FILTERS TOOLBAR */}
+        {/* SEARCH & POS FILTERS TOOLBAR + VOCAB LIST (ẩn hoàn toàn khi đang xem Kho bài đọc riêng lẻ) */}
+        {!isStandaloneVaultView && (
+        <>
         {/* Ghim cố định thanh tìm kiếm & bộ lọc khi cuộn danh sách dài trên cả PC lẫn điện thoại */}
         <div className="sticky top-0 z-[35] bg-canvas-slate/95 backdrop-blur-md -mx-6 lg:-mx-8 max-sm:-mx-4 px-6 lg:px-8 max-sm:px-4 py-2.5 sm:py-3 flex flex-wrap max-sm:flex-nowrap lg:flex-nowrap items-center gap-2.5 max-sm:gap-1.5 lg:gap-3">
           {/* Search Input (Bên trái) */}
@@ -3599,7 +3766,178 @@ export default function ReadingListView({
             </div>
           )}
         </div>
+        </>
+        )}
       </div>
+
+      {/* Modal gắn bài đọc riêng lẻ vào một danh sách từ vựng */}
+      {assignModalOpen && typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="assign-passage-list-title"
+            className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-slate-950/50 backdrop-blur-[2px]"
+            onMouseDown={(e) => {
+              if (e.target === e.currentTarget && !isAssigningPassage) setAssignModalOpen(false);
+            }}
+          >
+            <div className="w-full max-w-md bg-white rounded-2xl border border-slate-200 shadow-2xl">
+              <div className="px-5 py-3.5 border-b border-slate-100 rounded-t-2xl flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span className="w-8 h-8 rounded-xl bg-slate-900 text-white flex items-center justify-center shrink-0">
+                    <span className="material-symbols-outlined text-[18px]">swap_horiz</span>
+                  </span>
+                  <h3
+                    id="assign-passage-list-title"
+                    className="font-headline font-bold text-base text-slate-900 truncate"
+                  >
+                    Di chuyển bài đọc
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setAssignModalOpen(false)}
+                  disabled={isAssigningPassage}
+                  className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
+                  aria-label="Đóng"
+                >
+                  <span className="material-symbols-outlined text-[18px]">close</span>
+                </button>
+              </div>
+
+              <div className="p-5 flex flex-col gap-3.5">
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  Chuyển bài đọc{' '}
+                  <strong className="text-slate-900">
+                    {(passageList[activePassageIndex] || passageList[0])?.title || 'hiện tại'}
+                  </strong>{' '}
+                  (kèm bộ câu hỏi nếu có) sang một danh sách từ vựng trong <strong>List Vocabulary</strong>.
+                </p>
+
+                <div className="flex flex-col gap-1.5">
+                  <label className="text-xs font-bold text-slate-700">1. Chọn thư mục</label>
+                  <SearchableSelect
+                    value={assignFolderKey}
+                    onChange={(item) => {
+                      const nextKey = item?.code || '__NO_FOLDER__';
+                      setAssignFolderKey(nextKey);
+                      setAssignTargetListId('');
+                      const nextHasLists =
+                        nextKey === '__NO_FOLDER__'
+                          ? assignableVocabLists.some((l) => !l.folderId)
+                          : assignableVocabLists.some((l) => String(l.folderId) === String(nextKey));
+                      setAssignListMode(nextHasLists ? 'existing' : 'new');
+                    }}
+                    options={assignFolderOptions}
+                    placeholder="Gõ để tìm hoặc chọn thư mục..."
+                    icon="folder"
+                    emptyText="Không tìm thấy thư mục phù hợp"
+                  />
+                </div>
+
+                <div className="flex flex-col gap-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="text-xs font-bold text-slate-700">2. Chọn danh sách từ vựng</label>
+                    {assignListMode === 'new' ? (
+                      assignListOptions.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setAssignListMode('existing')}
+                          className="text-[11px] font-bold text-crimson-primary hover:text-crimson-dark inline-flex items-center gap-0.5 cursor-pointer"
+                        >
+                          <span className="material-symbols-outlined text-[14px]">close</span>
+                          <span>Chọn có sẵn</span>
+                        </button>
+                      )
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setAssignListMode('new')}
+                        className="text-[11px] font-bold text-crimson-primary hover:text-crimson-dark inline-flex items-center gap-0.5 cursor-pointer"
+                      >
+                        <span className="material-symbols-outlined text-[14px]">playlist_add</span>
+                        <span>Tạo danh sách mới</span>
+                      </button>
+                    )}
+                  </div>
+
+                  {assignListMode === 'existing' ? (
+                    <SearchableSelect
+                      value={assignTargetListId}
+                      onChange={(item) => setAssignTargetListId(item?.code || '')}
+                      options={assignListOptions}
+                      disabled={assignListOptions.length === 0}
+                      placeholder={
+                        assignListOptions.length === 0
+                          ? 'Thư mục này chưa có danh sách từ vựng'
+                          : 'Gõ để tìm hoặc chọn danh sách từ vựng...'
+                      }
+                      icon="list_alt"
+                      emptyText="Không tìm thấy danh sách từ vựng phù hợp"
+                    />
+                  ) : (
+                    <div className="relative">
+                      <input
+                        ref={assignNewTitleRef}
+                        type="text"
+                        value={assignNewListTitle}
+                        onChange={(e) => setAssignNewListTitle(e.target.value)}
+                        placeholder="Nhập tên danh sách từ vựng mới..."
+                        maxLength={200}
+                        autoComplete="off"
+                        className={`w-full h-11 pl-3 ${
+                          assignNewListTitle ? 'pr-9' : 'pr-3'
+                        } rounded-xl border border-slate-200 bg-white text-sm text-slate-900 focus:outline-none focus:border-crimson-primary`}
+                      />
+                      {assignNewListTitle && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAssignNewListTitle('');
+                            assignNewTitleRef.current?.focus();
+                          }}
+                          className="absolute right-2 top-1/2 -translate-y-1/2 w-6 h-6 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100 flex items-center justify-center transition-colors cursor-pointer"
+                          aria-label="Xóa tên danh sách"
+                          title="Xóa nhanh"
+                        >
+                          <span className="material-symbols-outlined text-[16px]">close</span>
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {assignError && (
+                  <p className="text-xs font-semibold text-red-700">{assignError}</p>
+                )}
+              </div>
+
+              <div className="px-5 py-3.5 border-t border-slate-100 bg-slate-50/60 rounded-b-2xl flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setAssignModalOpen(false)}
+                  disabled={isAssigningPassage}
+                  className="h-9 px-4 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-xs font-semibold text-slate-600 cursor-pointer"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="button"
+                  onClick={handleConfirmAssignToList}
+                  disabled={!canConfirmAssign || isAssigningPassage}
+                  className="h-9 px-4 rounded-xl bg-crimson-primary hover:bg-crimson-dark text-white text-xs font-bold shadow-2xs inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  {isAssigningPassage && (
+                    <span className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                  )}
+                  <span>Di chuyển</span>
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
 
       {/* Floating Tooltip hiển thị đầy đủ tên bài đọc khi hover tab */}
       {hoveredTabTooltip && typeof document !== 'undefined' &&
@@ -3615,6 +3953,60 @@ export default function ReadingListView({
           </div>,
           document.body
         )}
+
+      {/* [READING] Hộp thoại 2 lựa chọn khi xóa bài đọc trong một danh sách từ vựng cụ thể */}
+      <DeleteOptionsModal
+        key={deletePassageModal.key}
+        isOpen={deletePassageModal.isOpen}
+        title="Xóa bài đọc"
+        summary={
+          <div className="space-y-1">
+            <p className="text-slate-600">Chọn cách xóa đối với bài đọc</p>
+            <p className="text-sm font-bold text-crimson-primary break-words">
+              {deletePassageModal.passage?.title || `Bài đọc ${deletePassageModal.index + 1}`}
+            </p>
+          </div>
+        }
+        defaultValue="DETACH_TO_STANDALONE"
+        isLoading={deletePassageModal.isLoading}
+        options={[
+          {
+            value: 'DETACH_TO_STANDALONE',
+            label: 'Chỉ xóa khỏi danh sách từ vựng này',
+            description:
+              'Bài đọc (kèm bộ câu hỏi) vẫn được giữ lại và chuyển về mục Bài đọc riêng lẻ trong Reading Lists.',
+            confirmText: 'Gỡ khỏi danh sách',
+          },
+          {
+            value: 'DELETE_PERMANENTLY',
+            label: 'Xóa vĩnh viễn bài đọc',
+            description:
+              'Xóa hoàn toàn bài đọc này và bộ câu hỏi bên trong khỏi hệ thống. Hành động này không thể hoàn tác.',
+            confirmText: 'Xóa vĩnh viễn',
+            danger: true,
+          },
+        ]}
+        onClose={() =>
+          setDeletePassageModal((prev) => ({ ...prev, isOpen: false, isLoading: false }))
+        }
+        onConfirm={async (mode) => {
+          if (deletePassageModal.isLoading || !deletePassageModal.passage) return;
+          setDeletePassageModal((prev) => ({ ...prev, isLoading: true }));
+          try {
+            if (mode === 'DETACH_TO_STANDALONE') {
+              await onDetachPassageToStandalone(readingList.id, deletePassageModal.passage);
+              const remainingCount = Math.max(0, passageList.length - 1);
+              setActivePassageIndex((prev) => Math.max(0, Math.min(prev, remainingCount - 1)));
+              if (remainingCount === 0) setIsPassageFullscreen(false);
+            } else {
+              await executePermanentDeletePassage(deletePassageModal.index);
+            }
+            setDeletePassageModal((prev) => ({ ...prev, isOpen: false, isLoading: false }));
+          } catch {
+            setDeletePassageModal((prev) => ({ ...prev, isLoading: false }));
+          }
+        }}
+      />
 
       {/* [READING] Modal mã chia sẻ bài đọc */}
       {sharePassage && readingList?.id && typeof document !== 'undefined' &&

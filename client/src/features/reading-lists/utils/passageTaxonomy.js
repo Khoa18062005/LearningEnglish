@@ -37,6 +37,16 @@ export const MAX_TOPICS_PER_PASSAGE = 5;
 export const MAX_EXAM_CATEGORY_LENGTH = 40;
 export const MAX_TOPIC_LENGTH = 50;
 
+// Kho ẩn chuyên lưu các bài đọc riêng lẻ thêm từ trang Reading Lists (không hiển thị trong List Vocabulary)
+export const STANDALONE_READING_VAULT_CODE = 'READING_VAULT';
+export const STANDALONE_READING_VAULT_TITLE = 'Bài đọc riêng lẻ';
+
+export function isStandaloneReadingVault(list) {
+  if (!list) return false;
+  const code = (list.code || '').trim().toUpperCase();
+  return code === STANDALONE_READING_VAULT_CODE || code === 'STANDALONE';
+}
+
 export function normalizeExamCategory(raw) {
   if (typeof raw !== 'string') return '';
   let cleaned = raw.trim().replace(/\s+/g, ' ');
@@ -142,6 +152,7 @@ export function flattenAllPassages(readingLists = [], noteFolders = []) {
     const folderName = (folder?.name || list.folderName || '').trim();
     const listTitle = (list.title || list.code || 'Danh sách không tên').trim();
     const listCode = (list.code || '').trim();
+    const isStandaloneVault = isStandaloneReadingVault(list);
     const listLatestAt = Math.max(toTimestamp(list.updatedAt), toTimestamp(list.createdAt));
 
     if (Array.isArray(list.passages) && list.passages.length > 0) {
@@ -179,6 +190,7 @@ export function flattenAllPassages(readingLists = [], noteFolders = []) {
           listCode,
           folderId,
           folderName,
+          isStandaloneVault,
           latestAt: Math.max(toTimestamp(p?.updatedAt), toTimestamp(p?.createdAt), listLatestAt),
         });
       });
@@ -207,6 +219,7 @@ export function flattenAllPassages(readingLists = [], noteFolders = []) {
         listCode,
         folderId,
         folderName,
+        isStandaloneVault,
         latestAt: listLatestAt,
       });
     }
@@ -247,7 +260,13 @@ export function groupPassagesByMode({ readingLists = [], noteFolders = [], group
 
   flat.forEach((p) => {
     if (groupBy === 'folder') {
-      if (p.folderId) {
+      if (p.isStandaloneVault) {
+        pushToGroup(
+          'folder:__standalone_vault__',
+          { title: 'Bài đọc riêng lẻ', subtitle: 'Kho bài đọc độc lập', icon: 'auto_stories', isFallback: true },
+          p
+        );
+      } else if (p.folderId) {
         pushToGroup(
           `folder:${p.folderId}`,
           { title: p.folderName || 'Thư mục', icon: 'folder' },
@@ -284,16 +303,29 @@ export function groupPassagesByMode({ readingLists = [], noteFolders = [], group
         );
       }
     } else {
-      pushToGroup(
-        `list:${p.listId}`,
-        {
-          title: p.listTitle,
-          subtitle: p.folderName,
-          icon: 'newspaper',
-          listId: p.listId,
-        },
-        p
-      );
+      if (p.isStandaloneVault) {
+        pushToGroup(
+          'list:__standalone_vault__',
+          {
+            title: 'Bài đọc riêng lẻ',
+            subtitle: 'Kho bài đọc độc lập',
+            icon: 'auto_stories',
+            isFallback: true,
+          },
+          p
+        );
+      } else {
+        pushToGroup(
+          `list:${p.listId}`,
+          {
+            title: p.listTitle,
+            subtitle: p.folderName,
+            icon: 'newspaper',
+            listId: p.listId,
+          },
+          p
+        );
+      }
     }
   });
 

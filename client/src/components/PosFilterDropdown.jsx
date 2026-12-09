@@ -64,7 +64,7 @@ export default function PosFilterDropdown({
           isFiltered && currentOption?.activeClass
             ? currentOption.activeClass
             : isOpen
-            ? 'bg-white text-slate-900 border-crimson-primary/40 shadow-xs ring-2 ring-crimson-primary/10'
+            ? 'bg-white text-slate-900 border-slate-300 shadow-xs ring-2 ring-slate-900/5'
             : 'bg-slate-100 text-slate-700 border-slate-200/80 hover:bg-slate-200/70 hover:text-slate-900 shadow-xs'
         }`}
         title={`Từ loại: ${currentOption?.label || 'Tất cả'}`}
@@ -84,7 +84,7 @@ export default function PosFilterDropdown({
             isFiltered
               ? 'text-white/85'
               : isOpen
-              ? 'text-crimson-primary'
+              ? 'text-slate-700'
               : 'text-slate-400'
           } ${isOpen ? 'rotate-180' : ''}`}
         >
@@ -117,7 +117,7 @@ export default function PosFilterDropdown({
                   }}
                   className={`w-full px-3 py-2 text-left text-xs font-medium flex items-center justify-between transition-colors cursor-pointer ${
                     isSelected
-                      ? 'bg-red-50 text-crimson-primary font-bold'
+                      ? 'bg-slate-100 text-slate-900 font-bold'
                       : 'text-slate-700 hover:bg-slate-50 hover:text-slate-900'
                   }`}
                 >
@@ -126,7 +126,7 @@ export default function PosFilterDropdown({
                     <span className="truncate">{opt.label}</span>
                   </div>
                   {isSelected && (
-                    <span className="material-symbols-outlined text-[16px] text-crimson-primary shrink-0">
+                    <span className="material-symbols-outlined text-[16px] text-slate-900 shrink-0">
                       check
                     </span>
                   )}

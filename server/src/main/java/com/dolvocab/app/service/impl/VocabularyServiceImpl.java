@@ -158,7 +158,7 @@ public class VocabularyServiceImpl implements VocabularyService {
     public VocabDetailResponse createVocabulary(VocabCreateRequest request) {
         User currentUser = securityUtils.getCurrentUser();
         userQuota.checkVocabularies(currentUser.getId());
-        String cleanWord = request.getWord().trim();
+        String cleanWord = request.getWord().trim().toLowerCase(Locale.ROOT);
 
         String requestPos = request.getPos();
         if ((requestPos == null || requestPos.trim().isEmpty()) && request.getForms() != null && !request.getForms().isEmpty()) {
@@ -238,7 +238,7 @@ public class VocabularyServiceImpl implements VocabularyService {
         Vocabulary vocab = vocabularyRepository.findByIdAndUserId(id, currentUser.getId())
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy từ vựng với ID: " + id));
 
-        String newWord = request.getWord().trim();
+        String newWord = request.getWord().trim().toLowerCase(Locale.ROOT);
 
         String requestPos = request.getPos();
         if ((requestPos == null || requestPos.trim().isEmpty()) && request.getForms() != null && !request.getForms().isEmpty()) {

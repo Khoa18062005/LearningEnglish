@@ -948,7 +948,6 @@ export default function ListVocabularyPage({
     const displayCode = list.code || list.shortTitle || 'LIST';
     const displayTitle = list.title || 'Danh sách từ vựng';
     const passageTitles = getPassageTitles(list);
-    const createdLabel = formatDate(list.createdAt);
 
     return (
       <div
@@ -979,17 +978,10 @@ export default function ListVocabularyPage({
             : 'border-slate-200/90 hover:border-slate-300 hover:shadow-md'
         }`}
       >
-        {/* Phần trên: Mã code + thao tác + Tiêu đề + Nguồn/bài đọc */}
+        {/* Phần trên: Tiêu đề + thao tác + Nguồn/bài đọc */}
         <div className="flex flex-col gap-2.5 max-sm:gap-2">
-          <div className="flex items-center max-sm:items-start justify-between gap-2">
-            {/* [MOBILE] max-sm:hidden: ẩn mã danh sách trên điện thoại */}
-            <span className="inline-flex max-sm:hidden items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 border border-slate-200/80 text-slate-700 text-[11px] font-bold tracking-wide">
-              <span className="material-symbols-outlined text-[14px] text-slate-500">article</span>
-              <span>{displayCode}</span>
-            </span>
-
-            {/* [MOBILE] Đưa tiêu đề lên cùng hàng với nút sửa/xóa khi đã ẩn mã danh sách */}
-            <h3 className="hidden max-sm:block font-headline text-base font-extrabold text-slate-900 group-hover:text-crimson-primary transition-colors line-clamp-2 leading-snug min-w-0 flex-1">
+          <div className="flex items-start justify-between gap-2">
+            <h3 className="font-headline text-base font-extrabold text-slate-900 group-hover:text-crimson-primary transition-colors line-clamp-2 leading-snug min-w-0 flex-1">
               {displayTitle}
             </h3>
 
@@ -1026,10 +1018,6 @@ export default function ListVocabularyPage({
             </div>
           </div>
 
-          <h3 className="max-sm:hidden font-headline text-base font-extrabold text-slate-900 group-hover:text-crimson-primary transition-colors line-clamp-2 leading-snug">
-            {displayTitle}
-          </h3>
-
           {/* Nguồn / Ghi chú / Bài đọc gọn gàng */}
           <div className="flex flex-col gap-1.5 text-xs">
             {list.sourceReference ? (
@@ -1058,28 +1046,36 @@ export default function ListVocabularyPage({
               </p>
             )}
 
-            {passageTitles.length > 0 && (
-              <div
-                className="mt-1 px-3 py-2 rounded-xl bg-slate-50 border border-slate-200/80 flex items-center justify-between gap-2 text-xs text-slate-700 overflow-hidden"
-                title={passageTitles.join(' • ')}
-              >
-                <div className="flex items-center gap-2 min-w-0 flex-1">
-                  <span className="material-symbols-outlined text-[16px] text-slate-500 shrink-0">
-                    menu_book
-                  </span>
-                  <span className="truncate font-semibold">{passageTitles[0]}</span>
+            {/* Danh sách bài đọc: cố định chiều cao 2 bài, từ bài thứ 3 hiện thanh cuộn */}
+            <div
+              onClick={(e) => {
+                if (passageTitles.length > 2) e.stopPropagation();
+              }}
+              className="mt-1 h-[76px] overflow-y-auto custom-scrollbar pr-0.5 flex flex-col gap-1.5"
+            >
+              {passageTitles.length > 0 ? (
+                passageTitles.map((pTitle, pIdx) => (
+                  <div
+                    key={`${list.id}-p-${pIdx}`}
+                    title={pTitle}
+                    className="h-[34px] shrink-0 px-2.5 rounded-lg border border-slate-200/80 bg-white flex items-center gap-2 text-xs text-slate-700"
+                  >
+                    <span className="material-symbols-outlined text-[15px] text-slate-400 shrink-0">
+                      menu_book
+                    </span>
+                    <span className="truncate font-semibold flex-1 min-w-0">{pTitle}</span>
+                  </div>
+                ))
+              ) : (
+                <div className="h-full flex items-center text-xs text-slate-400/80 italic">
+                  Chưa có bài đọc nào
                 </div>
-                {passageTitles.length > 1 && (
-                  <span className="text-[11px] text-slate-500 font-semibold shrink-0 whitespace-nowrap">
-                    +{passageTitles.length - 1} bài
-                  </span>
-                )}
-              </div>
-            )}
+              )}
+            </div>
           </div>
         </div>
 
-        {/* Nút căn giữa + Chân thẻ đồng bộ với TopicVocabularyPage */}
+        {/* Nút căn giữa + Chân thẻ */}
         <div className="flex flex-col gap-3">
           <button
             type="button"
@@ -1092,7 +1088,7 @@ export default function ListVocabularyPage({
                 onSelectList(list.id);
               }
             }}
-            className="w-full h-10 px-4 rounded-xl bg-slate-50 border border-slate-200/90 text-slate-700 font-bold text-xs inline-flex items-center justify-center gap-1.5 transition-all duration-200 group-hover:bg-crimson-primary group-hover:border-crimson-primary group-hover:text-white group-hover:shadow-sm active:scale-[0.98] cursor-pointer"
+            className="w-full h-10 px-4 rounded-xl bg-white border border-slate-200/90 text-slate-700 font-bold text-xs inline-flex items-center justify-center gap-1.5 transition-all duration-200 group-hover:bg-crimson-primary group-hover:border-crimson-primary group-hover:text-white group-hover:shadow-sm active:scale-[0.98] cursor-pointer"
           >
             <span>Vào học ngay</span>
             <span className="material-symbols-outlined text-[16px] transition-transform duration-200 group-hover:translate-x-1">
@@ -1101,14 +1097,13 @@ export default function ListVocabularyPage({
           </button>
 
           <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-2 text-xs">
-            <span className="font-bold text-slate-700 tabular-nums">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 border border-slate-200/80 text-slate-700 text-[11px] font-bold tracking-wide">
+              <span className="material-symbols-outlined text-[14px] text-slate-500">article</span>
+              <span>{displayCode}</span>
+            </span>
+            <span className="font-bold text-slate-700 tabular-nums ml-auto">
               {list.vocabCount} từ vựng
             </span>
-            {createdLabel && (
-              <span className="text-[11px] text-slate-400 tabular-nums truncate">
-                {createdLabel}
-              </span>
-            )}
           </div>
         </div>
       </div>
@@ -1255,11 +1250,11 @@ export default function ListVocabularyPage({
   };
 
   return (
-    <div className="w-full flex flex-col gap-5 max-sm:gap-3">
+    <div className="w-full flex flex-col">
       {/* 1. Red Hero Cover (Đồng bộ ngôn ngữ thiết kế với All Vocabulary & Topic Vocabulary) */}
       <div
         /* [MOBILE] max-sm:px-4 max-sm:py-4: gọn lề cover đỏ đồng bộ trang Tất cả từ vựng */
-        className={`relative overflow-hidden rounded-2xl bg-gradient-to-r from-[#be1824] via-[#d3202b] to-[#b91622] shadow-lg shadow-red-950/10 border border-red-400/20 px-6 pb-5 sm:px-8 sm:py-6 max-sm:px-4 max-sm:pb-4 text-white ${
+        className={`relative overflow-hidden rounded-2xl bg-gradient-to-r from-[#be1824] via-[#d3202b] to-[#b91622] shadow-lg shadow-red-950/10 border border-red-400/20 px-6 pb-5 sm:px-8 sm:py-6 max-sm:px-4 max-sm:pb-4 mb-1 text-white ${
           isFolderMode && focusedFolder?.code ? 'pt-8 sm:pt-6 max-sm:pt-8' : 'pt-5 sm:pt-6 max-sm:pt-4'
         }`}
       >
@@ -1461,7 +1456,7 @@ export default function ListVocabularyPage({
       </div>
 
       {/* 2. Thanh tìm kiếm, chuyển chế độ xem & sắp xếp (ghim cố định khi cuộn, đồng bộ trang Tất cả từ vựng) */}
-      <div className="sticky top-0 z-[35] bg-canvas-slate/95 backdrop-blur-md -mx-4 sm:-mx-6 px-4 sm:px-6 py-2.5 flex flex-wrap lg:flex-nowrap max-sm:flex-nowrap items-center gap-2.5 max-sm:gap-1.5">
+      <div className="sticky top-0 z-[35] bg-canvas-slate/95 backdrop-blur-md -mx-4 sm:-mx-6 px-4 sm:px-6 py-2.5 sm:py-3 flex flex-wrap lg:flex-nowrap max-sm:flex-nowrap items-center gap-2.5 max-sm:gap-1.5">
         {/* Ô tìm kiếm */}
         <div className="relative flex-1 min-w-[200px] max-sm:min-w-0 h-11 flex items-center">
           <span className="material-symbols-outlined absolute left-3.5 max-sm:left-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-[19px] pointer-events-none">
@@ -1541,14 +1536,14 @@ export default function ListVocabularyPage({
           </div>
         )}
 
-        {/* Sắp xếp dropdown (Mobile cố định w-[112px] đồng bộ SortDropdown) */}
+        {/* Sắp xếp dropdown (Cố định chiều rộng cả PC sm:w-[155px] lẫn Mobile max-sm:w-[112px] đồng bộ SortDropdown) */}
         <div className="relative shrink-0" ref={sortRef}>
           <button
             type="button"
             onClick={() => setIsSortOpen((prev) => !prev)}
-            className={`h-11 px-3.5 max-sm:w-[112px] max-sm:px-2 max-[360px]:w-auto max-sm:justify-between rounded-xl border text-xs font-semibold flex items-center gap-1.5 max-sm:gap-1 transition-all cursor-pointer shadow-xs ${
+            className={`h-11 px-3.5 sm:w-[155px] max-sm:w-[112px] max-sm:px-2 max-[360px]:w-auto justify-between rounded-xl border text-xs font-semibold flex items-center gap-1.5 max-sm:gap-1 transition-all cursor-pointer shadow-xs ${
               isSortOpen || sortBy !== 'custom'
-                ? 'bg-white text-crimson-primary border-crimson-primary/40 ring-2 ring-crimson-primary/10'
+                ? 'bg-white text-slate-900 border-slate-300 ring-2 ring-slate-900/5'
                 : 'bg-slate-100 sm:bg-white border-slate-200/90 hover:border-slate-300 text-slate-700'
             }`}
           >
@@ -1558,7 +1553,7 @@ export default function ListVocabularyPage({
             </span>
             <span
               className={`material-symbols-outlined text-[16px] text-slate-400 shrink-0 transition-transform duration-200 ${
-                isSortOpen ? 'rotate-180 text-crimson-primary' : ''
+                isSortOpen ? 'rotate-180 text-slate-700' : ''
               }`}
             >
               expand_more
@@ -1623,7 +1618,7 @@ export default function ListVocabularyPage({
         /* 3a. Bố cục "Thư mục": lưới thẻ thư mục đồng bộ thiết kế với Topic Vocabulary */
         <div className="flex flex-col gap-6">
           {folderCards.length === 0 && standaloneLists.length === 0 ? (
-            <div className="bg-white rounded-2xl border border-slate-200/90 p-10 sm:p-14 text-center max-w-xl mx-auto shadow-sm my-4">
+            <div className="bg-white rounded-2xl border border-slate-200/90 p-10 sm:p-14 text-center w-full shadow-sm">
               <div className="w-12 h-12 rounded-xl bg-slate-100 text-slate-500 flex items-center justify-center mx-auto mb-4">
                 <span className="material-symbols-outlined text-[26px]">
                   {searchTerm.trim() ? 'search_off' : 'folder_open'}
@@ -1814,7 +1809,7 @@ export default function ListVocabularyPage({
         </div>
       ) : folderGroups.length === 0 ? (
         /* Empty State */
-        <div className="bg-white rounded-2xl border border-slate-200/90 p-10 sm:p-14 text-center max-w-xl mx-auto shadow-sm my-4">
+        <div className="bg-white rounded-2xl border border-slate-200/90 p-10 sm:p-14 text-center w-full shadow-sm">
           <div className="w-12 h-12 rounded-xl bg-slate-100 text-slate-500 flex items-center justify-center mx-auto mb-4">
             <span className="material-symbols-outlined text-[26px]">
               {searchTerm ? 'search_off' : 'auto_stories'}
