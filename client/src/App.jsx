@@ -968,9 +968,23 @@ export default function App() {
   };
   // ==================== [/READING] ====================
 
-  const handleEditReadingList = (list) => {
+  const handleEditReadingList = async (list) => {
     setDefaultFolderForNewList(list?.folderId || null);
-    setEditingReadingList(list);
+    // [FIX update_v1] Danh sách chưa mở chỉ có bản tóm tắt (không có nội dung bài đọc): tải bản đầy đủ trước khi
+    // mở modal sửa, để modal hiện đúng nội dung và không gửi bài đọc rỗng lên server
+    let fullList = list;
+    if (list?.id && !list._detailLoaded && /^[a-f0-9]{24}$/i.test(String(list.id))) {
+      try {
+        const loaded = await noteListApi.getById(list.id);
+        if (loaded?.id) {
+          fullList = { ...list, ...loaded, _detailLoaded: true };
+          setReadingLists((prev) => prev.map((r) => (String(r.id) === String(list.id) ? fullList : r)));
+        }
+      } catch (err) {
+        console.warn('Không tải được chi tiết danh sách trước khi sửa:', err?.message || err);
+      }
+    }
+    setEditingReadingList(fullList);
     setIsAddReadingListModalOpen(true);
   };
   const [isCategoryModalOpen, setIsCategoryModalOpen] = useState(false);
@@ -1123,6 +1137,58 @@ export default function App() {
     } finally {
       setLoading(false);
     }
+  }, []);
+
+  // Chỉ làm mới các API metadata nhẹ sau CRUD thay vì gọi lại toàn bộ 5 API (vocab + bài đọc)
+  const refreshLightweightCounts = useCallback(async ({ categories: refreshCats = false, families = false, folders = false } = {}) => {
+    const token = localStorage.getItem('access_token');
+    if (!token) return;
+    const tasks = [];
+    if (refreshCats) {
+      tasks.push(categoryApi.getAll().then((data) => { if (Array.isArray(data)) setCategories(data); }));
+    }
+    if (families) {
+      tasks.push(wordFamilyApi.getAll().then((data) => { if (Array.isArray(data)) setWordFamilies(data); }));
+    }
+    if (folders) {
+      tasks.push(noteFolderApi.getAll().then((data) => { if (Array.isArray(data)) setNoteFolders(applySavedNoteFolderOrder(data)); }));
+    }
+    if (tasks.length > 0) {
+      await Promise.allSettled(tasks);
+    }
+  }, []);
+
+  // Lazy-load nội dung chi tiết bài đọc & bộ câu hỏi khi người dùng mở một Reading List cụ thể
+  const loadingReadingListIdsRef = useRef(new Set());
+  const ensureReadingListDetailLoaded = useCallback(async (listId) => {
+    if (!listId || !/^[a-f0-9]{24}$/i.test(String(listId))) return;
+    if (loadingReadingListIdsRef.current.has(String(listId))) return;
+    const token = localStorage.getItem('access_token');
+    if (!token) return;
+
+    loadingReadingListIdsRef.current.add(String(listId));
+    try {
+      const fullList = await noteListApi.getById(listId);
+      if (fullList && fullList.id) {
+        setReadingLists((prev) =>
+          prev.map((item) =>
+            String(item.id) === String(fullList.id)
+              ? { ...item, ...fullList, _detailLoaded: true }
+              : item
+          )
+        );
+      }
+    } catch (err) {
+      console.warn('Không thể tải chi tiết bài đọc:', err?.message || err);
+    } finally {
+      loadingReadingListIdsRef.current.delete(String(listId));
+    }
+  }, []);
+
+  const handlePatchReadingListLocal = useCallback((listId, updater) => {
+    setReadingLists((prev) =>
+      prev.map((item) => (String(item.id) === String(listId) ? updater(item) : item))
+    );
   }, []);
 
   useEffect(() => {
@@ -1674,7 +1740,7 @@ export default function App() {
       });
 
       if (isBackendConnected) {
-        loadBackendData();
+        refreshLightweightCounts({ categories: true, families: true });
       }
 
       showToast({
@@ -1812,7 +1878,11 @@ export default function App() {
           const isMatch = targetId && prev.id === targetId;
           return isMatch ? { ...prev, ...mergedUpdated } : prev;
         });
-        loadBackendData();
+        refreshLightweightCounts({
+          categories: true,
+          families: Boolean(cleanVocabData.rootWord || companionVocabIdsToGroup.length > 0),
+          folders: Boolean(cleanVocabData.readingListId),
+        });
         setIsAddModalOpen(false);
         setEditingVocab(null);
         return { ok: true };
@@ -1864,7 +1934,11 @@ export default function App() {
           const isMatch = created.id && prev.id === created.id;
           return isMatch ? { ...prev, ...mergedCreated } : prev;
         });
-        loadBackendData();
+        refreshLightweightCounts({
+          categories: true,
+          families: Boolean(cleanVocabData.rootWord || companionVocabIdsToGroup.length > 0),
+          folders: Boolean(assignedListId),
+        });
         setIsAddModalOpen(false);
         setEditingVocab(null);
         return { ok: true };
@@ -2923,7 +2997,9 @@ export default function App() {
     }
 
     removeReadingListsLocally(listIds, mode === 'ALL');
-    if (isBackendConnected) loadBackendData();
+    if (isBackendConnected) {
+      refreshLightweightCounts({ categories: mode === 'ALL', families: mode === 'ALL', folders: true });
+    }
 
     const listCount = result?.deletedListCount ?? listIds.length;
     const vocabCount = result?.deletedVocabCount ?? exclusive.length;
@@ -2939,7 +3015,9 @@ export default function App() {
     const result = isBackendConnected ? await noteListApi.delete(id, mode) : null;
 
     removeReadingListsLocally([id], mode === 'WITH_VOCAB');
-    if (isBackendConnected) loadBackendData();
+    if (isBackendConnected) {
+      refreshLightweightCounts({ categories: mode === 'WITH_VOCAB', families: mode === 'WITH_VOCAB', folders: true });
+    }
 
     const vocabCount = result?.deletedVocabCount ?? exclusive.length;
     showToast(
@@ -2983,7 +3061,13 @@ export default function App() {
       setSelectedDetailVocab((prev) => (prev?.id === id ? null : prev));
       showToast('Đã xóa vĩnh viễn từ vựng.');
     }
-    if (isBackendConnected) loadBackendData();
+    if (isBackendConnected) {
+      refreshLightweightCounts({
+        categories: mode !== 'LIST_ONLY',
+        families: mode === 'ALL' || !mode,
+        folders: mode !== 'TOPIC_ONLY',
+      });
+    }
   };
 
   const handleConfirmDelete = async (mode) => {
@@ -3064,7 +3148,11 @@ export default function App() {
 
     try {
       if (isBackendConnected) {
-        await noteListApi.update(list.id, updatedPayload);
+        // [FIX update_v1] Chỉ đổi thư mục: không gửi bài đọc (bản tóm tắt không có nội dung) -> server giữ nguyên bài đọc
+        const folderOnlyPayload = { ...updatedPayload };
+        delete folderOnlyPayload.passages;
+        delete folderOnlyPayload.passage;
+        await noteListApi.update(list.id, folderOnlyPayload);
       }
     } catch (err) {
       console.error('Lỗi khi cập nhật thư mục cho danh sách trên backend:', err);
@@ -3327,7 +3415,12 @@ export default function App() {
           description,
           vocabIds: Array.from(idSet),
         });
-        await loadBackendData();
+        setVocabList((prev) =>
+          prev.map((v) =>
+            idSet.has(String(v.id)) ? { ...v, rootWord: trimmedRoot } : v
+          )
+        );
+        await refreshLightweightCounts({ families: true });
         showToast({
           title: 'Đã gom gia đình từ',
           message: `Đã cập nhật gia đình từ "${trimmedRoot}" thành công!`,
@@ -3515,6 +3608,13 @@ export default function App() {
   const activeReadingList = readingLists.find(
     (r) => String(r.id) === String(selectedReadingListId) || r.code === selectedReadingListId
   );
+
+  // Lazy-load nội dung chi tiết (HTML bài đọc & bộ câu hỏi) khi mở Reading List lần đầu
+  useEffect(() => {
+    if (currentView !== 'reading-list' || !isBackendConnected || !activeReadingList?.id) return;
+    if (activeReadingList._detailLoaded) return;
+    ensureReadingListDetailLoaded(activeReadingList.id);
+  }, [currentView, isBackendConnected, activeReadingList?.id, activeReadingList?._detailLoaded, ensureReadingListDetailLoaded]);
 
   // Active category object
   const activeCategory = categories.find(
@@ -3955,6 +4055,7 @@ export default function App() {
                 onDeleteVocab={handleDeleteVocab}
                 onDeleteReadingList={handleDeleteReadingList}
                 onUpdateReadingList={handleUpdateReadingList}
+                onPatchReadingListLocal={handlePatchReadingListLocal}
                 onPassageQuestionsSaved={handlePassageQuestionsSaved} // [READING]
                 initialPassageId={focusPassageId} // [READING]
                 onActivePassageChange={setFocusPassageId} // [READING]
@@ -4295,24 +4396,40 @@ export default function App() {
         }}
         onLinkExisting={async (vocab, { listIds = [], categoryIds = [] }) => {
           try {
-            for (const listId of listIds) {
-              await vocabApi.linkToList(vocab.id, listId);
-            }
-            for (const categoryId of categoryIds) {
-              await vocabApi.linkToCategory(vocab.id, categoryId);
-            }
+            await Promise.all([
+              ...listIds.map((listId) => vocabApi.linkToList(vocab.id, listId)),
+              ...categoryIds.map((categoryId) => vocabApi.linkToCategory(vocab.id, categoryId)),
+            ]);
+            // Cập nhật cục bộ ngay trong RAM thay vì gọi lại toàn bộ 5 API
+            const addedCatNames = categoryIds
+              .map((cid) => categories.find((c) => String(c.id) === String(cid))?.name)
+              .filter(Boolean);
+            setVocabList((prev) =>
+              prev.map((v) => {
+                if (String(v.id) !== String(vocab.id)) return v;
+                const existingListIds = getVocabNoteListIds(v);
+                const mergedListIds = Array.from(new Set([...existingListIds, ...listIds.map(String)]));
+                const mergedCats = Array.from(new Set([...(v.categories || []), ...addedCatNames]));
+                return {
+                  ...v,
+                  noteListIds: mergedListIds,
+                  readingListId: v.readingListId || mergedListIds[0] || null,
+                  categories: mergedCats,
+                };
+              })
+            );
             setIsAddModalOpen(false);
             setEditingVocab(null);
             const parts = [];
             if (listIds.length > 0) parts.push(`${listIds.length} danh sách`);
             if (categoryIds.length > 0) {
-              const names = categoryIds
-                .map((cid) => categories.find((c) => String(c.id) === String(cid))?.name)
-                .filter(Boolean);
-              parts.push(categoryIds.length === 1 && names[0] ? `topic ${names[0]}` : `${categoryIds.length} topic`);
+              parts.push(categoryIds.length === 1 && addedCatNames[0] ? `topic ${addedCatNames[0]}` : `${categoryIds.length} topic`);
             }
             showToast(`Đã gắn "${vocab.word}" vào ${parts.join(' và ')}.`);
-            loadBackendData();
+            refreshLightweightCounts({
+              categories: categoryIds.length > 0,
+              folders: listIds.length > 0,
+            });
           } catch (err) {
             showNotification({
               title: 'Không gắn được thẻ có sẵn',

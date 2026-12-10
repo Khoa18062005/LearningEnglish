@@ -20,6 +20,10 @@ public class SecurityUtils {
         if (authentication == null || !authentication.isAuthenticated() || authentication instanceof AnonymousAuthenticationToken) {
             throw new AccessDeniedException("Vui lòng đăng nhập để thực hiện thao tác này.");
         }
+        Object principal = authentication.getPrincipal();
+        if (principal instanceof UserPrincipal userPrincipal && userPrincipal.getUser() != null) {
+            return userPrincipal.getUser();
+        }
         String email = authentication.getName();
         return userRepository.findByEmail(email)
                 .orElseThrow(() -> new AccessDeniedException("Không tìm thấy thông tin tài khoản người dùng: " + email));

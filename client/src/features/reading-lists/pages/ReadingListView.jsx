@@ -36,6 +36,7 @@ import { loadQuestionDraft } from '../components/questions/questionDraft'; // [R
 import ShareCodeModal from '../components/ShareCodeModal'; // [READING]
 import { useMediaQuery } from '../../../hooks/useMediaQuery'; // [READING]
 import { computeNumbering, countLabelledParagraphs, countQuestions, numberLabel } from '../utils/readingGrader'; // [READING]
+import { noteListApi } from '../../../api/noteListApi';
 
 // [READING] id bài đọc đã lưu trên server (ObjectId) — chỉ bài đã lưu mới có câu hỏi / mã chia sẻ
 const isSavedPassageId = (id) => typeof id === 'string' && /^[a-f0-9]{24}$/i.test(id);
@@ -142,6 +143,7 @@ export default function ReadingListView({
   onDeleteVocab,
   onDeleteReadingList,
   onUpdateReadingList,
+  onPatchReadingListLocal,
   onEditReadingList,
   showNotification,
   searchTerm = '',
@@ -421,34 +423,44 @@ export default function ReadingListView({
 
   const executePermanentDeletePassage = React.useCallback(
     async (indexToDelete) => {
+      const targetPassage = passageList[indexToDelete];
       const remainingPassages = passageList.filter((_, idx) => idx !== indexToDelete);
-      const payload = {
-        title: readingList.title,
-        code: readingList.code,
-        sourceReference: readingList.sourceReference,
-        note: readingList.note,
-        folderId: readingList.folderId,
-        passages: remainingPassages.map((p, idx) => ({
-          id: p.id && p.id !== -1 && p.id !== '-1' ? String(p.id) : null,
-          title: p.title,
-          content: p.content,
-          wordCount: p.wordCount,
-          examCategory: p.examCategory || '',
-          topics: Array.isArray(p.topics) ? p.topics : [],
-          sortOrder: idx,
-        })),
-        passage: remainingPassages[0]?.content || null,
-      };
 
-      if (onUpdateReadingList && readingList?.id) {
+      if (isSavedPassageId(readingList?.id) && isSavedPassageId(targetPassage?.id)) {
+        await noteListApi.deletePassage(readingList.id, targetPassage.id);
+        if (onPatchReadingListLocal) {
+          onPatchReadingListLocal(readingList.id, (prev) => ({
+            ...prev,
+            passages: (prev.passages || []).filter((p) => p.id !== targetPassage.id),
+          }));
+        }
+      } else if (onUpdateReadingList && readingList?.id) {
+        const payload = {
+          title: readingList.title,
+          code: readingList.code,
+          sourceReference: readingList.sourceReference,
+          note: readingList.note,
+          folderId: readingList.folderId,
+          passages: remainingPassages.map((p, idx) => ({
+            id: p.id && p.id !== -1 && p.id !== '-1' ? String(p.id) : null,
+            title: p.title,
+            content: p.content,
+            wordCount: p.wordCount,
+            examCategory: p.examCategory || '',
+            topics: Array.isArray(p.topics) ? p.topics : [],
+            sortOrder: idx,
+          })),
+          passage: remainingPassages[0]?.content || null,
+        };
         await onUpdateReadingList(readingList.id, payload);
       }
+
       setActivePassageIndex((prev) => Math.max(0, Math.min(prev, remainingPassages.length - 1)));
       if (remainingPassages.length === 0) {
         setIsPassageFullscreen(false);
       }
     },
-    [passageList, readingList, onUpdateReadingList]
+    [passageList, readingList, onUpdateReadingList, onPatchReadingListLocal]
   );
 
   const handleDeletePassage = React.useCallback(
@@ -693,25 +705,38 @@ export default function ReadingListView({
       setActivePassageIndex(newActiveIdx);
     }
 
-    const payload = {
-      title: readingList.title,
-      code: readingList.code,
-      sourceReference: readingList.sourceReference,
-      note: readingList.note,
-      folderId: readingList.folderId,
-      passages: updatedPassages.map((p, idx) => ({
-        id: typeof p.id === 'string' && /^[a-f0-9]{24}$/i.test(p.id) ? p.id : null,
-        title: p.title,
-        content: p.content,
-        wordCount: p.wordCount,
-        sortOrder: idx,
-        examCategory: p.examCategory || '',
-        topics: Array.isArray(p.topics) ? p.topics : [],
-      })),
-      passage: updatedPassages[0]?.content || null,
-    };
-
-    if (onUpdateReadingList && readingList?.id) {
+    const allSaved = updatedPassages.every((p) => isSavedPassageId(p?.id));
+    if (allSaved && readingList?.id && isSavedPassageId(readingList.id)) {
+      const orderedIds = updatedPassages.map((p) => p.id);
+      if (onPatchReadingListLocal) {
+        onPatchReadingListLocal(readingList.id, (prev) => ({
+          ...prev,
+          passages: updatedPassages.map((p, idx) => ({ ...p, sortOrder: idx })),
+        }));
+      }
+      try {
+        await noteListApi.reorderPassages(readingList.id, orderedIds);
+      } catch (err) {
+        console.warn('Lỗi khi đổi thứ tự bài đọc:', err?.message || err);
+      }
+    } else if (onUpdateReadingList && readingList?.id) {
+      const payload = {
+        title: readingList.title,
+        code: readingList.code,
+        sourceReference: readingList.sourceReference,
+        note: readingList.note,
+        folderId: readingList.folderId,
+        passages: updatedPassages.map((p, idx) => ({
+          id: typeof p.id === 'string' && /^[a-f0-9]{24}$/i.test(p.id) ? p.id : null,
+          title: p.title,
+          content: p.content,
+          wordCount: p.wordCount,
+          sortOrder: idx,
+          examCategory: p.examCategory || '',
+          topics: Array.isArray(p.topics) ? p.topics : [],
+        })),
+        passage: updatedPassages[0]?.content || null,
+      };
       await onUpdateReadingList(readingList.id, payload, { silent: true });
     }
   };
@@ -1192,26 +1217,60 @@ export default function ReadingListView({
         });
       }
 
-      const payload = {
-        title: readingList.title,
-        code: readingList.code,
-        sourceReference: readingList.sourceReference,
-        note: readingList.note,
-        folderId: readingList.folderId,
-        passages: updatedPassages.map((p, idx) => ({
-          // ID bài đọc là ObjectId (chuỗi 24 ký tự hex); ID tạm phía client không gửi lên
-          id: typeof p.id === 'string' && /^[a-f0-9]{24}$/i.test(p.id) ? p.id : null,
-          title: p.title,
-          content: p.content,
-          wordCount: p.wordCount,
-          sortOrder: idx,
-          examCategory: p.examCategory || '',
-          topics: Array.isArray(p.topics) ? p.topics : [],
-        })),
-        passage: updatedPassages[0]?.content || null,
-      };
+      const activeTarget = !isCreatingPassage ? passageList[activePassageIndex] : null;
+      const canUsePerPassageApi =
+        readingList?.id &&
+        isSavedPassageId(readingList.id) &&
+        (isCreatingPassage || isSavedPassageId(activeTarget?.id));
 
-      if (onUpdateReadingList && readingList?.id) {
+      if (canUsePerPassageApi) {
+        const singlePayload = {
+          title: editingPassageTitle.trim() || `Bài đọc ${isCreatingPassage ? passageList.length + 1 : activePassageIndex + 1}`,
+          content: finalContent,
+          wordCount: finalWordCount,
+          examCategory: finalExamCategory,
+          topics: finalTopics,
+        };
+        if (isCreatingPassage) {
+          const createdPassage = await noteListApi.addPassage(readingList.id, singlePayload);
+          if (onPatchReadingListLocal && createdPassage) {
+            onPatchReadingListLocal(readingList.id, (prev) => ({
+              ...prev,
+              _detailLoaded: true,
+              passages: [...(prev.passages || []), createdPassage],
+            }));
+          }
+        } else {
+          const updatedPassage = await noteListApi.updatePassage(readingList.id, activeTarget.id, singlePayload);
+          if (onPatchReadingListLocal && updatedPassage) {
+            onPatchReadingListLocal(readingList.id, (prev) => ({
+              ...prev,
+              _detailLoaded: true,
+              passages: (prev.passages || []).map((p) =>
+                p.id === activeTarget.id ? { ...p, ...updatedPassage } : p
+              ),
+            }));
+          }
+        }
+      } else if (onUpdateReadingList && readingList?.id) {
+        const payload = {
+          title: readingList.title,
+          code: readingList.code,
+          sourceReference: readingList.sourceReference,
+          note: readingList.note,
+          folderId: readingList.folderId,
+          passages: updatedPassages.map((p, idx) => ({
+            // ID bài đọc là ObjectId (chuỗi 24 ký tự hex); ID tạm phía client không gửi lên
+            id: typeof p.id === 'string' && /^[a-f0-9]{24}$/i.test(p.id) ? p.id : null,
+            title: p.title,
+            content: p.content,
+            wordCount: p.wordCount,
+            sortOrder: idx,
+            examCategory: p.examCategory || '',
+            topics: Array.isArray(p.topics) ? p.topics : [],
+          })),
+          passage: updatedPassages[0]?.content || null,
+        };
         await onUpdateReadingList(readingList.id, payload, { throwOnError: true });
       }
       clearPassageDraft(readingList?.id);
@@ -1362,7 +1421,57 @@ export default function ReadingListView({
   }, []);
 
 
+  // Debounce lưu highlight (~800ms) và chỉ gửi riêng bài đọc đang xem thay vì cả danh sách
+  // [FIX update_v1] Mỗi bài đọc có hẹn giờ riêng (khóa listId:passageId) để highlight bài A không bị hủy khi
+  // chuyển sang bài B; khi rời trang (unmount) thì gửi ngay các bản lưu đang chờ thay vì bỏ mất.
+  const pendingHighlightSavesRef = React.useRef(new Map());
+  const flushHighlightSave = React.useCallback((key) => {
+    const pending = pendingHighlightSavesRef.current.get(key);
+    if (!pending) return;
+    clearTimeout(pending.timer);
+    pendingHighlightSavesRef.current.delete(key);
+    noteListApi
+      .updatePassage(pending.listId, pending.passageId, pending.payload)
+      .catch((err) => console.warn('Lỗi khi lưu highlight bài đọc:', err?.message || err));
+  }, []);
+  React.useEffect(() => {
+    const pendingMap = pendingHighlightSavesRef.current;
+    return () => {
+      Array.from(pendingMap.keys()).forEach((key) => flushHighlightSave(key));
+    };
+  }, [flushHighlightSave]);
+
   const handleSaveHighlight = async (newHtml, newWordCount) => {
+    const targetPassage = passageList[activePassageIndex];
+    const targetListId = readingList?.id;
+
+    // Cập nhật tức thì trên state cục bộ (Optimistic Update)
+    if (onPatchReadingListLocal && targetListId && targetPassage) {
+      onPatchReadingListLocal(targetListId, (prev) => ({
+        ...prev,
+        passages: (prev.passages || []).map((p, idx) =>
+          (targetPassage.id ? p.id === targetPassage.id : idx === activePassageIndex)
+            ? { ...p, content: newHtml, wordCount: newWordCount }
+            : p
+        ),
+      }));
+    }
+
+    if (targetListId && isSavedPassageId(targetListId) && isSavedPassageId(targetPassage?.id)) {
+      const passageId = targetPassage.id;
+      const key = `${targetListId}:${passageId}`;
+      const existing = pendingHighlightSavesRef.current.get(key);
+      if (existing) clearTimeout(existing.timer);
+      const timer = setTimeout(() => flushHighlightSave(key), 800);
+      pendingHighlightSavesRef.current.set(key, {
+        timer,
+        listId: targetListId,
+        passageId,
+        payload: { title: targetPassage.title, content: newHtml, wordCount: newWordCount },
+      });
+      return;
+    }
+
     const updatedPassages = passageList.map((p, idx) => {
       if (idx === activePassageIndex) {
         return {
@@ -1390,8 +1499,8 @@ export default function ReadingListView({
       passage: updatedPassages[0]?.content || null,
     };
 
-    if (onUpdateReadingList && readingList?.id) {
-      await onUpdateReadingList(readingList.id, payload, { silent: true });
+    if (onUpdateReadingList && targetListId) {
+      await onUpdateReadingList(targetListId, payload, { silent: true });
     }
   };
 

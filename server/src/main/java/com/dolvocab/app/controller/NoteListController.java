@@ -2,10 +2,12 @@ package com.dolvocab.app.controller;
 
 import com.dolvocab.app.dto.request.NoteListCreateRequest;
 import com.dolvocab.app.dto.request.NoteListDeleteMode;
+import com.dolvocab.app.dto.request.ReadingPassageRequest;
 import com.dolvocab.app.dto.request.ReorderRequest;
 import com.dolvocab.app.dto.response.ApiResponse;
 import com.dolvocab.app.dto.response.DeleteResultResponse;
 import com.dolvocab.app.dto.response.NoteListResponse;
+import com.dolvocab.app.dto.response.ReadingPassageResponse;
 import com.dolvocab.app.service.NoteListService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -62,5 +64,39 @@ public class NoteListController {
             @RequestParam(required = false) String mode) {
         DeleteResultResponse result = noteListService.deleteNoteList(id, NoteListDeleteMode.from(mode));
         return ResponseEntity.ok(ApiResponse.success("Xóa danh sách bài đọc thành công", result));
+    }
+
+    @PostMapping("/{listId}/passages")
+    public ResponseEntity<ApiResponse<ReadingPassageResponse>> addPassage(
+            @PathVariable String listId,
+            @Valid @RequestBody ReadingPassageRequest request) {
+        ReadingPassageResponse created = noteListService.addPassage(listId, request);
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(ApiResponse.success("Thêm bài đọc thành công", created));
+    }
+
+    @PutMapping("/{listId}/passages/order")
+    public ResponseEntity<ApiResponse<Void>> reorderPassages(
+            @PathVariable String listId,
+            @Valid @RequestBody ReorderRequest request) {
+        noteListService.reorderPassages(listId, request.getIds());
+        return ResponseEntity.ok(ApiResponse.success("Cập nhật thứ tự bài đọc thành công", null));
+    }
+
+    @PutMapping("/{listId}/passages/{passageId}")
+    public ResponseEntity<ApiResponse<ReadingPassageResponse>> updatePassage(
+            @PathVariable String listId,
+            @PathVariable String passageId,
+            @Valid @RequestBody ReadingPassageRequest request) {
+        ReadingPassageResponse updated = noteListService.updatePassage(listId, passageId, request);
+        return ResponseEntity.ok(ApiResponse.success("Cập nhật bài đọc thành công", updated));
+    }
+
+    @DeleteMapping("/{listId}/passages/{passageId}")
+    public ResponseEntity<ApiResponse<Void>> deletePassage(
+            @PathVariable String listId,
+            @PathVariable String passageId) {
+        noteListService.deletePassage(listId, passageId);
+        return ResponseEntity.ok(ApiResponse.success("Xóa bài đọc thành công", null));
     }
 }

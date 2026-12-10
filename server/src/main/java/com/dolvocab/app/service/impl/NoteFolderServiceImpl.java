@@ -18,6 +18,7 @@ import com.dolvocab.app.service.NoteFolderService;
 import com.dolvocab.app.utils.ObjectIdValidator;
 import lombok.RequiredArgsConstructor;
 import org.bson.types.ObjectId;
+import org.springframework.data.domain.Sort;
 import org.springframework.data.mongodb.core.BulkOperations;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.query.Criteria;
@@ -96,9 +97,23 @@ public class NoteFolderServiceImpl implements NoteFolderService {
         List<NoteFolder> folders = noteFolderRepository.findAllByUserIdOrdered(currentUser.getId());
         Map<String, Long> vocabCountMap = vocabularyRepository.countVocabulariesGroupedByNoteListIds(currentUser.getId());
 
+        // 1 truy vấn duy nhất (projection bỏ passage/passages) thay cho vòng lặp N+1 theo từng folder
+        Map<String, List<NoteList>> listsByFolderId = new java.util.HashMap<>();
+        if (!folders.isEmpty() && ObjectId.isValid(currentUser.getId())) {
+            Query listQuery = Query.query(Criteria.where("userId").is(new ObjectId(currentUser.getId()))
+                    .and("folderId").ne(null));
+            listQuery.with(Sort.by(Sort.Direction.ASC, "sortOrder").and(Sort.by(Sort.Direction.ASC, "_id")));
+            listQuery.fields().exclude("passage").exclude("passages");
+            for (NoteList nl : mongoTemplate.find(listQuery, NoteList.class)) {
+                if (nl.getFolderId() != null) {
+                    listsByFolderId.computeIfAbsent(nl.getFolderId(), k -> new ArrayList<>()).add(nl);
+                }
+            }
+        }
+
         List<NoteFolderResponse> responses = new ArrayList<>();
         for (NoteFolder f : folders) {
-            List<NoteList> lists = noteListRepository.findAllByFolderIdAndUserIdOrdered(f.getId(), currentUser.getId());
+            List<NoteList> lists = listsByFolderId.getOrDefault(f.getId(), java.util.Collections.emptyList());
             responses.add(toResponse(f, lists, vocabCountMap));
         }
 

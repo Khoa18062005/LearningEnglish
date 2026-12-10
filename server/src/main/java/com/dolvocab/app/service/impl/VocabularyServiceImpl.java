@@ -128,10 +128,13 @@ public class VocabularyServiceImpl implements VocabularyService {
             nextCursor = actualItems.get(actualItems.size() - 1).getId();
         }
 
-        // Đếm tổng bằng mongoTemplate.count thay vì tải toàn bộ tài liệu về bộ nhớ
-        long totalCount = vocabularyRepository.countVocabulariesWithFilter(
-                currentUser.getId(), keyword, categoryIds, categoryName, noteListId, pos, wordFamilyId
-        );
+        // Chỉ đếm tổng ở trang đầu (cursor == null); các trang cuộn tiếp theo không cần chạy lại count
+        Long totalCount = null;
+        if (cursor == null || cursor.isBlank()) {
+            totalCount = vocabularyRepository.countVocabulariesWithFilter(
+                    currentUser.getId(), keyword, categoryIds, categoryName, noteListId, pos, wordFamilyId
+            );
+        }
 
         List<VocabDetailResponse> itemResponses = mapToDetailResponses(actualItems, currentUser.getId());
 
@@ -653,9 +656,18 @@ public class VocabularyServiceImpl implements VocabularyService {
 
         Map<String, NoteList> noteListMap = new HashMap<>();
         if (!allNoteListIds.isEmpty()) {
-            for (NoteList nl : noteListRepository.findAllById(allNoteListIds)) {
-                if (nl.getId() != null && userId.equals(nl.getUserId())) {
-                    noteListMap.put(nl.getId(), nl);
+            List<ObjectId> validNlIds = allNoteListIds.stream()
+                    .filter(ObjectId::isValid)
+                    .map(ObjectId::new)
+                    .toList();
+            if (!validNlIds.isEmpty()) {
+                Query nlQuery = Query.query(Criteria.where("_id").in(validNlIds)
+                        .and("userId").is(new ObjectId(userId)));
+                nlQuery.fields().include("_id").include("title").include("code").include("userId");
+                for (NoteList nl : mongoTemplate.find(nlQuery, NoteList.class)) {
+                    if (nl.getId() != null) {
+                        noteListMap.put(nl.getId(), nl);
+                    }
                 }
             }
         }

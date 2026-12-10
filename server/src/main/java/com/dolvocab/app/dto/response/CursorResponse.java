@@ -19,5 +19,5 @@ public class CursorResponse<T> {
 
     private String nextCursor;
     private boolean hasMore;
-    private long totalCount;
+    private Long totalCount;
 }

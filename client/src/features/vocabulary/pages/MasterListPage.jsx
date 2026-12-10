@@ -1,9 +1,10 @@
-import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import VocabCard from '../components/VocabCard';
 import SortDropdown, { sortVocabularies } from '../../../components/SortDropdown';
 import PosFilterDropdown from '../../../components/PosFilterDropdown'; // [MOBILE]
 import astronautImg from '../../../assets/Chibi_PhiHanhGia.png';
-import { vocabApi } from '../../../api/vocabApi';
+
+const PAGE_SIZE = 12;
 
 export default function MasterListPage({
   vocabList = [],
@@ -16,7 +17,6 @@ export default function MasterListPage({
   selectedPos = 'all',
   setSelectedPos,
   selectedCategory = null,
-  lastMutation = null,
   onSelectRelatedWord,
   onOpenRelatedGroup,
   onSelectReadingList,
@@ -25,39 +25,25 @@ export default function MasterListPage({
   setSortBy,
   onStartQuiz,
 }) {
-  const [items, setItems] = useState([]);
   const [localSortBy, setLocalSortBy] = useState('newest');
   const activeSortBy = setSortBy ? sortBy : localSortBy;
   const handleSortChange = setSortBy || setLocalSortBy;
-  const [nextCursor, setNextCursor] = useState(null);
-  const [hasMore, setHasMore] = useState(false);
-  const [isLoading, setIsLoading] = useState(false);
-  const [isLoadingMore, setIsLoadingMore] = useState(false);
-  const [totalCount, setTotalCount] = useState(0);
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
+  const [debouncedSearch, setDebouncedSearch] = useState(searchTerm);
 
-  // Đồng bộ tức thì (0ms) khi có thêm / sửa / xóa từ vựng từ bất kỳ modal/component nào
+  // Debounce từ khóa tìm kiếm để không lọc lại nặng theo từng phím gõ
   useEffect(() => {
-    if (!lastMutation || !lastMutation.data) return;
-    const { type, data } = lastMutation;
+    const timer = setTimeout(() => setDebouncedSearch(searchTerm), 200);
+    return () => clearTimeout(timer);
+  }, [searchTerm]);
 
-    if (type === 'create') {
-      setItems((prev) => {
-        const exists = prev.some((i) => i.id === data.id || (i.word && data.word && i.word.toLowerCase() === data.word.toLowerCase()));
-        if (exists) {
-          return prev.map((i) => (i.id === data.id || (i.word && data.word && i.word.toLowerCase() === data.word.toLowerCase()) ? data : i));
-        }
-        return [data, ...prev];
-      });
-      setTotalCount((prev) => prev + 1);
-    } else if (type === 'update') {
-      setItems((prev) =>
-        prev.map((i) => (i.id === data.id || (i.word && data.word && i.word.toLowerCase() === data.word.toLowerCase()) ? data : i))
-      );
-    } else if (type === 'delete') {
-      setItems((prev) => prev.filter((i) => i.id !== data));
-      setTotalCount((prev) => Math.max(0, prev - 1));
-    }
-  }, [lastMutation]);
+  // Reset số lượng hiển thị khi đổi bộ lọc hoặc sắp xếp (điều chỉnh ngay khi render thay vì trong effect)
+  const filterKey = `${debouncedSearch}|${selectedPos}|${selectedCategory}|${activeSortBy}`;
+  const [lastFilterKey, setLastFilterKey] = useState(filterKey);
+  if (lastFilterKey !== filterKey) {
+    setLastFilterKey(filterKey);
+    setVisibleCount(PAGE_SIZE);
+  }
 
   const observerRef = useRef(null);
   const sentinelRef = useRef(null);
@@ -113,46 +99,6 @@ export default function MasterListPage({
     },
   ];
 
-  // Fallback to local vocabList slice if offline
-  const fallbackLocalData = useCallback((cursor) => {
-    let filtered = vocabList.filter((item) => {
-      if (!item) return false;
-      if (selectedPos && selectedPos !== 'all') {
-        const hasPos = item.pos === selectedPos || item.forms?.some((f) => f.pos === selectedPos);
-        if (!hasPos) return false;
-      }
-      if (selectedCategory && !item.categories?.includes(selectedCategory)) return false;
-      if (searchTerm && searchTerm.trim()) {
-        const q = searchTerm.toLowerCase();
-        const matchWord = item.word?.toLowerCase().includes(q);
-        const matchMeaning = item.meaning?.toLowerCase().includes(q);
-        const matchFamily = item.wordFamily?.some((wf) => wf.toLowerCase().includes(q));
-        if (!matchWord && !matchMeaning && !matchFamily) return false;
-      }
-      return true;
-    });
-
-    filtered = sortVocabularies(filtered, activeSortBy);
-
-    if (cursor) {
-      filtered = filtered.filter((v) => (v.id || 0) < cursor);
-    }
-
-    const pageSize = 12;
-    const batch = filtered.slice(0, pageSize);
-    const more = filtered.length > pageSize;
-    const last = batch.length > 0 ? (batch[batch.length - 1].id || null) : null;
-
-    if (cursor) {
-      setItems((prev) => [...prev, ...batch]);
-    } else {
-      setItems(batch);
-      setTotalCount(filtered.length);
-    }
-    setNextCursor(last);
-    setHasMore(more);
-  }, [vocabList, selectedPos, selectedCategory, searchTerm, activeSortBy]);
-
   // Lắng nghe sự kiện thay đổi star / bookmark từ bất kỳ thẻ nào để re-render lọc tức thì
   const [prefVersion, setPrefVersion] = useState(0);
   useEffect(() => {
@@ -163,99 +109,51 @@ export default function MasterListPage({
 
   const isSpecialFolder = activeSortBy === 'starred' || activeSortBy === 'bookmarked';
 
-  // Sắp xếp danh sách hiển thị theo tiêu chí người dùng đã chọn
-  // Khi chọn thư mục thông minh "Đã đánh dấu sao" hoặc "Đã lưu", quét toàn bộ kho từ vựng (vocabList)
-  const displayItems = useMemo(() => {
-    if (isSpecialFolder) {
-      const sourceList = (vocabList && vocabList.length > 0) ? vocabList : items;
-      let filtered = sourceList.filter((item) => {
-        if (!item) return false;
-        if (selectedPos && selectedPos !== 'all') {
-          const hasPos = item.pos === selectedPos || item.forms?.some((f) => f.pos === selectedPos);
-          if (!hasPos) return false;
-        }
-        if (selectedCategory && !item.categories?.includes(selectedCategory)) return false;
-        if (searchTerm && searchTerm.trim()) {
-          const q = searchTerm.toLowerCase();
-          const matchWord = item.word?.toLowerCase().includes(q);
-          const matchMeaning = item.meaning?.toLowerCase().includes(q);
-          const matchFamily = item.wordFamily?.some((wf) => wf.toLowerCase().includes(q));
-          if (!matchWord && !matchMeaning && !matchFamily) return false;
-        }
-        return true;
-      });
-      return sortVocabularies(filtered, activeSortBy);
-    }
-    return sortVocabularies(items, activeSortBy);
-  }, [items, vocabList, activeSortBy, selectedPos, selectedCategory, searchTerm, isSpecialFolder, prefVersion]);
-
-  // Fetch initial batch with Cursor-based pagination (cursor = null)
-  const fetchInitialBatch = useCallback(async () => {
-    setIsLoading(true);
-    try {
-      const res = await vocabApi.getByCursor({
-        cursor: null,
-        limit: 12,
-        keyword: searchTerm,
-        pos: selectedPos !== 'all' ? selectedPos : null,
-        categoryName: selectedCategory,
-      });
-
-      if (res && Array.isArray(res.items)) {
-        setItems(res.items);
-        setNextCursor(res.nextCursor);
-        setHasMore(res.hasMore);
-        setTotalCount(res.totalCount || res.items.length);
-      } else {
-        fallbackLocalData(null);
+  // Lọc & sắp xếp trực tiếp trên vocabList trong RAM -> chuyển tab / lọc / tìm kiếm = 0 request server
+  const filteredAndSorted = useMemo(() => {
+    const q = (debouncedSearch || '').trim().toLowerCase();
+    const filtered = (vocabList || []).filter((item) => {
+      if (!item) return false;
+      if (selectedPos && selectedPos !== 'all') {
+        const hasPos = item.pos === selectedPos || item.forms?.some((f) => f.pos === selectedPos);
+        if (!hasPos) return false;
       }
-    } catch (err) {
-      console.warn('Không thể tải cursor API, sử dụng dữ liệu cục bộ:', err.message);
-      fallbackLocalData(null);
-    } finally {
-      setIsLoading(false);
-    }
-  }, [searchTerm, selectedPos, selectedCategory, fallbackLocalData]);
-
-  // Re-fetch whenever filters or initial vocabList change
-  useEffect(() => {
-    fetchInitialBatch();
-  }, [fetchInitialBatch]);
-
-  // Lazy loading next batch via cursor when scrolling
-  const loadNextBatch = useCallback(async () => {
-    if (!hasMore || isLoadingMore || !nextCursor) return;
-
-    setIsLoadingMore(true);
-    try {
-      const res = await vocabApi.getByCursor({
-        cursor: nextCursor,
-        limit: 12,
-        keyword: searchTerm,
-        pos: selectedPos !== 'all' ? selectedPos : null,
-        categoryName: selectedCategory,
-      });
-
-      if (res && Array.isArray(res.items)) {
-        setItems((prev) => {
-          const seen = new Set(prev.map((i) => i.id || i.word));
-          const uniqueNew = res.items.filter((i) => !seen.has(i.id || i.word));
-          return [...prev, ...uniqueNew];
-        });
-        setNextCursor(res.nextCursor);
-        setHasMore(res.hasMore);
-      } else {
-        fallbackLocalData(nextCursor);
+      if (selectedCategory && !item.categories?.includes(selectedCategory)) return false;
+      if (q) {
+        const matchWord = item.word?.toLowerCase().includes(q);
+        const matchMeaning = item.meaning?.toLowerCase().includes(q);
+        const matchFamily = item.wordFamily?.some((wf) => wf?.toLowerCase().includes(q));
+        const matchForms = item.forms?.some((f) =>
+          f.senses?.some(
+            (s) =>
+              s.vietnameseMeaning?.toLowerCase().includes(q) ||
+              s.collocation?.toLowerCase().includes(q) ||
+              s.pattern?.toLowerCase().includes(q) ||
+              s.synonyms?.toLowerCase().includes(q)
+          )
+        );
+        if (!matchWord && !matchMeaning && !matchFamily && !matchForms) return false;
       }
-    } catch (err) {
-      console.warn('Lỗi khi tải tiếp bằng cursor:', err.message);
-      fallbackLocalData(nextCursor);
-    } finally {
-      setIsLoadingMore(false);
-    }
-  }, [hasMore, isLoadingMore, nextCursor, searchTerm, selectedPos, selectedCategory, fallbackLocalData]);
+      return true;
+    });
+    return sortVocabularies(filtered, activeSortBy);
+  }, [vocabList, selectedPos, selectedCategory, debouncedSearch, activeSortBy, prefVersion]);
 
-  // IntersectionObserver for lazy loading trigger on scroll
+  const totalCount = filteredAndSorted.length;
+  const displayItems = useMemo(
+    () => (isSpecialFolder ? filteredAndSorted : filteredAndSorted.slice(0, visibleCount)),
+    [filteredAndSorted, isSpecialFolder, visibleCount]
+  );
+  const hasMore = !isSpecialFolder && visibleCount < totalCount;
+  const isLoading = false;
+  const isLoadingMore = false;
+
+  const loadNextBatch = useCallback(() => {
+    if (!hasMore) return;
+    setVisibleCount((prev) => Math.min(prev + PAGE_SIZE, totalCount));
+  }, [hasMore, totalCount]);
+
+  // IntersectionObserver để hiển thị thêm từng đợt 12 thẻ khi cuộn xuống
   useEffect(() => {
     if (!sentinelRef.current) return;
 
@@ -263,7 +161,7 @@ export default function MasterListPage({
 
     observerRef.current = new IntersectionObserver(
       (entries) => {
-        if (entries[0].isIntersecting && hasMore && !isLoadingMore && !isLoading) {
+        if (entries[0].isIntersecting && hasMore) {
           loadNextBatch();
         }
       },
@@ -278,7 +176,7 @@ export default function MasterListPage({
   }, [loadNextBatch, hasMore, isLoadingMore, isLoading]);
 
   const handleDeleteItem = async (id) => {
-    setItems((prev) => prev.filter((item) => item.id !== id));
+    // [FIX update_v1] Danh sách hiển thị lấy trực tiếp từ vocabList của App (App tự bỏ từ đã xóa) — không còn state `items`
     if (onDeleteVocab) {
       await onDeleteVocab(id);
     }
@@ -293,7 +191,7 @@ export default function MasterListPage({
   );
 
   const quizSourceWords = useMemo(() => {
-    const basePool = vocabList && vocabList.length > 0 ? vocabList : items;
+    const basePool = vocabList || [];
     if (!hasActiveFilter) return basePool;
     const filtered = basePool.filter((item) => {
       if (!item) return false;
@@ -312,7 +210,7 @@ export default function MasterListPage({
       return true;
     });
     return sortVocabularies(filtered, activeSortBy);
-  }, [vocabList, items, hasActiveFilter, selectedPos, selectedCategory, searchTerm, activeSortBy, prefVersion]);
+  }, [vocabList, hasActiveFilter, selectedPos, selectedCategory, searchTerm, activeSortBy, prefVersion]);
 
   const totalPatternsCount = vocabList.reduce(
     (acc, w) => acc + (w.forms?.filter((f) => f.type === 'pattern' || (f.pattern && !f.collocation)).length || 0),
@@ -569,7 +467,7 @@ export default function MasterListPage({
       {/* DANH SÁCH TỪ VỰNG (CARD VIEW) + LAZY LOADING (Yêu cầu 3) */}
       {/* ======================================================== */}
       <section /* [MOBILE] max-sm:px-4: lề ngang 16px trên điện thoại */ className="max-sm:px-4 px-6 lg:px-8 pt-1 flex flex-col gap-4">
-        {isLoading && items.length === 0 ? (
+        {isLoading && displayItems.length === 0 ? (
           // Skeleton Loading lúc bắt đầu
           <div className="flex flex-col gap-4">
             {[1, 2, 3].map((sk) => (
@@ -610,9 +508,9 @@ export default function MasterListPage({
                     <span>Đang tải thêm từ vựng...</span>
                   </div>
                 )}
-                {!hasMore && items.length > 0 && (
+                {!hasMore && displayItems.length > 0 && (
                   <span className="text-[11px] text-text-muted italic">
-                    Đã tải hết toàn bộ {items.length} từ vựng
+                    Đã tải hết toàn bộ {displayItems.length} từ vựng
                   </span>
                 )}
               </div>

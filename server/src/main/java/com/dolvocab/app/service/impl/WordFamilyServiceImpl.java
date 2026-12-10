@@ -231,6 +231,14 @@ public class WordFamilyServiceImpl implements WordFamilyService {
         if (!familyObjectIds.isEmpty() && ObjectId.isValid(userId)) {
             Query vocabQuery = Query.query(Criteria.where("userId").is(new ObjectId(userId))
                     .and("wordFamilyId").in(familyObjectIds));
+            vocabQuery.fields()
+                    .include("_id")
+                    .include("word")
+                    .include("wordFamilyId")
+                    .include("forms.partOfSpeech")
+                    .include("meaning")
+                    .include("phonetic")
+                    .include("imageUrl");
             List<Vocabulary> allVocabs = mongoTemplate.find(vocabQuery, Vocabulary.class);
             for (Vocabulary v : allVocabs) {
                 if (v.getWordFamilyId() != null) {
@@ -249,6 +257,14 @@ public class WordFamilyServiceImpl implements WordFamilyService {
     private WordFamilyResponse mapToResponse(WordFamily wf, String userId) {
         Query vocabQuery = Query.query(Criteria.where("userId").is(new ObjectId(userId))
                 .and("wordFamilyId").is(new ObjectId(wf.getId())));
+        vocabQuery.fields()
+                .include("_id")
+                .include("word")
+                .include("wordFamilyId")
+                .include("forms.partOfSpeech")
+                .include("meaning")
+                .include("phonetic")
+                .include("imageUrl");
         List<Vocabulary> vocabularies = mongoTemplate.find(vocabQuery, Vocabulary.class);
         return buildWordFamilyResponse(wf, vocabularies);
     }

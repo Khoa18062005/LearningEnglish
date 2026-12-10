@@ -12,3 +12,6 @@ agent/
 
 # Cấu hình IDE của DataGrip
 Lexicon_Database/.idea/
+
+# Tài liệu deploy thực tế: chứa IP VPS, cổng SSH, tên cluster — không đưa lên Git
+document/deployed.md

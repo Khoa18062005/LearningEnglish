@@ -22,6 +22,7 @@ import com.dolvocab.app.utils.ObjectIdValidator;
 import lombok.RequiredArgsConstructor;
 import org.bson.types.ObjectId;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.data.domain.Sort;
 import org.springframework.data.mongodb.core.BulkOperations;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.query.Criteria;
@@ -57,7 +58,10 @@ public class NoteListServiceImpl implements NoteListService {
     private List<ReadingPassageResponse> mapPassagesToResponse(List<ReadingPassage> passages, String fallbackLegacyPassage) {
         List<ReadingPassageResponse> list = new ArrayList<>();
         if (passages != null && !passages.isEmpty()) {
-            for (ReadingPassage rp : passages) {
+            // [FIX update_v1] Thứ tự hiển thị theo sortOrder (đổi thứ tự chỉ cập nhật sortOrder từng bài, không ghi lại mảng)
+            List<ReadingPassage> ordered = new ArrayList<>(passages);
+            ordered.sort(Comparator.comparing(rp -> rp.getSortOrder() == null ? Integer.MAX_VALUE : rp.getSortOrder()));
+            for (ReadingPassage rp : ordered) {
                 list.add(ReadingPassageResponse.builder()
                         .id(rp.getId())
                         .title(rp.getTitle())
@@ -156,7 +160,19 @@ public class NoteListServiceImpl implements NoteListService {
     @Transactional(readOnly = true)
     public List<NoteListResponse> getAllNoteLists() {
         User currentUser = securityUtils.getCurrentUser();
-        List<NoteList> lists = noteListRepository.findAllByUserIdOrdered(currentUser.getId());
+        // Projection bỏ nội dung HTML bài đọc & bộ câu hỏi ở danh sách tổng; chỉ tải đầy đủ khi gọi getNoteListById
+        List<NoteList> lists;
+        if (ObjectId.isValid(currentUser.getId())) {
+            Query listQuery = Query.query(Criteria.where("userId").is(new ObjectId(currentUser.getId())));
+            listQuery.with(Sort.by(Sort.Direction.ASC, "sortOrder").and(Sort.by(Sort.Direction.ASC, "_id")));
+            listQuery.fields()
+                    .exclude("passage")
+                    .exclude("passages.content")
+                    .exclude("passages.questionGroups");
+            lists = mongoTemplate.find(listQuery, NoteList.class);
+        } else {
+            lists = noteListRepository.findAllByUserIdOrdered(currentUser.getId());
+        }
         Map<String, Long> countMap = vocabularyRepository.countVocabulariesGroupedByNoteListIds(currentUser.getId());
 
         List<NoteFolder> folders = noteFolderRepository.findAllByUserIdOrdered(currentUser.getId());
@@ -295,7 +311,10 @@ public class NoteListServiceImpl implements NoteListService {
             list.setCodeLower(newCode.toLowerCase());
         }
         list.setSourceReference(request.getSourceReference() != null ? request.getSourceReference().trim() : null);
-        list.setPassage(request.getPassage() != null ? HtmlSanitizer.sanitizeTipTapHtml(request.getPassage()) : null);
+        // [FIX update_v1] Danh sách tóm tắt không có nội dung bài đọc: không gửi `passage` thì giữ nguyên, không xóa trắng
+        if (request.getPassage() != null && !request.getPassage().isBlank()) {
+            list.setPassage(HtmlSanitizer.sanitizeTipTapHtml(request.getPassage()));
+        }
         list.setNote(request.getNote() != null ? request.getNote().trim() : null);
 
         NoteFolder folder = null;
@@ -320,8 +339,13 @@ public class NoteListServiceImpl implements NoteListService {
             int order = 0;
             for (ReadingPassageRequest pr : request.getPassages()) {
                 boolean hasTitle = pr.getTitle() != null && !pr.getTitle().trim().isEmpty();
-                String pContent = pr.getContent() != null ? HtmlSanitizer.sanitizeTipTapHtml(pr.getContent()) : "";
                 ReadingPassage previous = pr.getId() != null ? existingById.get(pr.getId()) : null;
+                // [FIX update_v1] Bài đã có trên server mà request không kèm nội dung (client chỉ có bản tóm tắt,
+                // chưa tải chi tiết) -> giữ nguyên nội dung cũ thay vì coi là xóa trắng (trước đây làm mất bài đọc)
+                boolean contentMissing = pr.getContent() == null || pr.getContent().isBlank();
+                String pContent = (contentMissing && previous != null)
+                        ? (previous.getContent() != null ? previous.getContent() : "")
+                        : (pr.getContent() != null ? HtmlSanitizer.sanitizeTipTapHtml(pr.getContent()) : "");
                 boolean previousHasQuestions = previous != null
                         && previous.getQuestionGroups() != null
                         && !previous.getQuestionGroups().isEmpty();
@@ -490,5 +514,198 @@ public class NoteListServiceImpl implements NoteListService {
                 .replaceAll("&nbsp;", " ")
                 .trim();
         return !plain.isEmpty();
+    }
+
+    private ReadingPassageResponse toPassageResponse(ReadingPassage rp) {
+        return ReadingPassageResponse.builder()
+                .id(rp.getId())
+                .title(rp.getTitle())
+                .content(rp.getContent())
+                .wordCount(rp.getWordCount() != null ? rp.getWordCount() : countWords(rp.getContent()))
+                .sortOrder(rp.getSortOrder())
+                .createdAt(rp.getCreatedAt())
+                .updatedAt(rp.getUpdatedAt())
+                .questionStartNumber(rp.getQuestionStartNumber() != null ? rp.getQuestionStartNumber() : 1)
+                .paragraphLabels(Boolean.TRUE.equals(rp.getParagraphLabels()))
+                .examCategory(rp.getExamCategory())
+                .topics(rp.getTopics() != null ? new ArrayList<>(rp.getTopics()) : new ArrayList<>())
+                .questionGroups(rp.getQuestionGroups() != null ? rp.getQuestionGroups() : new ArrayList<>())
+                .build();
+    }
+
+    @Override
+    @Transactional
+    public ReadingPassageResponse addPassage(String listId, ReadingPassageRequest request) {
+        ObjectIdValidator.validate(listId, "Reading List");
+        User currentUser = securityUtils.getCurrentUser();
+
+        // Chỉ kiểm tra tồn tại & đếm số bài hiện có mà không tải toàn bộ HTML các bài khác
+        Query metaQuery = Query.query(Criteria.where("_id").is(new ObjectId(listId))
+                .and("userId").is(new ObjectId(currentUser.getId())));
+        metaQuery.fields().include("_id").include("passages.id").include("passages.sortOrder");
+        NoteList meta = mongoTemplate.findOne(metaQuery, NoteList.class);
+        if (meta == null) {
+            throw new ResourceNotFoundException("Không tìm thấy Reading List với ID: " + listId);
+        }
+
+        String pContent = request.getContent() != null ? HtmlSanitizer.sanitizeTipTapHtml(request.getContent()) : "";
+        if (!hasMeaningfulPassageContent(pContent)) {
+            throw new IllegalArgumentException("Nội dung bài đọc không được để trống.");
+        }
+
+        int existingCount = meta.getPassages() != null ? meta.getPassages().size() : 0;
+        // [FIX update_v1] Giữ giới hạn 50 bài / danh sách như API cập nhật cả danh sách (@Size(max = 50))
+        if (existingCount >= 50) {
+            throw new IllegalArgumentException("Mỗi danh sách tối đa 50 bài đọc.");
+        }
+        int nextOrder = existingCount == 0 ? 0 : meta.getPassages().stream()
+                .map(ReadingPassage::getSortOrder).filter(Objects::nonNull)
+                .max(Integer::compare).orElse(existingCount - 1) + 1;
+        String pTitle = (request.getTitle() != null && !request.getTitle().trim().isEmpty())
+                ? request.getTitle().trim()
+                : ("Bài đọc " + (nextOrder + 1));
+
+        ReadingPassage rp = ReadingPassage.builder()
+                .id(new ObjectId().toHexString())
+                .title(pTitle)
+                .content(pContent)
+                .wordCount(countWords(pContent))
+                .sortOrder(nextOrder)
+                .examCategory(normalizeExamCategory(request.getExamCategory()))
+                .topics(normalizeTopics(request.getTopics()))
+                .build();
+
+        Query pushQuery = Query.query(Criteria.where("_id").is(new ObjectId(listId))
+                .and("userId").is(new ObjectId(currentUser.getId())));
+        Update pushUpdate = new Update().push("passages", rp);
+        mongoTemplate.updateFirst(pushQuery, pushUpdate, NoteList.class);
+
+        return toPassageResponse(rp);
+    }
+
+    @Override
+    @Transactional
+    public ReadingPassageResponse updatePassage(String listId, String passageId, ReadingPassageRequest request) {
+        ObjectIdValidator.validate(listId, "Reading List");
+        if (passageId == null || passageId.isBlank()) {
+            throw new IllegalArgumentException("ID bài đọc không hợp lệ.");
+        }
+        User currentUser = securityUtils.getCurrentUser();
+
+        // Chỉ tải đúng 1 bài đọc bằng elemMatch projection để không đọc HTML các bài khác
+        Query findQuery = Query.query(Criteria.where("_id").is(new ObjectId(listId))
+                .and("userId").is(new ObjectId(currentUser.getId()))
+                .and("passages.id").is(passageId));
+        findQuery.fields().elemMatch("passages", Criteria.where("id").is(passageId));
+        NoteList matched = mongoTemplate.findOne(findQuery, NoteList.class);
+        if (matched == null || matched.getPassages() == null || matched.getPassages().isEmpty()) {
+            throw new ResourceNotFoundException("Không tìm thấy bài đọc với ID: " + passageId);
+        }
+
+        ReadingPassage existing = matched.getPassages().get(0);
+        boolean hasQuestions = existing.getQuestionGroups() != null && !existing.getQuestionGroups().isEmpty();
+
+        String pContent = request.getContent() != null
+                ? HtmlSanitizer.sanitizeTipTapHtml(request.getContent())
+                : existing.getContent();
+        if (!hasMeaningfulPassageContent(pContent) && !hasQuestions) {
+            throw new IllegalArgumentException("Nội dung bài đọc không được để trống.");
+        }
+
+        String pTitle = (request.getTitle() != null && !request.getTitle().trim().isEmpty())
+                ? request.getTitle().trim()
+                : existing.getTitle();
+        int wc = countWords(pContent);
+        String resolvedExamCategory = request.getExamCategory() != null
+                ? normalizeExamCategory(request.getExamCategory())
+                : existing.getExamCategory();
+        List<String> resolvedTopics = request.getTopics() != null
+                ? normalizeTopics(request.getTopics())
+                : (existing.getTopics() != null ? new ArrayList<>(existing.getTopics()) : new ArrayList<>());
+        java.time.LocalDateTime now = java.time.LocalDateTime.now();
+
+        Query updateQuery = Query.query(Criteria.where("_id").is(new ObjectId(listId))
+                .and("userId").is(new ObjectId(currentUser.getId()))
+                .and("passages.id").is(passageId));
+        Update update = new Update()
+                .set("passages.$.title", pTitle)
+                .set("passages.$.content", pContent)
+                .set("passages.$.wordCount", wc)
+                .set("passages.$.examCategory", resolvedExamCategory)
+                .set("passages.$.topics", resolvedTopics)
+                .set("passages.$.updatedAt", now);
+        mongoTemplate.updateFirst(updateQuery, update, NoteList.class);
+
+        existing.setTitle(pTitle);
+        existing.setContent(pContent);
+        existing.setWordCount(wc);
+        existing.setExamCategory(resolvedExamCategory);
+        existing.setTopics(resolvedTopics);
+        existing.setUpdatedAt(now);
+        return toPassageResponse(existing);
+    }
+
+    @Override
+    @Transactional
+    public void deletePassage(String listId, String passageId) {
+        ObjectIdValidator.validate(listId, "Reading List");
+        if (passageId == null || passageId.isBlank()) {
+            throw new IllegalArgumentException("ID bài đọc không hợp lệ.");
+        }
+        User currentUser = securityUtils.getCurrentUser();
+
+        // Xác nhận bài đọc tồn tại bằng truy vấn có ánh xạ trường (passages.id -> tên trường thật trong MongoDB)
+        Query existsQuery = Query.query(Criteria.where("_id").is(new ObjectId(listId))
+                .and("userId").is(new ObjectId(currentUser.getId()))
+                .and("passages.id").is(passageId));
+        existsQuery.fields().include("_id");
+        if (!mongoTemplate.exists(existsQuery, NoteList.class)) {
+            throw new ResourceNotFoundException("Không tìm thấy bài đọc với ID: " + passageId);
+        }
+
+        // [FIX update_v1] $pull viết trực tiếp, khớp mọi cách lưu khóa của bài đọc nhúng
+        // (Spring Data có thể lưu thuộc tính `id` thành `_id`, kiểu chuỗi hoặc ObjectId)
+        List<org.bson.Document> idMatchers = new ArrayList<>();
+        idMatchers.add(new org.bson.Document("_id", passageId));
+        idMatchers.add(new org.bson.Document("id", passageId));
+        if (ObjectId.isValid(passageId)) {
+            idMatchers.add(new org.bson.Document("_id", new ObjectId(passageId)));
+        }
+        org.bson.Document pull = new org.bson.Document("$pull",
+                new org.bson.Document("passages", new org.bson.Document("$or", idMatchers)));
+        Query query = Query.query(Criteria.where("_id").is(new ObjectId(listId))
+                .and("userId").is(new ObjectId(currentUser.getId())));
+        var result = mongoTemplate.updateFirst(query, new org.springframework.data.mongodb.core.query.BasicUpdate(pull), NoteList.class);
+        if (result.getModifiedCount() == 0) {
+            throw new ResourceNotFoundException("Không tìm thấy bài đọc với ID: " + passageId);
+        }
+        readingShareCodeCleaner.revokeForPassages(currentUser.getId(), listId, Set.of(passageId));
+    }
+
+    @Override
+    @Transactional
+    public void reorderPassages(String listId, List<String> passageIds) {
+        ObjectIdValidator.validate(listId, "Reading List");
+        if (passageIds == null || passageIds.isEmpty()) return;
+        User currentUser = securityUtils.getCurrentUser();
+
+        Query exists = Query.query(Criteria.where("_id").is(new ObjectId(listId))
+                .and("userId").is(new ObjectId(currentUser.getId())));
+        if (!mongoTemplate.exists(exists, NoteList.class)) {
+            throw new ResourceNotFoundException("Không tìm thấy Reading List với ID: " + listId);
+        }
+
+        // [FIX update_v1] Chỉ cập nhật sortOrder của từng bài bằng toán tử vị trí `$`, không đọc/ghi lại cả mảng
+        // passages -> không ghi đè nội dung / highlight vừa được lưu song song. Hiển thị sắp theo sortOrder.
+        BulkOperations ops = mongoTemplate.bulkOps(BulkOperations.BulkMode.UNORDERED, NoteList.class);
+        int order = 0;
+        for (String pid : new LinkedHashSet<>(passageIds)) {
+            if (pid == null || pid.isBlank()) continue;
+            Query q = Query.query(Criteria.where("_id").is(new ObjectId(listId))
+                    .and("userId").is(new ObjectId(currentUser.getId()))
+                    .and("passages.id").is(pid));
+            ops.updateOne(q, new Update().set("passages.$.sortOrder", order++));
+        }
+        if (order > 0) ops.execute();
     }
 }
